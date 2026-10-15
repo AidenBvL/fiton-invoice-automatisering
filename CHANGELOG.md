@@ -1,5 +1,32 @@
 # Wat er veranderd is
 
+## 9.40.0
+
+**Wegzendingen: nooit meer "This page was already submitted".** Op een
+wegzending gaf het boeken van kosten de fout *This page was already
+submitted and can not be re-submitted*, en ging de regel verloren. Het
+kostenformulier van een wegzending (3708) heeft geen lijst om te tellen, dus
+na *Create* kon de extensie niet zien of de regel was opgeslagen. Duurde het
+antwoord van FitOn langer dan twee seconden, dan nam ze de pagina die nog aan
+het versturen was voor een leeg formulier, vulde de volgende regel in en
+drukte nog eens op *Create*. Hetzelfde kon met *Create* in het blok Kosten en
+met *Financials*: die werden elke seconde opnieuw ingedrukt zolang de
+volgende pagina nog niet stond.
+
+Nu wordt een knop die de pagina verstuurt maar één keer ingedrukt. Daarna
+wacht de extensie tot de volgende pagina er is, hoe lang FitOn ook nodig
+heeft. Alleen als duidelijk is dat er niets verstuurd werd, gaat het
+verder:
+
+- **FitOn geeft een foutmelding op dezelfde pagina** (een verplicht veld).
+  Dan is er niets verstuurd en wordt dezelfde regel opnieuw geboekt. Voorheen
+  werd de volgende regel eroverheen getypt, en meldde de run toch *Klaar*.
+- **Na een minuut nog geen antwoord.** Dan stopt de run met een duidelijke
+  melding, zonder nog eens op *Create* te drukken. Vernieuw dan de pagina en
+  controleer de laatste regel.
+
+Zee- en luchtvrachtzendingen werken als voorheen, en net zo snel.
+
 ## 9.39.0
 
 **Factuurnummers: meer schrijfwijzen, en zelf aan te leren.** Het
