@@ -155,6 +155,7 @@ logo bijvoorbeeld — kies de crediteur dan zelf. Bij het boeken onthoudt ze het
 logo, jullie klantnummer en het vaste deel van de factuurnummering, zodat
 dezelfde afzender daarna vanzelf herkend wordt. `fiton.marks()` laat zien wat er
 geleerd is.
+Americold (klantnummer K240007) is al ingebouwd en hoeft niemand te leren.
 
 ---
 

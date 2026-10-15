@@ -4534,8 +4534,11 @@
            changes per document; a customer number does not. */
         // deliberately not "account no": that is the supplier's own bank account,
         // which says nothing about which of their documents this is
-        const cust = /\b(?:klant\s*nr\.?|klantnummer|debiteurennummer|debiteur\s*nr\.?|deb\.?\s*nr\.?|customer(?:\s*(?:code|no\.?|number))?)\s*:?\s*(\d{4,12})\b/gi;
-        for (const m of String(text).matchAll(cust)) marks.push('cust:' + m[1]);
+        /* Letters in front count too: Americold knows us as K240007. Without
+           them nothing on that specification was a marker, and it had to be
+           matched by hand every time. */
+        const cust = /\b(?:klant\s*nr\.?|klantnummer|debiteurennummer|debiteur\s*nr\.?|deb\.?\s*nr\.?|customer(?:\s*(?:code|no\.?|number))?)\s*:?\s*([A-Z]{0,3}\d{4,12})\b/gi;
+        for (const m of String(text).matchAll(cust)) marks.push('cust:' + m[1].toUpperCase());
 
         /* The fixed part of their invoice numbering: 070PSI2603830 -> 070PSI.
            Only when it holds letters, so a plain number is never a marker. */
@@ -4545,6 +4548,14 @@
         return [...new Set(marks)];
     }
 
+    /* Markers known before anyone has booked a thing: senders whose documents
+       carry no name of their own. What a colleague learns by picking a
+       creditor by hand still wins over these. */
+    const BUILTIN_MARKS = {
+        // Americold's service specification: no name, no logo, only "Klantnr.: K240007"
+        'cust:K240007': { seq: '69737', name: 'Americold Maasvlakte B.V.' }
+    };
+
     /* A logo outranks a customer number, which outranks a numbering prefix. */
     const MARK_RANK = { img: 3, cust: 2, inv: 1 };
     const MARK_LABEL = { img: 'het logo', cust: 'het klantnummer', inv: 'het factuurnummer' };
@@ -4552,7 +4563,7 @@
     function creditorByMarks(marks) {
         let best = null;
         (marks || []).forEach(mark => {
-            const hit = CREDITOR_MARKS[mark];
+            const hit = CREDITOR_MARKS[mark] || BUILTIN_MARKS[mark];
             if (!hit || hit.conflicting) return;
             const rank = MARK_RANK[mark.split(':')[0]] || 0;
             if (!best || rank > best.rank) best = { rank, mark, seq: hit.seq, name: hit.name };
@@ -5105,6 +5116,10 @@
        where the ledger can be corrected before booking. */
     const SPEC_LEDGER_RULES = [
         // inspection and authorities
+        // Americold: "GGB behandeling keuren" is the inspection point's own fee
+        { re: /ggb behandeling|behandeling keuren/i,                            led: () => LEDGER.vet },
+        { re: /rijkskeurloon|keurloon/i,                                       led: () => LEDGER.nvwa },
+        { re: /gasvrij|gas.?free/i,                                            led: () => LEDGER.gasMeasurement },
         { re: /checkpoint|keurpunt|inspection point|gebruik keurpunt/i,        led: () => LEDGER.vet },
         { re: /veterinar|vet check|nvwa|voedsel.?en.?waren/i,                  led: () => LEDGER.nvwa },
         { re: /^lab\b|laborator|salmonella|chloramphenicol|chlooramphenicol|nitrofuran|tetracyclin|screening/i, led: () => LEDGER.nvwa },
@@ -5635,6 +5650,28 @@
             const amountX = inColumn[inColumn.length - 1].x;
             if (!amount) return;                    // zero says nothing; negative is a credit
 
+            /* A block heading that states the block's own total: Americold
+               writes "Zending T26009894: 21-09-26 Ref.: 1002002183 Container
+               No.: HLBU9549629 - Totaal € 464,36" above each shipment. Read as
+               a total, it was skipped, no block was opened, and all eight
+               shipments of one specification landed on the first container. A
+               row naming a container or one of our shipment numbers and ending
+               on "Totaal <amount>" opens a block and keeps that amount to check
+               the block against. The same unit and reference as the block
+               already open is that block's footer: it only gets the total. */
+            if (BLOCK_TOTAL_TAIL.test(row.raw)) {
+                const rest = strip ? row.raw.replace(strip, '') : row.raw;
+                const shipmentRef = (new RegExp(SHIPMENT_ID_RE.source).exec(rest) || [])[1] || '';
+                if (unit || shipmentRef) {
+                    const sameUnit = unit ? !!(current && current.unit && current.unit.value === unit.value)
+                                          : !!(current && !current.unit);
+                    const same = current && sameUnit && (!shipmentRef || !current.ref || current.ref === shipmentRef);
+                    if (same) { if (current.blockTotal === undefined) current.blockTotal = round2(amount); }
+                    else newGroup(unit, shipmentRef, '').blockTotal = round2(amount);
+                    return;
+                }
+            }
+
             // Description: the text to the left of the amount, minus pure numbers.
             /* The description is the wordy part of the row. In a PDF it sits to
                the left of the amount; in text copied out of a PDF the amount often
@@ -5824,6 +5861,9 @@
        booked 570,00. "Lump sum" is a charge, not a sum. */
     const TOTAL_TAIL = /\b(?:sub-?\s?total|total|totaal|(?<!lump\s?)sum|summe|net amount|amount due)\s*:?\s*$/i;
     const isTotalDesc = d => TOTAL_DESC.test(d) || TOTAL_TAIL.test(d);
+    /* "... - Totaal € 464,36" at the end of a block heading. Any sign may
+       stand for the euro: Americold's font has no € that comes out as one. */
+    const BLOCK_TOTAL_TAIL = /\b(?:sub-?\s?)?(?:totaal|total)\s*:?\s*(?:eur\b)?[^\dA-Za-z-]{0,6}-?\d[\d.,]*[.,]\d{2}\s*$/i;
 
     /* A row whose amount equals the sum of the rows above it is a total, not a
        charge. Peel those off - that is how the totals are found without relying
@@ -6063,6 +6103,7 @@
             if (same) {
                 same.lines.push(...g.lines);
                 if (!same.ref && g.ref) same.ref = g.ref;
+                if (g.blockTotal !== undefined) same.blockTotal = round2((same.blockTotal || 0) + g.blockTotal);
             } else groups.push(g);
         });
 
@@ -6369,12 +6410,22 @@
         }
 
         const isCredit = groups.length > 0 && groups.every(g => g.lines.every(l => l.amount < 0)) ;
+        /* A block whose heading states its own total must add up to it, or a
+           line has gone to the wrong shipment - which the grand total alone
+           would never show. */
+        const blockMismatch = groups
+            .filter(g => g.blockTotal !== undefined && Math.abs(g.total - g.blockTotal) >= 0.02)
+            .map(g => ({ label: g.container || (g.unit && g.unit.value) || g.ref || 'Een zending', total: g.total, blockTotal: g.blockTotal }))[0] || null;
         let confidence = 'none', note = '';
         if (!groups.length) {
             note = 'Geen kostenregels herkend in dit document.';
         } else if (statedTotal === null) {
             confidence = 'unverified';
             note = 'Geen totaal gevonden om tegen te controleren.';
+        } else if (Math.abs(calcTotal - statedTotal) < 0.02 && blockMismatch) {
+            confidence = 'mismatch';
+            note = `${blockMismatch.label}: de regels tellen op tot ${money(blockMismatch.total)}, de kop van die zending noemt `
+                 + `${money(blockMismatch.blockTotal)}. Controleer welke regels bij welke zending horen.`;
         } else if (Math.abs(calcTotal - statedTotal) < 0.02) {
             const lineCount = groups.reduce((n, g) => n + g.lines.length, 0);
             const totalRowAgrees = labelledTotals.some(t => Math.abs(t.value - statedTotal) < 0.02);

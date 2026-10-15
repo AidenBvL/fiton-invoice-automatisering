@@ -1,5 +1,38 @@
 # Wat er veranderd is
 
+## 9.32.0
+
+**Americold-specificatie: herkend, en per zending gesplitst.** De
+dienstenspecificatie van Americold draagt geen naam en geen logo. Er staan wel
+ons adres en *Klantnr.: K240007* op. De extensie kende geen enkel kenmerk om
+de afzender aan te herkennen, want een klantnummer telde alleen als het uit
+cijfers bestond. Twee dingen veranderen:
+
+- K240007 is ingebouwd als kenmerk van *Americold Maasvlakte B.V.* (69737):
+  het inleesvenster zegt *Herkend aan het klantnummer*, zonder dat iemand iets
+  hoeft te leren. Kiest iemand toch een andere crediteur, dan wint wat die
+  persoon kiest.
+- Een klantnummer met letters ervoor (K240007, AB12345) telt voortaan als
+  kenmerk. Een afzender zonder naam wordt zo na één keer handmatig kiezen
+  herkend.
+
+Ernstiger: de acht zendingen op de specificatie kwamen allemaal op de eerste
+container, € 3.186,61 op HLBU9549629. Elke zending begint met een kop als
+*Zending T26009894: 21-09-26 Ref.: 1002002183 Container No.: HLBU9549629 -
+Totaal € 464,36*. Omdat die op een totaal eindigt, werd hij als totaalregel
+overgeslagen en opende hij geen nieuwe zending. Een regel die een container of
+een zendingnummer van ons noemt en eindigt op *Totaal* met een bedrag, opent
+nu een zending. Het bedrag op die kop wordt per zending nagerekend: klopt een
+zending niet met zijn eigen kop, dan meldt het inleesvenster welke, ook als
+het eindtotaal wel klopt. De specificatie leest nu als acht zendingen, elk
+gelijk aan zijn kop, samen € 3.186,61. De twee wegzendingen (trailer FT21025
+en FT29095) worden op hun zendingnummer gezocht.
+
+Grootboeken van keurpuntkosten: *GGB behandeling keuren* naar 4962 VET Check,
+*Rijkskeurloon* naar 4963 NVWA Charges, *Gasvrijverklaring* naar 5101 Gas
+Measurement. Eerder gingen die naar 4945 Documentation fee en 5106
+Miscellaneous.
+
 ## 9.31.1
 
 **Overgenomen rederijkosten houden hun eigen omschrijving.** De regels die uit
