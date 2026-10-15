@@ -5024,11 +5024,23 @@
        one glyph 0x6F. */
     function decodeLiteralString(raw, glyphs) {
         const text = unescapePdf(raw);
-        if (!glyphs || !glyphs.size || !text.length || text.length % 2) return text;
+        if (!glyphs || !glyphs.size || !text.length) return text;
+        // one byte per code: a simple font with its own table (see parseCMap)
+        const oneByte = () => {
+            let out = '';
+            for (let i = 0; i < text.length; i++) {
+                const code = text.charCodeAt(i);
+                if (!glyphs.has(code)) return null;
+                out += glyphs.get(code);
+            }
+            return out;
+        };
+        if (glyphs.codeBytes === 1) return oneByte() || text;
+        if (text.length % 2) return oneByte() || text;
         let out = '';
         for (let i = 0; i < text.length; i += 2) {
             const code = (text.charCodeAt(i) << 8) | text.charCodeAt(i + 1);
-            if (!glyphs.has(code)) return text;
+            if (!glyphs.has(code)) return oneByte() || text;
             out += glyphs.get(code);
         }
         return out;
@@ -5042,8 +5054,9 @@
         const clean = hex.replace(/[^0-9A-Fa-f]/g, '');
         let out = '';
         if (glyphs && glyphs.size) {
-            for (let i = 0; i + 3 < clean.length + 1; i += 4) {
-                const code = parseInt(clean.substr(i, 4), 16);
+            const width = glyphs.codeBytes === 1 ? 2 : 4;      // hex digits per code
+            for (let i = 0; i + width - 1 < clean.length; i += width) {
+                const code = parseInt(clean.substr(i, width), 16);
                 if (isNaN(code)) continue;
                 out += glyphs.has(code) ? glyphs.get(code) : '';
             }
@@ -5061,6 +5074,16 @@
         let fontSize = 1;                        // as set by Tf; the text matrix scales it
         const frags = [];
         let x = 0, y = 0, lineX = 0, lineY = 0, leading = 0;
+        /* Text shown right after other text, with nothing that moves in
+           between, carries on where that text stopped. Crystal Reports writes
+           "(BRANDS) Tj [(TOF TOESLAG)] TJ": two pieces, one word. Taken as two
+           cells at the same spot they came out as "BRANDS TOF TOESLAG" - and
+           that is no fuel surcharge to the ledger rules. */
+        let carryOn = false;
+        const show = text => {
+            if (carryOn && frags.length) { frags[frags.length - 1].text += text; return; }
+            if (text.trim()) { frags.push({ x, y, text, size: fontSize * Math.hypot(ma, mb) }); carryOn = true; }
+        };
         /* Td moves in text space, so it has to go through the scale of the last
            Tm. Maersk writes "6 0 0 6 58 431 Tm" and then "9.9 0 Td": that is
            59 points to the right, not 9.9. Ignoring the scale squeezed every
@@ -5078,6 +5101,8 @@
         let m;
         while ((m = tok.exec(content))) {
             const op = m[0];
+            // anything but a font switch or a show moves the pen
+            if (m[1] === undefined && m[2] === undefined && m[3] === undefined && m[4] === undefined) carryOn = false;
             if (m[1] !== undefined) {                       // /F1 9 Tf - font switch
                 glyphs = fontTables && fontTables.get ? (fontTables.get(m[1]) || null) : null;
                 const size = /\s([-\d.]+)\s+Tf$/.exec(op);
@@ -5099,20 +5124,17 @@
                     else if (part[2] !== undefined) text += decodeHexString(part[2], glyphs);
                     else if (parseFloat(part[3]) < -100) text += ' ';   // wide kern = column gap
                 }
-                if (text.trim()) frags.push({ x, y, text, size: fontSize * Math.hypot(ma, mb) });
+                show(text);
             }
             else if (m[3] !== undefined) {                  // ( ... ) Tj
-                const text = decodeLiteralString(m[3], glyphs);
-                if (text.trim()) frags.push({ x, y, text, size: fontSize * Math.hypot(ma, mb) });
+                show(decodeLiteralString(m[3], glyphs));
             }
             else if (m[4] !== undefined) {                  // < ... > Tj
-                const text = decodeHexString(m[4], glyphs);
-                if (text.trim()) frags.push({ x, y, text, size: fontSize * Math.hypot(ma, mb) });
+                show(decodeHexString(m[4], glyphs));
             }
             else if (m[16] !== undefined || m[17] !== undefined) {   // ( ... ) ' or "  - next line, then show
                 move(0, -leading);
-                const text = m[16] !== undefined ? decodeLiteralString(m[16], glyphs) : decodeHexString(m[17], glyphs);
-                if (text.trim()) frags.push({ x, y, text, size: fontSize * Math.hypot(ma, mb) });
+                show(m[16] !== undefined ? decodeLiteralString(m[16], glyphs) : decodeHexString(m[17], glyphs));
             }
         }
         return frags;
@@ -5497,7 +5519,8 @@
         { re: /carrier haulage|haulage fee/i,                                  led: () => LEDGER.trucking },
         { re: /container protect/i,                                            led: () => LEDGER.containerProtect },
         { re: /congestion/i,                                                   led: () => LEDGER.congestion },
-        { re: /(delta|ect|rwg|euromax|maasvlakte)[ -]?(toeslag|surcharge|peak)/i, led: () => LEDGER.peak },
+        { re: /(delta|ect|rwg|euromax|maasvlakte)[\s\/-]*(toeslag|surcharge|peak)/i, led: () => LEDGER.peak },
+        { re: /piek\s?toeslag|peak (season )?surcharge/i,                     led: () => LEDGER.peak },
         { re: /voormeld|pre-?announc|aanmeldkosten/i,                          led: () => LEDGER.docs },
         { re: /climate fee/i,                                                  led: () => LEDGER.terminalClimate },
         { re: /emergency (fuel|bunker)/i,                                      led: () => LEDGER.emergencyFuel },
@@ -5522,10 +5545,10 @@
         // transport
         { re: /\btol\b|toll|maut|tolheffing/i,                                  led: () => LEDGER.toll },
         { re: /fuel|brandstof|diesel|bunker/i,                                 led: () => LEDGER.fuel },
-        { re: /waiting|wachtuur|wachturen|standing time/i,                     led: () => LEDGER.waiting },
+        { re: /waiting|wachtuur|wachturen|wachtkosten|wachttijd|standing time/i, led: () => LEDGER.waiting },
         { re: /extra stop|multishop|tweede lossing/i,                          led: () => LEDGER.extraStop },
         { re: /chassis|trailer huur/i,                                         led: () => LEDGER.misc },
-        { re: /trucking|transport|voorrijkosten|drayage|haulage|cartage/i,     led: () => LEDGER.trucking },
+        { re: /trucking|transport|voorrijkosten|drayage|haulage|cartage|vrachtprijs|\bvracht\b/i, led: () => LEDGER.trucking },
         { re: /ocean freight|seafreight|zeevracht/i,                           led: () => LEDGER.oceanFreight },
         { re: /barge|barging|binnenvaart/i,                                    led: () => LEDGER.barging },
         { re: /airfreight|luchtvracht/i,                                       led: () => LEDGER.airfreight },
@@ -5638,7 +5661,8 @@
        1 x 40ft Reefer Container", and the quantity behind the box was read as
        an eighth digit - so the one container on the invoice was no container,
        and nothing was looked up. */
-    const CONTAINER_ANY = /\b([A-Z](?:[ ]?[A-Z]){3})[- ]?(\d{7}|\d{6}[- \/]?\d)\b/;
+    // "OERU 411115 /1": a space may stand on either side of the slash before the check digit
+    const CONTAINER_ANY = /\b([A-Z](?:[ ]?[A-Z]){3})[- ]?(\d{7}|\d{6} ?[- \/]? ?\d)\b/;
     /* ISO 6346: the fourth letter is the equipment category - U, J or Z. That
        keeps an invoice number such as NLIC0126788 (four letters, seven digits)
        from being taken for a container and opening a group of its own. */
@@ -6005,7 +6029,17 @@
                    booked onto the sea shipment before it. A row with no amount
                    that quotes one of our own shipment numbers opens a block. */
                 const shipment = new RegExp(SHIPMENT_ID_RE.source).exec(row.raw);
-                if (shipment) newGroup(null, shipment[1], headingOf(rows[rowIndex - 1]));
+                if (shipment) {
+                    /* The container can wrap: Hurkens ends the heading on
+                       "/ HLBU" and puts "919461/6" on the next line. Put
+                       together they are the box; apart neither is. */
+                    const prefix = /\b([A-Z]{4})\s*$/.exec(row.raw);
+                    // the digits on the next line, or the one after when the date sits in between
+                    const digits = prefix && rows.slice(rowIndex + 1, rowIndex + 3)
+                        .map(r => /^\s*(\d{6} ?[\/ -]? ?\d)\b/.exec(r.raw)).find(Boolean);
+                    const wrapped = digits ? unitIn(`${prefix[1]} ${digits[1]}`) : null;
+                    newGroup(wrapped, shipment[1], headingOf(rows[rowIndex - 1]));
+                }
                 return;
             }
 
@@ -6092,6 +6126,10 @@
             /* We book everything at 0% VAT, so a VAT line on the invoice is never
                a cost for us. It is remembered, so the charges can still be checked
                against a total that includes it, and shown as skipped. */
+            /* "BTW 0 tarief EUR 10.325,39 0,00": the basis and a VAT of
+               nothing. The basis is not VAT, or a 0% invoice says that all of
+               it went unbooked as VAT. */
+            if (VAT_DESC.test(desc) && /(?:^|\s)0[.,]00\s*$/.test(row.raw.trim())) return;
             if (VAT_DESC.test(desc)) {
                 // "VAT applied as indicated on charges ... Total Excluding Tax" is a total
                 if (/\b(?:totaal|total|totale)\b/i.test(desc)) labelledTotals.push({ value: round2(amount), sheet: row.sheet });

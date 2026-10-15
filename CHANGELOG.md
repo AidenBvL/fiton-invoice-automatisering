@@ -1,5 +1,34 @@
 # Wat er veranderd is
 
+## 9.38.0
+
+**Crystal Reports-PDF's zijn leesbaar (Hurkens).** Factuur 5047969 van
+Hurkens Transport & Expeditie kwam binnen als "4?DM0.D?K>CDJ0./:/". De PDF
+gebruikt lettertypen met een eigen nummering van één byte per teken
+(*codespacerange &lt;20&gt; &lt;65&gt;*), met een vertaaltabel erbij. De lezer
+ging ervan uit dat zo'n tabel altijd twee bytes per teken heeft. Hij las de
+codes daarom twee aan twee, vond ze niet, en gaf ze rauw terug. De tabel zegt
+nu zelf hoeveel bytes een teken is, en de tekst wordt gewoon gelezen.
+
+Crystal Reports zet een woord ook in stukken achter elkaar, zonder
+verplaatsing ertussen: *(BRANDS) Tj (TOF TOESLAG) TJ*. Die stukken werden als
+losse cellen met een spatie ertussen gelezen, *BRANDS TOF TOESLAG*, en
+daaraan herkende niemand een brandstoftoeslag. Tekst die direct op andere
+tekst volgt, loopt nu door in dezelfde cel.
+
+De factuur leest nu als 82 kostenregels over 13 containers, samen
+€ 10.325,39, gelijk aan het totaal. Daarnaast:
+
+- Een container die over twee regels breekt (*Ref: 1002001795 … / HLBU* met
+  *919461/6* eronder, soms met de datum ertussen) wordt weer één container.
+  Ook *OERU 411115 /1*, met een spatie voor de schuine streep, wordt herkend.
+- *BTW 0 tarief EUR 10.325,39 0,00* is de grondslag met € 0 btw, geen btw.
+  Het inleesvenster meldde "btw € 10.325,39 niet geboekt"; dat is weg.
+- Grootboeken van vervoerderregels: *VRACHTPRIJS* naar 4930 Trucking,
+  *WACHTKOSTEN* naar 4960 Waiting Hours, *PIEKTOESLAG* en *EUROMAX/ RWG -
+  TOESLAG* naar 4952 Peak Season Surcharge. *KEUREN* heeft nog geen vast
+  grootboek: kies het één keer, dan wordt het geleerd.
+
 ## 9.37.0
 
 **Creditnota's met positieve bedragen.** Een creditnota met de bedragen met
