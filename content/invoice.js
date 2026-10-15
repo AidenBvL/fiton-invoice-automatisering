@@ -5585,7 +5585,8 @@
        amount. Allowing only one of them made every four-figure line invisible,
        which is how a demurrage invoice ended up showing the day rate instead of
        the amount. parseAmount() decides afterwards which separator was decimal. */
-    const MONEY_TOKEN = /(?:^|[^\d.,\-(])(\(?-?\d{1,3}(?:[.,]\d{3})+[.,]\d{2}\)?|\(?-?\d+[.,]\d{2}\)?)(?![\d.,])/g;
+    // A minus may also stand behind the amount, as accounting systems print a credit: "335,00-".
+    const MONEY_TOKEN = /(?:^|[^\d.,\-(])(\(?-?\d{1,3}(?:[.,]\d{3})+[.,]\d{2}\)?-?|\(?-?\d+[.,]\d{2}\)?-?)(?![\d.,])/g;
 
     /* Set only for a second reading of a document whose first found no
        charge at all: then a cell holding nothing but a whole number counts as
@@ -5602,8 +5603,8 @@
                 const v = parseAmount(m[1]);
                 if (!isNaN(v) && v !== 0) out.push({ x: cell.x, value: v, text: m[1] });
             }
-            if (WHOLE_AMOUNTS && /^-?\d{1,6}$/.test(cell.text.trim())) {
-                const v = parseInt(cell.text.trim(), 10);
+            if (WHOLE_AMOUNTS && /^-?\d{1,6}-?$/.test(cell.text.trim())) {
+                const v = parseAmount(cell.text.trim());
                 if (v) out.push({ x: cell.x, value: v, text: cell.text.trim() });
             }
         });
@@ -6254,7 +6255,8 @@
         const bracketed = /^\(.*\)$/.test(raw);           // (335,00) means -335,00
         let t = raw.replace(/[^\d.,-]/g, '');
         if (!t) return NaN;
-        const negative = bracketed || /^-/.test(t);
+        // -335,00, (335,00) and 335,00- are all a credit of 335,00
+        const negative = bracketed || /^-/.test(t) || /\d-$/.test(t);
         t = t.replace(/-/g, '');
         const lastComma = t.lastIndexOf(','), lastDot = t.lastIndexOf('.');
         if (lastComma > lastDot) t = t.replace(/\./g, '').replace(',', '.');       // 1.234,56
@@ -6482,7 +6484,7 @@
     // A cell that is a number, with or without decimals: "375", "1.234,56", "(335,00)".
     function cellNumber(cell) {
         const t = String(cell.text || '').trim().replace(/^(?:€|eur)\s*/i, '').replace(/\s*(?:€|eur)$/i, '');
-        if (!/^\(?-?[\d.,]+\)?$/.test(t) || !/\d/.test(t)) return null;
+        if (!/^\(?-?[\d.,]+\)?-?$/.test(t) || !/\d/.test(t)) return null;
         const v = parseAmount(t);
         return isNaN(v) ? null : v;
     }
@@ -6585,7 +6587,42 @@
        numbers as amounts. That reading only counts when it adds up exactly to
        a total the document states: 55 + 20 + 375 = 450, "Grand Total 450".
        Anything less and the first reading stands - no lines, and the reason. */
+    /* A credit note that says so in its title, or as its document type, but
+       prints the amounts positive - "CREDIT NOTE ... THC destination 335,00".
+       Read as it stands it books 335,00 of cost where 335,00 comes back. Only
+       a title or a label counts: a footer line "credit notes must be requested
+       within 7 days" is no reason to turn an invoice round. */
+    const CREDIT_WORDS = '(?:credit\\s*note|credit\\s*nota|creditnota|creditfactuur|credit\\s*invoice|credit\\s*memo|gutschrift|avoir|nota\\s*de\\s*cr[ée]dito)';
+    const CREDIT_TITLE = new RegExp(`^\\s*${CREDIT_WORDS}\\b(?:\\s*(?:no|nr|number|nummer|n°)?\\.?\\s*:?\\s*[A-Z0-9-/]*)?\\s*$`, 'i');
+    const CREDIT_LABEL = new RegExp(`^\\s*(?:document\\s*type|soort|type|documentsoort)\\s*:?\\s*${CREDIT_WORDS}\\b`, 'i');
+    function saysCreditNote(rows) {
+        return rows.some(r => r.cells.some(c => CREDIT_TITLE.test(c.text) || CREDIT_LABEL.test(c.text))
+            || CREDIT_TITLE.test(r.raw) || CREDIT_LABEL.test(r.raw));
+    }
+
+    function asCreditNote(result) {
+        const lines = (result.transports || []).flatMap(t => t.lines);
+        if (!lines.length || lines.some(l => l.amount < 0)) return result;    // already negative, or mixed
+        lines.forEach(l => { l.amount = -Math.abs(l.amount); l.unitPrice = -Math.abs(l.unitPrice); });
+        (result.transports || []).forEach(t => {
+            t.total = round2(t.lines.reduce((sum, l) => sum + l.amount, 0));
+            if (t.subtotal) t.subtotal = -Math.abs(t.subtotal);
+            if (t.blockTotal !== undefined) t.blockTotal = -Math.abs(t.blockTotal);
+        });
+        result.calcTotal = -Math.abs(result.calcTotal || 0);
+        if (result.statedTotal) result.statedTotal = -Math.abs(result.statedTotal);
+        result.isCredit = true;
+        result.creditByTitle = true;
+        log('Credit note by its title: amounts turned negative');
+        return result;
+    }
+
     function parseInvoiceRows(rows, imageHashes, opts) {
+        const result = readInvoiceRows(rows, imageHashes, opts);
+        return saysCreditNote(rows) ? asCreditNote(result) : result;
+    }
+
+    function readInvoiceRows(rows, imageHashes, opts) {
         const generic = readGeneric(rows, imageHashes);
         /* A layout taught for this creditor goes first when it adds up, or
            when the ordinary reading does not either. The creditor is the one
@@ -7328,7 +7365,7 @@
             const guessed = d.parsed.transports.reduce((m, t) =>
                 m + t.lines.filter(guessedLine).length, 0);
             const bits = [`${n} zending${n === 1 ? '' : 'en'}`, money(docTotal(d))];
-            if (d.parsed.isCredit) bits.push('creditnota');
+            if (d.parsed.isCredit) bits.push(d.parsed.creditByTitle ? 'creditnota — bedragen als negatief geboekt' : 'creditnota');
             if (d.parsed.skippedVat) bits.push(`btw ${money(d.parsed.skippedVat)} niet geboekt`);
             if (d.parsed.edited) bits.push('handmatig aangepast');
             if (d.duplicateOf) bits.push('dubbel ingelezen');

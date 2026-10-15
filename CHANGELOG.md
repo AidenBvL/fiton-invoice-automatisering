@@ -1,5 +1,25 @@
 # Wat er veranderd is
 
+## 9.37.0
+
+**Creditnota's met positieve bedragen.** Een creditnota met de bedragen met
+een minteken ervoor (-335,00) of tussen haakjes ((335,00)) werd al als credit
+gelezen. Maar veel creditnota's zeggen het alleen in de titel, *CREDIT NOTE*
+of *Creditnota*, en drukken de bedragen positief af. Die werden gelezen als
+gewone factuur: € 360 kosten geboekt waar € 360 terugkwam. Staat het woord
+nu als titel of als documentsoort op het document (*Credit note*,
+*Creditnota*, *Credit nota*, *Creditfactuur*, *Credit memo*, *Gutschrift*,
+*Avoir*, *Document type: Credit note*), dan worden alle bedragen als credit
+geboekt. Het inleesvenster zegt dat met *creditnota — bedragen als negatief
+geboekt*. Een zin onderaan de factuur zoals "credit notes must be requested
+within 7 days" telt niet. Een factuur met een korting erop blijft gewoon een
+factuur.
+
+**Minteken achter het bedrag.** Boekhoudpakketten schrijven een credit vaak
+als *335,00-*. Dat minteken werd overgeslagen en het bedrag positief
+geboekt. Nu is *335,00-* een credit van 335,00, ook bij hele getallen en in
+een aangeleerde opmaak. Een bereik als *10,00-20,00* blijft twee bedragen.
+
 ## 9.36.0
 
 **Een nieuwe leverancier zelf aanleren, zonder codewijziging.** Las de
