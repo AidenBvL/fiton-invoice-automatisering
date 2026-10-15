@@ -190,6 +190,7 @@
     state: () => call('state').then(show),
     timing: () => call('timing').then(show),
     costs: () => call('costs').then(show),
+    facts: () => call('facts').then(show),
     diagnose: () => call('diagnose').then(show),
     marks: () => call('marks').then(show),
     version: () => call('version').then(show),

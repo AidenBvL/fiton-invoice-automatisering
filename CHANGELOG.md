@@ -1,5 +1,83 @@
 # Wat er veranderd is
 
+## 9.33.0
+
+**Verwachte kosten: de kosten van een zending vooraf boeken.** Voordat er een
+factuur binnen is, zegt de zending al wat ze gaat kosten: de terminal, het
+checkpoint, het losadres, de rederij, het containertype en het netto gewicht.
+Op het kostenformulier staat nu de knop **Verwachte kosten**. Die zet de
+kosten die je daarmee verwacht op de zending, elke regel met *VERWACHTE KOSTEN
+- …* in de omschrijving:
+
+- **Transport, keurpunt, rijkskeurloon en wat je verder verwacht:** volgens
+  de inkooptarieven in *Instellingen > Verwachte kosten*. Elk tarief hoort bij
+  een crediteur, staat op een grootboek, en geldt per container, per zending of
+  per ton netto (met minimum en maximum). Je kiest zelf op welke zendingen het
+  van toepassing is: terminal RWG, checkpoint LINEAGE, losadres WIJLEV,
+  rederij, containertype of klant. Leeg betekent altijd.
+- **Diesel:** een tarief dat als *Rit* is aangevinkt krijgt een dieselregel
+  van € 0,01 met *NOG AANPASSEN*, want het percentage is vooraf niet bekend.
+- **THC en de andere rederijkosten:** uit de rederijtarieven van het
+  carriertemplate. De rederij komt van de booking (Carrier YANGROT), anders
+  van het containernummer (YMLU). 40HC RF telt als 40' reefer.
+
+De gegevens staan op drie pagina's: de zending (klant, containers, netto
+gewicht), de containerpagina (terminal, checkpoint, losadres) en de booking
+(rederij). Elke pagina wordt gelezen zodra hij open is en per zending bewaard.
+Alles gaat eerst door het controlescherm, gegroepeerd per crediteur, met
+waarschuwingen voor wat er ontbreekt.
+
+De tarieventabel staat in je eigen Chrome en reist mee naar je andere
+apparaten. Met *Exporteren* maak je er een bestand van; een collega neemt het
+over met *Importeren*. Er staan twee tarieven van Americold in als begin
+(keurpunt € 105,00 per container en rijkskeurloon € 13,77 per ton), van hun
+eigen specificatie.
+
+Daarna:
+
+- **De verkoop** gaat zoals altijd via Start template. De verwachte THC komt
+  daar via *Rederijkosten uit de inkoop*, zonder *VERWACHTE KOSTEN* in de
+  omschrijving. Staat de echte factuur van die rederij er al, dan worden haar
+  verwachte regels overgeslagen, zodat de klant niet twee keer THC betaalt.
+- **De echte factuur** wordt bij het inlezen niet meer weggezet als *mogelijk
+  al geboekt* omdat een verwachte regel hetzelfde bedrag heeft. Het
+  eindrapport zegt per zending hoeveel regels *VERWACHTE KOSTEN* er nog op
+  staan. Die verwijder je met de hand: de extensie verandert nooit een
+  opgeslagen regel.
+
+## 9.32.0
+
+**Americold-specificatie: herkend, en per zending gesplitst.** De
+dienstenspecificatie van Americold draagt geen naam en geen logo. Er staan wel
+ons adres en *Klantnr.: K240007* op. De extensie kende geen enkel kenmerk om
+de afzender aan te herkennen, want een klantnummer telde alleen als het uit
+cijfers bestond. Twee dingen veranderen:
+
+- K240007 is ingebouwd als kenmerk van *Americold Maasvlakte B.V.* (69737):
+  het inleesvenster zegt *Herkend aan het klantnummer*, zonder dat iemand iets
+  hoeft te leren. Kiest iemand toch een andere crediteur, dan wint wat die
+  persoon kiest.
+- Een klantnummer met letters ervoor (K240007, AB12345) telt voortaan als
+  kenmerk. Een afzender zonder naam wordt zo na één keer handmatig kiezen
+  herkend.
+
+Ernstiger: de acht zendingen op de specificatie kwamen allemaal op de eerste
+container, € 3.186,61 op HLBU9549629. Elke zending begint met een kop als
+*Zending T26009894: 21-09-26 Ref.: 1002002183 Container No.: HLBU9549629 -
+Totaal € 464,36*. Omdat die op een totaal eindigt, werd hij als totaalregel
+overgeslagen en opende hij geen nieuwe zending. Een regel die een container of
+een zendingnummer van ons noemt en eindigt op *Totaal* met een bedrag, opent
+nu een zending. Het bedrag op die kop wordt per zending nagerekend: klopt een
+zending niet met zijn eigen kop, dan meldt het inleesvenster welke, ook als
+het eindtotaal wel klopt. De specificatie leest nu als acht zendingen, elk
+gelijk aan zijn kop, samen € 3.186,61. De twee wegzendingen (trailer FT21025
+en FT29095) worden op hun zendingnummer gezocht.
+
+Grootboeken van keurpuntkosten: *GGB behandeling keuren* naar 4962 VET Check,
+*Rijkskeurloon* naar 4963 NVWA Charges, *Gasvrijverklaring* naar 5101 Gas
+Measurement. Eerder gingen die naar 4945 Documentation fee en 5106
+Miscellaneous.
+
 ## 9.31.1
 
 **Overgenomen rederijkosten houden hun eigen omschrijving.** De regels die uit
