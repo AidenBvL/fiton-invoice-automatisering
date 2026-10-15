@@ -1,5 +1,36 @@
 # Wat er veranderd is
 
+## 9.34.0
+
+**Nieuwe instellingenpagina.** De instellingen waren één lange pagina met
+alles onder elkaar. Nu staat links een menu met de onderdelen: *Overzicht*,
+*Verwachte kosten*, *Rederijtarieven*, *Crediteuren*, *Dashboard*, *Updates*
+en *Geavanceerd*. Elk onderdeel staat op zijn eigen pagina, en in het menu
+zie je meteen de stand: hoeveel tarieven, eigen rederijbedragen, crediteuren,
+of het dashboard gekoppeld is, en of je de nieuwste versie hebt. De veldnamen
+en paginanummers die bijna niemand hoeft aan te passen staan onder
+*Geavanceerd*, ingeklapt. De pagina volgt de donkere modus van je systeem.
+
+**Verwachte kosten als overzichtelijke lijst.** Elk tarief staat op één regel:
+crediteur, grootboek, voorwaarden, prijs en per wat. Klik erop om het te
+bewerken; de regel past zich aan terwijl je typt. Een tarief zonder crediteur
+of prijs valt meteen op. Er is een zoekveld, en het opslaan waarschuwt als er
+nog wijzigingen openstaan.
+
+**Rederijtarieven in de instellingen.** De bedragen die elke rederij per
+container rekent, staan nu per rederij in een tabel: de kostensoorten onder
+elkaar, de containertypes naast elkaar, met het totaal per container eronder.
+Wat je zelf invult is geel gemarkeerd en gaat voor de ingebouwde bedragen;
+*Ingebouwde bedragen terug* zet een rederij terug. Ze worden gebruikt door
+*Verwachte kosten* en door het carriertemplate op het kostenformulier.
+Exporteren en importeren nemen ze mee, zodat een collega in één keer de
+inkooptarieven én de rederijtarieven overneemt.
+
+De rederijtarieven worden nu in stukken bewaard. Eén Chrome-sleutel neemt
+maximaal 8 KB, en met alle rederijen en containertypes ingevuld paste de tabel
+daar niet meer in. Wat je eerder in het carriertemplate opsloeg, wordt gewoon
+overgenomen.
+
 ## 9.33.1
 
 **Verwachte kosten: zeggen wat er ontbreekt, en het tarief klaarzetten.** Op
