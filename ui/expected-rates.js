@@ -112,6 +112,7 @@
     { key: 'evergreen', creditorSeq: '66547', name: 'Evergreen', creditorHints: ['EVERGREEN', 'EGLV'], tariff: '' },
     { key: 'one', creditorSeq: '66378', account: 'NL506502', name: 'ONE', creditorHints: ['OCEAN NETWORK', 'ONEY'], tariff: '' },
     { key: 'cosco', creditorSeq: '66210', name: 'COSCO', creditorHints: ['COSCO', 'COSU'], tariff: '' },
+    { key: 'hmm', creditorSeq: '68454', account: 'NL4BTG00', name: 'HMM', creditorHints: ['HMM', 'HMMU', 'HDMU'], tariff: '' },
     { key: 'hamburgsud', name: 'Hamburg Süd', creditorHints: ['HAMBURG SUD', 'SUDU'], tariff: '' }
   ];
 

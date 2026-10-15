@@ -1,5 +1,81 @@
 # Wat er veranderd is
 
+## 9.36.0
+
+**Een nieuwe leverancier zelf aanleren, zonder codewijziging.** Las de
+extensie een factuur verkeerd of helemaal niet, dan moest de code worden
+aangepast. Nu staat bij elk document in het inleesvenster de knop **Opmaak
+aanwijzen**, ook bij een document waarin niets herkend is. Daarin staan de
+regels van de PDF zoals ze gelezen zijn, en klik je in vijf stappen aan:
+
+1. de kopregel van de kostentabel (of *Geen kopregel*);
+2. in een kostenregel het bedrag;
+3. in dezelfde regel de omschrijving;
+4. de eerste regel ná de kosten (of *Overslaan*: dan eindigt de tabel bij de
+   eerste regel zonder bedrag);
+5. het totaalbedrag van de factuur (of *Overslaan*).
+
+Na elke stap zie je welke regels dat oplevert, per zending, en of ze optellen
+tot het totaal. Met *Opslaan en gebruiken* onthoudt de extensie deze opmaak
+voor de gekozen crediteur, en leest ze elke volgende factuur van die
+crediteur zo. Ook de afzender wordt onthouden, zodat de volgende factuur
+vanzelf herkend wordt. De container of het zendingnummer wordt per tabel
+gezocht, ook als dat onder de kosten staat. Een tabel die op de factuur vaker
+voorkomt, bijvoorbeeld per container, geeft een zending per tabel.
+
+De aangeleerde opmaak wordt alleen gebruikt als de regels optellen tot het
+totaal, of als de gewone manier van lezen ook niet klopt. Anders wordt de
+factuur op de gewone manier gelezen en zegt het inleesvenster dat de
+aangeleerde opmaak hier niet paste. Containernummers en andere codes in een
+kopregel of eindregel tellen bij het herkennen niet mee: de volgende factuur
+heeft een andere container. Kies je bij een onbekende afzender zelf de
+crediteur, en heeft die een aangeleerde opmaak, dan wordt het document meteen
+opnieuw gelezen.
+
+**Omschrijvingen leren.** Herschrijf je in het inleesvenster een
+omschrijving, bijvoorbeeld *DOD DOC FEE AT DESTINATI* naar *Documentation fee
+destination*, dan onthoudt de extensie dat bij het boeken voor die crediteur,
+net als een grootboek. De volgende factuur krijgt de nieuwe omschrijving
+vanzelf, met *geleerd* erbij; de tekst van de factuur staat in de tooltip.
+
+**Geleerd** in de instellingen toont nu ook de aangeleerde opmaak per
+crediteur en de geleerde omschrijvingen, elk om te wissen. *Exporteren* neemt
+alles wat geleerd is mee. Een collega die het bestand importeert, krijgt het
+erbij: wat die zelf al geleerd had, blijft staan.
+
+## 9.35.0
+
+**HMM wordt gelezen: bedragen zonder decimalen.** Op factuur NLF2610150255
+van HMM werd geen enkele kostenregel herkend. HMM schrijft elk bedrag als
+heel getal, zonder decimalen: *THD THC IN DISCHARGING BX EUR 375 1 375 375*
+en *Grand Total 450*. De lezer zag alleen een getal met twee decimalen als
+bedrag. Vindt hij in een document geen enkele kostenregel, dan leest hij het
+nu nog een keer, met hele getallen als bedrag. Die tweede lezing telt alleen
+als de regels precies optellen tot een totaal dat op het document staat
+(55 + 20 + 375 = 450). Anders blijft het bij geen regels, met de reden erbij.
+De factuur leest nu als drie regels op HMMU5427443: documentation fee 4945,
+terminal security 4985 en THC 4959, samen € 450,00.
+
+**HMM wordt herkend aan zijn naam.** Op de factuur staat *HMM (Netherlands)
+Shipping BV*, de extensie kent *HMM Shipping BV*. Bij namen die niet
+letterlijk gelijk zijn telden alleen woorden van vier letters of meer, en
+alleen "Shipping" was te weinig. Een woord van drie letters, zoals HMM, MSC of
+ZIM, telt nu mee als het in de tekst staat. Ontbreekt het, dan kost dat niets,
+zodat *Lemm Int. Transport BV* nog steeds gevonden wordt in "Lemm
+Internationaal Transport BV". Het IBAN van HMM is als extra zekerheid
+toegevoegd. HMM staat ook bij de rederijen (HMMU / HDMU), zodat de
+rederijtarieven en de verwachte THC voor HMM ingevuld kunnen worden.
+
+**Zelflerend: grootboeken.** Past iemand in het inleesvenster het grootboek
+van een regel aan en boekt hij de factuur, dan onthoudt de extensie dat voor
+die crediteur en die omschrijving. De volgende factuur van die afzender met
+dezelfde kostenregel krijgt dat grootboek vanzelf, met *geleerd* erbij in het
+inleesvenster. Een nieuwe correctie gaat voor de oude. Wat al geleerd werd
+voor de herkenning van afzenders (logo, klantnummer, factuurnummering) en wat
+nu geleerd wordt voor de grootboeken, staat in de instellingen onder
+**Geleerd**. Daar kun je elk geleerd item wissen. `fiton.marks()` laat beide
+zien.
+
 ## 9.34.0
 
 **Nieuwe instellingenpagina.** De instellingen waren één lange pagina met
