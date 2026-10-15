@@ -2064,8 +2064,14 @@
         /* Carrier charges already on this shipment as cost lines, offered as
            net net revenue lines. Ticked when it is certainly this shipment. */
         const carrierSrc = carrierCostsForRevenue();
-        const carrierLines = (carrierSrc.lines || []).filter(l => l.carrier);
-        const carrierOthers = (carrierSrc.lines || []).length - carrierLines.length;
+        /* Expected THC stands in until the carrier's invoice is booked; once
+           a real line of that carrier is there, its expected lines are left
+           out, or the client pays the THC twice. */
+        const carrierAll = (carrierSrc.lines || []).filter(l => l.carrier);
+        const invoicedCarriers = new Set(carrierAll.filter(l => !isExpectedCost(l.desc)).map(l => l.carrier.name));
+        const carrierLines = carrierAll.filter(l => !isExpectedCost(l.desc) || !invoicedCarriers.has(l.carrier.name));
+        const carrierOthers = (carrierSrc.lines || []).length - carrierAll.length;
+        const carrierReplaced = carrierAll.length - carrierLines.length;
         const carrierSure = carrierSrc.how === 'live' || carrierSrc.how === 'matched';
         const carrierRows = carrierLines.map(l => Object.assign(carrierCostAsRevenue(l, nl), { from: l }));
         const carrierAt = carrierSrc.at ? new Date(carrierSrc.at).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -2092,7 +2098,7 @@
                                 <input type="number" class="fip-lineinput fip-lineinput-amt cc-price" data-i="${i}" step="0.01" value="${Number(r.price).toFixed(2)}">
                             </div>`).join('')}</div>`
                         : `<div class="fip-empty">${t('Geen kostenregels van een rederij op deze zending.', 'No cost lines from a carrier on this shipment.')}</div>`}
-                        <div class="fip-hint">${t('Gelezen', 'Read')}${carrierWho ? ' ' + t('van zending', 'from shipment') + ' ' + esc(carrierWho) : ''}${carrierAt ? ' ' + t('om', 'at') + ' ' + carrierAt : ''} · ${t('tegen inkoopprijs, op het eigen grootboek', 'at cost, on their own ledger')}${carrierOthers > 0 ? ' · ' + carrierOthers + ' ' + t('andere kostenregel(s) zijn niet van een rederij en worden niet overgenomen', 'other cost line(s) are not from a carrier and are not taken over') : ''}</div>`}
+                        <div class="fip-hint">${t('Gelezen', 'Read')}${carrierWho ? ' ' + t('van zending', 'from shipment') + ' ' + esc(carrierWho) : ''}${carrierAt ? ' ' + t('om', 'at') + ' ' + carrierAt : ''} · ${t('tegen inkoopprijs, op het eigen grootboek', 'at cost, on their own ledger')}${carrierOthers > 0 ? ' · ' + carrierOthers + ' ' + t('andere kostenregel(s) zijn niet van een rederij en worden niet overgenomen', 'other cost line(s) are not from a carrier and are not taken over') : ''}${carrierReplaced > 0 ? ' · ' + carrierReplaced + ' ' + t('regel(s) verwachte kosten overgeslagen: de factuur van die rederij staat er al', 'expected-cost line(s) left out: that carrier has invoiced') : ''}</div>`}
                     </div>`;
 
         const optionalDocs = (cfg.options && cfg.options.length) ? `
@@ -2961,6 +2967,11 @@
                 if (facts.length) out.push(`     ${clip(facts.join(' · '), 69)}`);
                 const why = reasonIn(i, lang);
                 if (why) out.push(`     ${t.reason}: ${clip(why, 63)}`);
+                if (i.status === 'done' && i.expectedOnShipment) {
+                    out.push(lang === 'en'
+                        ? `     Note: ${i.expectedOnShipment} expected-cost line(s) are still on the shipment - remove them by hand.`
+                        : `     Let op: ${i.expectedOnShipment} regel(s) VERWACHTE KOSTEN staan nog op de zending - verwijder die met de hand.`);
+                }
 
                 lines.forEach(l => {
                     const rate = Number(l.qty) === 1 ? '' : `${qty(l.qty)} × ${dec(l.unitPrice)}`;
@@ -3141,8 +3152,10 @@
     const creditorKey = s => normalise(s).replace(/[^a-z0-9]+/g, ' ').trim();
 
     function matchExistingCosts(rowTexts, item, w) {
+        /* An expected cost is a reservation, not the invoice: its THC of 325,00
+           must not turn the real THC of 325,00 away as already booked. */
         const rows = rowTexts.map(text => ({ text: String(text).replace(/\s+/g, ' ').trim(), amounts: moneyIn(text) }))
-            .filter(r => r.amounts.length);
+            .filter(r => r.amounts.length && !isExpectedCost(r.text));
         if (!rows.length) return '';
         const quote = r => `"${r.text.slice(0, 90)}"`;
 
@@ -3494,6 +3507,7 @@
     const REF_TOKEN = /^(?=.*\d)[A-Z0-9][A-Z0-9\/._-]{4,}$/i;
     function chargeFromCostDesc(desc) {
         const parts = String(desc || '')
+            .replace(/\bverwachte kosten\b\s*[-–:]?\s*/i, '')
             .replace(new RegExp(CONTAINER_RE.source, 'g'), ' ')
             .split(/\s+[-–]\s+/)
             .map(part => {
@@ -3515,6 +3529,275 @@
             : (nl ? 'Extra toeslagen rederij' : 'Extra carrier surcharges'));
         return { ledgerId: ledger.id, ledgerName: ledger.name, desc, qty: line.qty || 1, price: line.price,
                  carrier: line.carrier ? line.carrier.name : '', guessedLedger: !line.ledger };
+    }
+
+    /* =========================================================================
+       EXPECTED COSTS - reserved from what the shipment already says
+       -------------------------------------------------------------------------
+       Before a single invoice is in, the shipment already says what it will
+       cost: which terminal the box comes off, which checkpoint inspects it,
+       where it is unloaded, which carrier brings it and how heavy it is. With
+       the purchase rates kept in the settings (Instellingen > Verwachte
+       kosten) and the carrier rates the cost template already knows, those
+       costs are booked up front, every line marked "VERWACHTE KOSTEN" so
+       nobody takes it for an invoice. A ride's diesel is not known yet, so it
+       goes on at 0,01 with "NOG AANPASSEN".
+
+       The facts are spread over three pages - the shipment, each container,
+       and the booking - so each is read whenever it is open and kept per
+       shipment, the same way the Costs region is.
+       ========================================================================= */
+    const EXPECTED_PREFIX = 'VERWACHTE KOSTEN';
+    const isExpectedCost = text => /\bverwachte kosten\b/i.test(String(text || ''));
+    const SHIPMENT_FACTS_KEY = 'fiton_shipment_facts';
+    const BOOKING_ID = v => /^[123]001\d{6}$/.test(String(v || '').trim());
+
+    /* The value of a form field by its label, the APEX Universal Theme way:
+       a field container holding the label and the value, whatever kind of
+       item the value is (text, select, display only, popup LOV). */
+    function valueByLabel(re, doc) {
+        doc = doc || document;
+        for (const box of doc.querySelectorAll('.t-Form-fieldContainer')) {
+            const label = box.querySelector('label, .t-Form-label');
+            if (!label || !re.test((label.textContent || '').replace(/\s+/g, ' ').trim())) continue;
+            const input = box.querySelector('.t-Form-inputContainer');
+            if (!input) continue;
+            const sel = input.querySelector('select');
+            if (sel && sel.selectedIndex >= 0) return (sel.options[sel.selectedIndex].text || '').trim();
+            const field = input.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea');
+            if (field && field.value) return field.value.trim();
+            const shown = (input.innerText || input.textContent || '').replace(/\s+/g, ' ').trim();
+            if (shown && shown !== '-') return shown;
+        }
+        return '';
+    }
+
+    /* A report region as rows of { heading: cell text }, headings in lower case. */
+    function regionTable(titleRe, doc) {
+        doc = doc || document;
+        const region = [...doc.querySelectorAll('.t-Region')].find(r => {
+            const title = r.querySelector('.t-Region-title');
+            return title && titleRe.test((title.textContent || '').trim());
+        });
+        if (!region) return null;
+        const table = [...region.querySelectorAll('table')].find(t => t.querySelector('th') && t.querySelector('tbody tr td'));
+        if (!table) return [];
+        const heads = [...table.querySelectorAll('th')].filter(th => !(th.parentElement && th.parentElement.querySelector('td')))
+            .map(th => (th.innerText || th.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase());
+        return [...table.querySelectorAll('tbody tr')].filter(tr => tr.querySelector('td')).map(tr => {
+            const tds = [...tr.querySelectorAll('td')];
+            const row = {};
+            const off = tds.length - heads.length;   // a leading edit column without a heading
+            heads.forEach((h, i) => { const td = tds[i + Math.max(0, off)]; if (h && td) row[h] = (td.innerText || td.textContent || '').trim(); });
+            return row;
+        }).filter(r => !Object.values(r).some(v => /^report total/i.test(v)));
+    }
+    const cellOf = (row, re) => { const k = Object.keys(row).find(h => re.test(h)); return k ? row[k] : ''; };
+    const kgOf = v => { const n = parseAmount(String(v || '').replace(/[^\d.,-]/g, '')); return isFinite(n) ? n : 0; };
+
+    /* What this page says about its shipment. Every field is optional: the
+       shipment page has the client and the containers, a container page the
+       terminal, checkpoint and unload address, a booking page the carrier. */
+    function readShipmentFacts() {
+        const label = re => valueByLabel(re);
+        const shipLabel = label(/^shipment$/i);
+        const shipmentNo = shipmentNoOnPage() || (isShipmentId(shipLabel) ? shipLabel : '');
+        const bookingLabel = label(/^booking(\s*id)?$/i);
+        const bookingId = BOOKING_ID(bookingLabel) ? bookingLabel : '';
+        if (!shipmentNo && !bookingId) return null;
+
+        const facts = { shipmentNo, bookingId, seqs: shipmentRef(document).seqs, containers: [] };
+        const set = (key, value) => { if (value) facts[key] = value; };
+        set('client', label(/^client$/i));
+        set('carrier', label(/^carrier$/i));
+        set('contractor', label(/^contractor$/i));
+        set('houseBl', label(/^house\s*b\/?l$/i));
+
+        // a container page: one box and where it goes
+        const boxNo = label(/^container\s*nr\.?$/i).toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (/^[A-Z]{4}\d{7}$/.test(boxNo)) {
+            facts.containers.push({
+                no: boxNo,
+                type: label(/^container\s*type$/i),
+                terminal: label(/^terminal$/i),
+                checkpoint: label(/^checkpoint$/i),
+                unload: label(/^unload$/i),
+                unloadCity: label(/^unload\s*city$/i),
+                nettKg: kgOf(label(/^nett?\s*weight$/i))
+            });
+        }
+        // the shipment page: every box, its type and the cargo's net weight
+        (regionTable(/^containers?$/i) || []).forEach(r => {
+            const no = cellOf(r, /^container\s*nr/).toUpperCase().replace(/[^A-Z0-9]/g, '');
+            if (!/^[A-Z]{4}\d{7}$/.test(no) || facts.containers.some(c => c.no === no)) return;
+            facts.containers.push({ no, type: cellOf(r, /^type$/) });
+        });
+        (regionTable(/^cargo\s*details$/i) || []).forEach(r => {
+            const no = cellOf(r, /^container\s*nr/).toUpperCase().replace(/[^A-Z0-9]/g, '');
+            const nett = kgOf(cellOf(r, /^nett?\b/));
+            const box = facts.containers.find(c => c.no === no);
+            if (box && nett) box.cargoNettKg = (box.cargoNettKg || 0) + nett;
+        });
+        return facts;
+    }
+
+    function loadShipmentFacts() {
+        try { const l = JSON.parse(localStorage.getItem(SHIPMENT_FACTS_KEY) || '[]'); return Array.isArray(l) ? l : []; }
+        catch (e) { return []; }
+    }
+
+    /* Kept per shipment, merged with what other pages of it said before:
+       the shipment page and the booking share the booking id, a container
+       page and the shipment page the shipment number. */
+    function captureShipmentFacts() {
+        const read = readShipmentFacts();
+        if (!read) return;
+        const sig = JSON.stringify(read);
+        if (sig === captureShipmentFacts.last) return;
+        captureShipmentFacts.last = sig;
+
+        const list = loadShipmentFacts();
+        const same = e => (read.shipmentNo && e.shipmentNo === read.shipmentNo) || (read.bookingId && e.bookingId === read.bookingId);
+        const old = list.filter(same);
+        const merged = old.reduce((acc, e) => {
+            Object.keys(e).forEach(k => { if (k !== 'containers' && k !== 'seqs' && !acc[k] && e[k]) acc[k] = e[k]; });
+            acc.seqs = [...new Set([...(acc.seqs || []), ...(e.seqs || [])])];
+            (e.containers || []).forEach(c => {
+                const mine = acc.containers.find(x => x.no === c.no);
+                if (!mine) acc.containers.push(c);
+                else Object.keys(c).forEach(k => { if (!mine[k] && c[k]) mine[k] = c[k]; });
+            });
+            return acc;
+        }, JSON.parse(JSON.stringify(read)));
+        merged.at = Date.now();
+        const rest = list.filter(e => !same(e));
+        rest.unshift(merged);
+        try { localStorage.setItem(SHIPMENT_FACTS_KEY, JSON.stringify(rest.slice(0, SHIPMENT_COSTS_KEEP))); }
+        catch (e) { log('Shipment facts not saved: ' + e.message); }
+        log(`Facts read for ${read.shipmentNo || read.bookingId}`, read);
+    }
+
+    /* The facts for the shipment of this form, matched as the carrier costs
+       are; the booking's carrier joins in through the booking id. */
+    function shipmentFactsHere() {
+        const here = shipmentRef(document);
+        const list = loadShipmentFacts();
+        const match = list.find(e => (here.shipmentNo && e.shipmentNo === here.shipmentNo)
+            || (e.seqs || []).some(s => here.seqs.includes(s)));
+        const differs = e => (here.shipmentNo && e.shipmentNo && e.shipmentNo !== here.shipmentNo)
+            || (here.seqs.length && (e.seqs || []).length && !(e.seqs || []).some(s => here.seqs.includes(s)));
+        const found = match ? Object.assign({ how: 'matched' }, match)
+            : (() => { const r = list.find(e => e.shipmentNo && Date.now() - (e.at || 0) < SHIPMENT_COSTS_GUESS_MS && !differs(e));
+                       return r ? Object.assign({ how: 'recent' }, r) : null; })();
+        if (!found) return null;
+        // the booking page knows the carrier, the shipment page only its booking id
+        if (found.bookingId) {
+            const booking = list.find(e => e !== match && e.bookingId === found.bookingId && !e.shipmentNo);
+            if (booking) ['carrier', 'contractor'].forEach(k => { if (!found[k] && booking[k]) found[k] = booking[k]; });
+        }
+        return found;
+    }
+
+    /* FitOn's container type as the carrier template's: "40HC RF" is 40RF. */
+    function carrierTypeKey(type) {
+        const t = String(type || '').toUpperCase();
+        const reefer = /\bR[FHQE]\b|REEF|RF\b/.test(t);
+        const forty = /^4|\b40|45/.test(t);
+        if (reefer) return forty ? '40RF' : '20RF';
+        if (forty) return /HC|HQ|9'?6/.test(t) ? '40HC' : '40DV';
+        return /^2|\b20/.test(t) ? '20DV' : '';
+    }
+
+    /* Which carrier: the booking's carrier code (YANGROT) first, then the
+       prefix of the containers (YMLU). */
+    function carrierOfShipment(facts) {
+        const code = String(facts.carrier || facts.contractor || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const byCode = code && CARRIER_CREDITORS.find(c => c.code === code);
+        const viaSeq = seq => CARRIERS.find(c => c.creditorSeq === seq);
+        if (byCode) return { carrier: viaSeq(byCode.seq) || null, seq: byCode.seq, name: (viaSeq(byCode.seq) || byCode).name, via: 'de booking (' + code + ')' };
+        for (const box of facts.containers || []) {
+            const prefix = box.no.slice(0, 4);
+            const c = CARRIERS.find(x => (x.creditorHints || []).includes(prefix));
+            if (c) return { carrier: c, seq: c.creditorSeq || '', name: c.name, via: 'het containernummer (' + prefix + ')' };
+        }
+        return null;
+    }
+
+    const condText = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+    const ruleMatches = (rule, ctx) => Object.keys(rule.when || {}).every(k => {
+        const want = condText(rule.when[k]);
+        // whole words: terminal "ECT" is not in "SECTION"
+        return !want || (' ' + condText(ctx[k]) + ' ').includes(' ' + want + ' ');
+    });
+
+    /* The expected cost lines for a shipment: the settings' rules, the
+       carrier's THC from the carrier template, and a diesel line per
+       trucker. Returns { items, warnings }. */
+    function buildExpectedCosts(facts, rates) {
+        const items = [], warnings = [];
+        const boxes = (facts.containers || []).length ? facts.containers : [{ no: '', type: '' }];
+        const ledgerById = id => LEDGER_LIST.find(l => l.id === String(id))
+            || (() => { const f = (FitonExpectedRates.LEDGERS || []).find(x => x[0] === String(id)); return f ? { id: f[0], name: f[1] } : { id: String(id), name: String(id) }; })();
+        const creditorName = r => r.creditorName || ((CREDITORS.find(c => c.seq === r.creditorSeq) || {}).name) || '';
+        const line = (ledger, desc, qty, price, seq, name) => items.push({
+            ledgerId: ledger.id, ledgerName: ledger.name, desc: `${EXPECTED_PREFIX} - ${desc}`,
+            qty: round3(qty), price: round2(price), group: name || 'Verwachte kosten',
+            creditorSeq: seq || null, creditorName: name || ''
+        });
+
+        const ctxOf = box => ({
+            terminal: box.terminal || facts.terminal, checkpoint: box.checkpoint || facts.checkpoint,
+            unload: box.unload || facts.unload, carrier: facts.carrier || facts.contractor,
+            containerType: box.type || facts.containerType, client: facts.client
+        });
+        ['terminal', 'checkpoint', 'unload'].forEach(k => {
+            if (!boxes.some(b => ctxOf(b)[k])) warnings.push(`Geen ${k === 'unload' ? 'losadres' : k} bekend — open de containerpagina van deze zending, dan wordt die gelezen.`);
+        });
+
+        // 1. the rules from the settings
+        const dieselFor = new Map();
+        (rates.rules || []).forEach(rule => {
+            const hits = boxes.filter(b => ruleMatches(rule, ctxOf(b)));
+            if (!hits.length) return;
+            const ledger = ledgerById(rule.ledgerId);
+            const name = creditorName(rule);
+            const desc = rule.desc || ledger.name.replace(/\s*\((common|duty\/vat)\)\s*$/i, '').trim();
+            if (rule.per === 'shipment') line(ledger, desc, 1, rule.price, rule.creditorSeq, name);
+            else if (rule.per === 'ton') {
+                const tons = round3(hits.reduce((s, b) => s + (b.nettKg || b.cargoNettKg || 0), 0) / 1000);
+                if (!tons) { warnings.push(`${desc}: geen netto gewicht bekend — de regel staat op 0 ton.`); }
+                const amount = tons * rule.price;
+                const lo = rule.min || 0, hi = rule.max || Infinity;
+                if (amount < lo || amount > hi) {
+                    const capped = Math.min(Math.max(amount, lo), hi);
+                    line(ledger, `${desc} (${String(tons).replace('.', ',')} ton, ${amount < lo ? 'minimum' : 'maximum'})`, 1, capped, rule.creditorSeq, name);
+                } else line(ledger, `${desc} (${String(tons).replace('.', ',')} ton)`, tons, rule.price, rule.creditorSeq, name);
+            } else line(ledger, desc, hits.length, rule.price, rule.creditorSeq, name);
+            if (rule.diesel) dieselFor.set(rule.creditorSeq || name, { seq: rule.creditorSeq, name });
+        });
+
+        // 2. a ride's diesel is not known yet: a line to adjust once it is
+        dieselFor.forEach(d => line(LEDGER.fuel, 'Dieseltoeslag NOG AANPASSEN', 1, 0.01, d.seq, d.name));
+
+        // 3. the carrier's charges, from the carrier template's rates
+        const who = carrierOfShipment(facts);
+        if (!who) warnings.push('Geen rederij bekend — open de booking van deze zending (Carrier), dan wordt de THC meegenomen.');
+        else if (!who.carrier) warnings.push(`Rederij ${who.name} heeft geen carriertemplate — de THC wordt niet gereserveerd.`);
+        else {
+            const byType = new Map();
+            boxes.forEach(b => { const k = carrierTypeKey(b.type || facts.containerType); if (k) byType.set(k, (byType.get(k) || 0) + 1); });
+            if (!byType.size) warnings.push(`Containertype onbekend — de THC van ${who.name} wordt niet gereserveerd.`);
+            byType.forEach((count, type) => {
+                const chosen = CARRIER_CHARGES.filter(ch => carrierRate(who.carrier.key, type, ch.key) > 0);
+                if (!chosen.length) { warnings.push(`Geen tarieven voor ${who.name} ${type} — vul ze één keer in via Kosten > carriertemplate.`); return; }
+                chosen.forEach(ch => line(ch.ledger, ch.desc, count, carrierRate(who.carrier.key, type, ch.key), who.seq, who.name));
+            });
+            if (byType.size) warnings.push(`Rederij ${who.name}, herkend aan ${who.via}.`);
+        }
+
+        if (facts.how === 'recent') warnings.unshift(`Dit formulier zegt niet bij welke zending het hoort. De gegevens komen van de laatst geopende zending ${facts.shipmentNo} — controleer dat dit dezelfde is.`);
+        if (!(rates.rules || []).length) warnings.push('Er staan nog geen inkooptarieven in Instellingen > Verwachte kosten.');
+        return { items, warnings };
     }
 
     /* Why a line was skipped or did not go through, recorded as a code beside
@@ -3709,7 +3992,10 @@
             // Before anything is created: are these costs on the shipment already?
             if (!w.ignoreExisting && findRegionCreateButton('cost')) {
                 if (document.readyState !== 'complete') return;          // let the Costs rows render
-                const existing = matchExistingCosts(costRegionRows(), item, w);
+                const regionRows = costRegionRows();
+                const expectedLeft = regionRows.filter(isExpectedCost).length;
+                if (expectedLeft && item.expectedOnShipment !== expectedLeft) { item.expectedOnShipment = expectedLeft; saveWorklist(w); }
+                const existing = matchExistingCosts(regionRows, item, w);
                 if (existing && existing.partial) {
                     const { missing, present, total } = existing.partial;
                     log(`${who}: ${present} of ${total} lines already on the shipment - booking the other ${missing.length}`);
@@ -8309,6 +8595,7 @@
                     <span class="fip-spinner"></span><span id="apply-template-label">Start template</span>
                 </button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="resume-btn" style="margin-top:6px; display:none;">Hervatten</button>
+                <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="expected-btn" style="margin-top:6px; display:none;">Verwachte kosten</button>
                 <button class="fip-btn fip-btn-danger fip-btn-block fip-btn-sm" id="stop-template-btn" style="margin-top:6px;">Stop &amp; herlaad</button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="spec-import-btn" style="margin-top:6px; display:none;">Facturen inlezen</button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="report-btn" style="margin-top:6px; display:none;">Laatste rapport</button>
@@ -8478,6 +8765,44 @@
             });
         });
 
+        /* ---- expected costs: reserved from what the shipment says ---- */
+        const expBtnEl = document.getElementById('expected-btn');
+        if (expBtnEl) expBtnEl.addEventListener('click', async () => {
+            clearPanelMessage();
+            const facts = shipmentFactsHere();
+            if (!facts) {
+                panelMessage('Nog niets van deze zending gelezen. Open eerst de zending, de containerpagina en de booking, en kom dan via Create bij Costs hier terug.', 'error');
+                return;
+            }
+            const rates = await FitonExpectedRates.load();
+            const { items, warnings } = buildExpectedCosts(facts, rates);
+            if (!items.length) {
+                panelMessage('Geen verwachte kosten gevonden voor deze zending. ' + warnings.join(' '), 'error');
+                return;
+            }
+            const already = listRowsOnPage().filter(isExpectedCost).length;
+            if (already) {
+                const go = await fipAsk({
+                    title: 'Er staan al verwachte kosten op deze zending',
+                    message: `${already} regel(s) met "${EXPECTED_PREFIX}" staan al op deze zending.\n\nToch nog een keer boeken?`,
+                    okLabel: 'Toch boeken', cancelLabel: 'Annuleren', tone: 'danger'
+                });
+                if (!go) return;
+            }
+            warnings.unshift(`Zending ${facts.shipmentNo || facts.bookingId}: ${(facts.containers || []).length || 'geen'} container(s)`
+                + `${facts.client ? ', klant ' + facts.client : ''}. Elke regel krijgt "${EXPECTED_PREFIX}" in de omschrijving.`);
+            const previewClient = CLIENTS[selector.value] ? selector.value : 'kuhneheitz';   // a Dutch review screen
+            showPreview(previewClient, items, warnings, finalItems => {
+                localStorage.setItem('fiton_automation_queue', JSON.stringify({
+                    running: true, client: selector.value || '', mode: MODE, shipmentKey: shipmentKey(),
+                    currentIndex: 0, waitingForCreateNext: false, createNextRetries: 0,
+                    createRetries: 0, saveRetries: 0, rowsBefore: null, rowsAtStart: null,
+                    items: finalItems
+                }));
+                processQueue();
+            });
+        });
+
         const _btn_stop_template_btn = document.getElementById('stop-template-btn');
         if (_btn_stop_template_btn) _btn_stop_template_btn.addEventListener('click', () => {
             localStorage.removeItem('fiton_automation_queue');
@@ -8502,6 +8827,10 @@
 
             const runBtn2 = document.getElementById('apply-template-btn');
             if (runBtn2) runBtn2.style.display = isEntry ? '' : 'none';
+
+            // Expected costs are cost lines: only on a cost form.
+            const expBtn = document.getElementById('expected-btn');
+            if (expBtn) expBtn.style.display = (isEntry && MODE === 'cost') ? 'block' : 'none';
 
             const learnBtn2 = document.getElementById('learn-fields-btn');
             if (learnBtn2 && !isEntry) learnBtn2.style.display = 'none';
@@ -9109,6 +9438,7 @@
         const onRevenue = isEntryPage();
         const queueData = localStorage.getItem('fiton_automation_queue');
         try { captureShipmentCosts(); } catch (e) { log('Reading the Costs region failed: ' + e.message); }
+        try { captureShipmentFacts(); } catch (e) { log('Reading the shipment failed: ' + e.message); }
 
         if (onRevenue) {
             createUI();

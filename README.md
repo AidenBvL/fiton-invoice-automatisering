@@ -9,6 +9,7 @@ Everything is reviewed and editable before a single line is written.
 - `content/page-debug.js` — the `fiton.*` console commands, injected into the page
 - `background.js` — install/update handling, the version check, and sending reports (with the PDF) to Supabase
 - `ui/version.js` — comparing version numbers, shared by the worker, popup and settings
+- `ui/expected-rates.js` — the expected-cost rates table (storage, export), shared by the settings and the content script; edited in `ui/options-expected.js`
 - `supabase/` — `setup.sql` for the shared Supabase project (reports, PDFs, released versions), and how to connect (its own README)
 - `dashboard/` — the older self-hosted dashboard server; **not part of the extension**
 - `ui/options.html|js` — settings, field mappings, remote rates URL, dashboard connection
@@ -74,6 +75,22 @@ its Costs region, the extension keeps those lines for that shipment; the
 revenue dialog then lists the carrier ones under *Net net per outlay* —
 ticked, on their own ledger, at cost — before **Start template** books
 anything. `fiton.costs()` shows what was read.
+
+---
+
+## 3b. Verwachte kosten
+
+Op het kostenformulier zet **Verwachte kosten** de kosten die een zending gaat
+maken alvast op de zending, met "VERWACHTE KOSTEN" in de omschrijving:
+transport, keurpunt en rijkskeurloon volgens de inkooptarieven in
+*Instellingen > Verwachte kosten*, en de THC volgens de rederijtarieven van
+het carriertemplate. Open daarvoor eerst de zending, de containerpagina en de
+booking, zodat terminal, checkpoint, losadres en rederij bekend zijn. De
+tarieventabel staat per persoon in Chrome; geef hem door met Exporteren en
+Importeren. Een dieselregel staat op € 0,01 met "NOG AANPASSEN".
+
+Komt de echte factuur, dan wordt die gewoon geboekt. Het rapport zegt hoeveel
+verwachte regels er nog staan, en die verwijder je met de hand.
 
 ---
 

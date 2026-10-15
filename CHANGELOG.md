@@ -1,5 +1,50 @@
 # Wat er veranderd is
 
+## 9.33.0
+
+**Verwachte kosten: de kosten van een zending vooraf boeken.** Voordat er een
+factuur binnen is, zegt de zending al wat ze gaat kosten: de terminal, het
+checkpoint, het losadres, de rederij, het containertype en het netto gewicht.
+Op het kostenformulier staat nu de knop **Verwachte kosten**. Die zet de
+kosten die je daarmee verwacht op de zending, elke regel met *VERWACHTE KOSTEN
+- …* in de omschrijving:
+
+- **Transport, keurpunt, rijkskeurloon en wat je verder verwacht:** volgens
+  de inkooptarieven in *Instellingen > Verwachte kosten*. Elk tarief hoort bij
+  een crediteur, staat op een grootboek, en geldt per container, per zending of
+  per ton netto (met minimum en maximum). Je kiest zelf op welke zendingen het
+  van toepassing is: terminal RWG, checkpoint LINEAGE, losadres WIJLEV,
+  rederij, containertype of klant. Leeg betekent altijd.
+- **Diesel:** een tarief dat als *Rit* is aangevinkt krijgt een dieselregel
+  van € 0,01 met *NOG AANPASSEN*, want het percentage is vooraf niet bekend.
+- **THC en de andere rederijkosten:** uit de rederijtarieven van het
+  carriertemplate. De rederij komt van de booking (Carrier YANGROT), anders
+  van het containernummer (YMLU). 40HC RF telt als 40' reefer.
+
+De gegevens staan op drie pagina's: de zending (klant, containers, netto
+gewicht), de containerpagina (terminal, checkpoint, losadres) en de booking
+(rederij). Elke pagina wordt gelezen zodra hij open is en per zending bewaard.
+Alles gaat eerst door het controlescherm, gegroepeerd per crediteur, met
+waarschuwingen voor wat er ontbreekt.
+
+De tarieventabel staat in je eigen Chrome en reist mee naar je andere
+apparaten. Met *Exporteren* maak je er een bestand van; een collega neemt het
+over met *Importeren*. Er staan twee tarieven van Americold in als begin
+(keurpunt € 105,00 per container en rijkskeurloon € 13,77 per ton), van hun
+eigen specificatie.
+
+Daarna:
+
+- **De verkoop** gaat zoals altijd via Start template. De verwachte THC komt
+  daar via *Rederijkosten uit de inkoop*, zonder *VERWACHTE KOSTEN* in de
+  omschrijving. Staat de echte factuur van die rederij er al, dan worden haar
+  verwachte regels overgeslagen, zodat de klant niet twee keer THC betaalt.
+- **De echte factuur** wordt bij het inlezen niet meer weggezet als *mogelijk
+  al geboekt* omdat een verwachte regel hetzelfde bedrag heeft. Het
+  eindrapport zegt per zending hoeveel regels *VERWACHTE KOSTEN* er nog op
+  staan. Die verwijder je met de hand: de extensie verandert nooit een
+  opgeslagen regel.
+
 ## 9.32.0
 
 **Americold-specificatie: herkend, en per zending gesplitst.** De
