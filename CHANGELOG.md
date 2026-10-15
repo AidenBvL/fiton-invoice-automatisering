@@ -1,5 +1,38 @@
 # Wat er veranderd is
 
+## 9.35.0
+
+**HMM wordt gelezen: bedragen zonder decimalen.** Op factuur NLF2610150255
+van HMM werd geen enkele kostenregel herkend. HMM schrijft elk bedrag als
+heel getal, zonder decimalen: *THD THC IN DISCHARGING BX EUR 375 1 375 375*
+en *Grand Total 450*. De lezer zag alleen een getal met twee decimalen als
+bedrag. Vindt hij in een document geen enkele kostenregel, dan leest hij het
+nu nog een keer, met hele getallen als bedrag. Die tweede lezing telt alleen
+als de regels precies optellen tot een totaal dat op het document staat
+(55 + 20 + 375 = 450). Anders blijft het bij geen regels, met de reden erbij.
+De factuur leest nu als drie regels op HMMU5427443: documentation fee 4945,
+terminal security 4985 en THC 4959, samen € 450,00.
+
+**HMM wordt herkend aan zijn naam.** Op de factuur staat *HMM (Netherlands)
+Shipping BV*, de extensie kent *HMM Shipping BV*. Bij namen die niet
+letterlijk gelijk zijn telden alleen woorden van vier letters of meer, en
+alleen "Shipping" was te weinig. Een woord van drie letters, zoals HMM, MSC of
+ZIM, telt nu mee als het in de tekst staat. Ontbreekt het, dan kost dat niets,
+zodat *Lemm Int. Transport BV* nog steeds gevonden wordt in "Lemm
+Internationaal Transport BV". Het IBAN van HMM is als extra zekerheid
+toegevoegd. HMM staat ook bij de rederijen (HMMU / HDMU), zodat de
+rederijtarieven en de verwachte THC voor HMM ingevuld kunnen worden.
+
+**Zelflerend: grootboeken.** Past iemand in het inleesvenster het grootboek
+van een regel aan en boekt hij de factuur, dan onthoudt de extensie dat voor
+die crediteur en die omschrijving. De volgende factuur van die afzender met
+dezelfde kostenregel krijgt dat grootboek vanzelf, met *geleerd* erbij in het
+inleesvenster. Een nieuwe correctie gaat voor de oude. Wat al geleerd werd
+voor de herkenning van afzenders (logo, klantnummer, factuurnummering) en wat
+nu geleerd wordt voor de grootboeken, staat in de instellingen onder
+**Geleerd**. Daar kun je elk geleerd item wissen. `fiton.marks()` laat beide
+zien.
+
 ## 9.34.0
 
 **Nieuwe instellingenpagina.** De instellingen waren één lange pagina met

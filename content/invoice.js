@@ -4166,7 +4166,8 @@
         { seq: '66378', code: 'ONEOROT', name: 'ONE Ocean Network Express Netherlands BV' },
         { seq: '66210', code: 'COSCROT', name: 'Cosco Shipping Lines (Netherlands)' },
         { seq: '66549', code: 'ZIMIROT', name: 'ZIM Integrated Shipping Services' },
-        { seq: '68454', code: 'HMMSROT', name: 'HMM Shipping BV' },
+        // the invoice says "HMM (Netherlands) Shipping BV"; its IBAN settles it
+        { seq: '68454', code: 'HMMSROT', name: 'HMM Shipping BV', iban: 'NL51ABNA0586291601' },
         { seq: '70345', code: 'KLINANT', name: 'K Line Belgium NV' },
         { seq: '69696', code: 'GRIMROT', name: 'Grimaldi Netherlands BV' },
         { seq: '69693', code: 'ATLAGOT', name: 'Atlantic Container Line AB' },
@@ -4322,9 +4323,16 @@
                 // "LEMM Internationaal Transport BV" still matches "Lemm Int. Transport BV".
                 const words = needle.split(' ').filter(w => w.length >= 4);
                 const asWord = w => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`, 'i').test(hay);
+                /* A three-letter word adds to it when it is there: "HMM
+                   (Netherlands) Shipping BV" is "HMM Shipping BV", and with
+                   "Shipping" the only long word, one word was too little to
+                   name anyone - HMM went unrecognised. A short word that is
+                   missing costs nothing, so "Lemm Int. Transport BV" still
+                   matches "Lemm Internationaal Transport BV". */
+                const short = needle.split(' ').filter(w => w.length === 3 && asWord(w));
                 // Whole words only. Substring matching turns "Tetracyclines" into
                 // a hit for "W.E.C. Lines".
-                if (words.length >= 2 && words.every(asWord)) score = words.join('').length;
+                if (words.length && words.length + short.length >= 2 && words.every(asWord)) score = words.concat(short).join('').length;
             }
             /* Or the name set with letter spacing, as Yang Ming prints its own:
                "Y AN G M I N G  (N ET H ERLAN DS)  BV". With every space and
@@ -4765,14 +4773,62 @@
        ========================================================================= */
     let CREDITOR_MARKS = {};
 
+    /* LEARNED LEDGERS - the other thing a hand correction teaches. A line
+       whose ledger is changed in the import review is booked on that ledger,
+       and the choice is kept per creditor and per description: the next
+       "TSD TERMINAL SECURITY CH" from that creditor goes on that ledger by
+       itself, shown as "geleerd". A later correction overwrites it; the
+       settings (Geleerd) show the lot and can forget any of it.
+       learnedLedgers[creditorSeq][key] = { ledgerId, desc, at, n } */
+    let LEARNED_LEDGERS = {};
+
     function loadCreditorMarks() {
         return new Promise(resolve => {
             if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return resolve();
-            chrome.storage.local.get(['creditorMarks'], d => {
+            chrome.storage.local.get(['creditorMarks', 'learnedLedgers'], d => {
                 if (d && d.creditorMarks) CREDITOR_MARKS = d.creditorMarks;
+                if (d && d.learnedLedgers) LEARNED_LEDGERS = d.learnedLedgers;
                 resolve();
             });
         });
+    }
+
+    // The same charge, however it is numbered: "THD THC IN DISCHARGING".
+    const learnedKey = desc => String(desc || '').toLowerCase()
+        .replace(/\b[a-z]{4}\s?\d{6,7}\b/g, ' ')      // a container number
+        .replace(/[\d.,:;()\/#*-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+
+    function learnedLedgerFor(creditorSeq, desc) {
+        const hit = creditorSeq && (LEARNED_LEDGERS[String(creditorSeq)] || {})[learnedKey(desc)];
+        return hit && Object.values(LEDGER).some(l => l.id === hit.ledgerId) ? hit.ledgerId : '';
+    }
+
+    /* Every line of a document gets what its creditor taught, or loses it
+       when the creditor changes. A ledger picked by hand stays. */
+    function applyLearnedLedgers(doc) {
+        (doc.parsed.transports || []).forEach(tr => tr.lines.forEach(l => {
+            const learned = learnedLedgerFor(doc.creditorSeq, l.readDesc || l.desc);
+            if (learned) l.learnedLedgerId = learned; else delete l.learnedLedgerId;
+        }));
+    }
+
+    function learnLedgers(doc) {
+        const seq = String(doc.creditorSeq || '');
+        if (!seq) return;
+        let changed = 0;
+        (doc.parsed.transports || []).forEach(tr => tr.lines.forEach(l => {
+            if (!l.ledgerId) return;                       // only what a person chose
+            const key = learnedKey(l.readDesc || l.desc);
+            if (!key) return;
+            const book = LEARNED_LEDGERS[seq] = LEARNED_LEDGERS[seq] || {};
+            const old = book[key];
+            if (old && old.ledgerId === l.ledgerId) { old.n = (old.n || 1) + 1; old.at = Date.now(); changed++; return; }
+            book[key] = { ledgerId: l.ledgerId, desc: l.readDesc || l.desc, name: doc.creditorName || '', at: Date.now(), n: 1 };
+            changed++;
+        }));
+        if (!changed) return;
+        try { chrome.storage.local.set({ learnedLedgers: LEARNED_LEDGERS }); } catch (e) {}
+        log('Ledgers learned', { seq, lines: changed });
     }
 
     function documentMarks(text, imageHashes) {
@@ -5446,6 +5502,11 @@
             const chosen = Object.values(LEDGER).find(l => l.id === String(line.ledgerId));
             if (chosen) return chosen;
         }
+        // what this creditor's earlier corrections taught (applyLearnedLedgers)
+        if (line && line.learnedLedgerId) {
+            const learned = Object.values(LEDGER).find(l => l.id === String(line.learnedLedgerId));
+            if (learned) return learned;
+        }
         const hit = SPEC_LEDGER_RULES.find(r => r.re.test(desc));
         if (hit) return hit.led();
         if (line && line.isTransportRow) return LEDGER.trucking;   // the row with the container
@@ -5453,7 +5514,7 @@
     }
     const ledgerIsGuess = desc => !SPEC_LEDGER_RULES.some(r => r.re.test(desc));
     // a line whose ledger is neither picked by hand nor matched by a rule
-    const guessedLine = l => !l.ledgerId && !l.isTransportRow && ledgerIsGuess(l.desc);
+    const guessedLine = l => !l.ledgerId && !l.learnedLedgerId && !l.isTransportRow && ledgerIsGuess(l.desc);
 
     /* =========================================================================
        STRUCTURAL INVOICE READING
@@ -5484,6 +5545,12 @@
        the amount. parseAmount() decides afterwards which separator was decimal. */
     const MONEY_TOKEN = /(?:^|[^\d.,\-(])(\(?-?\d{1,3}(?:[.,]\d{3})+[.,]\d{2}\)?|\(?-?\d+[.,]\d{2}\)?)(?![\d.,])/g;
 
+    /* Set only for a second reading of a document whose first found no
+       charge at all: then a cell holding nothing but a whole number counts as
+       money too. HMM writes "THD THC IN DISCHARGING  BX  EUR  375  1  375  375"
+       and "Grand Total 450" - no decimals anywhere. See parseInvoiceRows. */
+    let WHOLE_AMOUNTS = false;
+
     function moneyCellsOf(row) {
         const out = [];
         row.cells.forEach(cell => {
@@ -5492,6 +5559,10 @@
             while ((m = re.exec(cell.text))) {
                 const v = parseAmount(m[1]);
                 if (!isNaN(v) && v !== 0) out.push({ x: cell.x, value: v, text: m[1] });
+            }
+            if (WHOLE_AMOUNTS && /^-?\d{1,6}$/.test(cell.text.trim())) {
+                const v = parseInt(cell.text.trim(), 10);
+                if (v) out.push({ x: cell.x, value: v, text: cell.text.trim() });
             }
         });
         return out;
@@ -6328,7 +6399,27 @@
         return '';
     }
 
+    /* A document with no charge in it at all is read once more, with whole
+       numbers as amounts. That reading only counts when it adds up exactly to
+       a total the document states: 55 + 20 + 375 = 450, "Grand Total 450".
+       Anything less and the first reading stands - no lines, and the reason. */
     function parseInvoiceRows(rows, imageHashes) {
+        const first = parseInvoiceRowsOnce(rows, imageHashes);
+        if ((first.transports || []).some(t => t.lines.length)) return first;
+        let second;
+        WHOLE_AMOUNTS = true;
+        try { second = parseInvoiceRowsOnce(rows, imageHashes); }
+        catch (e) { log('Whole-amount reading failed: ' + e.message); }
+        finally { WHOLE_AMOUNTS = false; }
+        if (second && second.confidence === 'exact' && second.transports.some(t => t.lines.length)) {
+            second.wholeAmounts = true;
+            log('Read with whole amounts (no decimals on the document)');
+            return second;
+        }
+        return first;
+    }
+
+    function parseInvoiceRowsOnce(rows, imageHashes) {
         const text = rows.map(r => r.raw).join('\n');
         const marks = documentMarks(text, imageHashes);
 
@@ -6919,6 +7010,7 @@
                         ? 'Niet herkend — kies de crediteur zelf; dezelfde afzender wordt daarna vanzelf herkend'
                         : 'Niet herkend — kies de crediteur zelf')
             };
+            applyLearnedLedgers(d);
             /* Is one of these the shipment already open? Then tick just that one;
                otherwise tick the lot, which is what a stack of notes is for. */
             const onThisPage = tr => [tr.ref, transportName(tr)].some(v => v && pageText.includes(v));
@@ -7114,7 +7206,7 @@
             }
             return `<div class="fip-linerow" data-linekey="${key}">
                 <span class="fip-linedesc" title="${esc(l.desc)}">${esc(l.desc)}${l.edited ? ' <span class="fip-tag">aangepast</span>' : ''}</span>
-                <span class="fip-lineledger${guessedLine(l) ? ' is-guess' : ''}" title="${esc(led.name)}">${led.id}</span>
+                <span class="fip-lineledger${guessedLine(l) ? ' is-guess' : ''}" title="${esc(led.name)}${!l.ledgerId && l.learnedLedgerId ? ' — geleerd van een eerdere correctie' : ''}">${led.id}${!l.ledgerId && l.learnedLedgerId ? ' · geleerd' : ''}</span>
                 <span class="fip-lineamt">${money(l.amount)}</span>
                 <button type="button" class="fip-linebtn" data-lineedit="${key}" title="Regel aanpassen">✎</button>
             </div>`;
@@ -7154,8 +7246,12 @@
             if (isNaN(amount)) { fipTell('Het bedrag is niet leesbaar. Schrijf het als 190,00.'); return; }
             const l = at.line;
             const desc = value('desc').trim();
+            if (l.readDesc === undefined) l.readDesc = l.desc;
             if (desc) l.desc = desc;
-            l.ledgerId = value('ledger') || '';
+            // the ledger only counts as chosen when it differs from what it already showed
+            const picked = value('ledger') || '';
+            const shown = ledgerForSpecLine(l.readDesc, Object.assign({}, l, { ledgerId: '' })).id;
+            l.ledgerId = picked && picked !== shown ? picked : '';
             if (Math.abs(amount - Number(l.amount)) > 0.001) {
                 l.amount = round2(amount); l.qty = 1; l.unitPrice = round2(amount);
             }
@@ -7322,6 +7418,7 @@
                 d.creditorSeq = e.target.value.trim();
                 const known = CREDITORS.find(c => String(c.seq) === d.creditorSeq);
                 d.creditorName = known ? known.name : '';
+                applyLearnedLedgers(d);
                 const sel = overlay.querySelector(`[data-cred="${d.id}"]`);
                 if (sel) sel.value = known ? String(known.seq) : '';
                 renderResults();
@@ -7336,6 +7433,7 @@
             const opt = e.target.selectedOptions[0];
             d.creditorSeq = e.target.value || '';
             d.creditorName = (opt && opt.getAttribute('data-name')) || '';
+            applyLearnedLedgers(d);
             const manual = overlay.querySelector(`[data-credseq="${d.id}"]`);
             if (manual) manual.value = d.creditorSeq;
             const hint = overlay.querySelector(`[data-credhint="${d.id}"]`);
@@ -7427,6 +7525,7 @@
             const used = [...new Set(pairs.map(p => p.doc))];
             // Learn only from a creditor that was actually booked on.
             used.forEach(d => learnCreditorMarks(d.parsed.marks, d.creditorSeq, d.creditorName));
+            used.forEach(learnLedgers);
 
             const first = used[0];
             REPORT_CONTEXT = {
@@ -9081,7 +9180,7 @@
                     '  fiton.rows()          de gelezen regels met posities',
                     '  fiton.parsed()        het laatste leesresultaat',
                     '  fiton.creditors()     hoeveel crediteuren bekend zijn',
-                    '  fiton.marks()         geleerde kenmerken (logo, klantnr) per crediteur',
+                    '  fiton.marks()         geleerde kenmerken (logo, klantnr) en grootboeken per crediteur',
                     '  fiton.capture(true)   POST-verzoeken opnemen (overleeft de refresh van APEX)',
                     '  fiton.requests()      opgenomen verzoeken tonen; ("clear") wist ze',
                     '  fiton.refreshCreditors()  crediteuren opnieuw uit FitOn lezen (op een kostenregel)',
@@ -9208,7 +9307,10 @@
                 const known = Object.entries(CREDITOR_MARKS).map(([mark, v]) =>
                     ({ kenmerk: mark, crediteur: v.name || v.seq, seq: v.seq, genegeerd: v.conflicting ? 'ja (botst)' : '' }));
                 r.tables.push({ title: `geleerde kenmerken (${known.length})`, rows: known });
-                r.value = known.length;
+                const ledgers = Object.entries(LEARNED_LEDGERS).flatMap(([seq, book]) => Object.values(book).map(v =>
+                    ({ crediteur: v.name || seq, seq, omschrijving: v.desc, grootboek: v.ledgerId, keer: v.n || 1 })));
+                r.tables.push({ title: `geleerde grootboeken (${ledgers.length})`, rows: ledgers });
+                r.value = known.length + ledgers.length;
                 return r;
             },
 

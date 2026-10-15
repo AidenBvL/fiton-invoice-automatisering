@@ -12,7 +12,7 @@ Everything is reviewed and editable before a single line is written.
 - `ui/expected-rates.js` — the expected-cost rates and the carriers with their rates (storage, export), shared by the settings and the content script
 - `supabase/` — `setup.sql` for the shared Supabase project (reports, PDFs, released versions), and how to connect (its own README)
 - `dashboard/` — the older self-hosted dashboard server; **not part of the extension**
-- `ui/options.html|js` — settings, field mappings, remote rates URL, dashboard connection; `options-nav.js` switches its sections, `options-expected.js` edits the expected-cost and carrier rates
+- `ui/options.html|js` — settings, field mappings, remote rates URL, dashboard connection; `options-nav.js` switches its sections, `options-expected.js` edits the expected-cost and carrier rates, `options-learned.js` shows what was learned
 - `ui/dashboard.html|js` — the shared dashboard, read straight from Supabase
 - `ui/supabase.js` — the Supabase calls shared by the worker, settings and dashboard
 - `ui/popup.html|js` — status, the dashboard, and a manual update check
@@ -173,6 +173,11 @@ logo, jullie klantnummer en het vaste deel van de factuurnummering, zodat
 dezelfde afzender daarna vanzelf herkend wordt. `fiton.marks()` laat zien wat er
 geleerd is.
 Americold (klantnummer K240007) is al ingebouwd en hoeft niemand te leren.
+
+Pas je bij het inlezen een grootboek aan, dan onthoudt de extensie dat ook,
+per crediteur en omschrijving: de volgende keer staat het er vanzelf, als
+*geleerd*. Alles wat geleerd is staat in de instellingen onder **Geleerd**, en
+is daar te wissen.
 
 ---
 

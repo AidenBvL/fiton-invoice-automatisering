@@ -217,6 +217,7 @@
     <a href="#expected" data-page="expected"><span class="ico">≡</span>Verwachte kosten <span class="badge" id="exp-state">–</span></a>
     <a href="#carriers" data-page="carriers"><span class="ico">⚓</span>Rederijtarieven <span class="badge" id="car-state">–</span></a>
     <a href="#creditors" data-page="creditors"><span class="ico">☰</span>Crediteuren <span class="badge" id="cred-state">ingebouwd</span></a>
+    <a href="#learned" data-page="learned"><span class="ico">✦</span>Geleerd <span class="badge" id="learn-state">–</span></a>
     <div class="group">Koppelingen</div>
     <a href="#dashboard" data-page="dashboard"><span class="ico">◫</span>Dashboard <span class="badge warn" id="dash-state">niet gekoppeld</span></a>
     <a href="#updates" data-page="updates"><span class="ico">↻</span>Updates <span class="badge" id="ver-state">–</span></a>
@@ -350,6 +351,37 @@
         <div class="bar" style="margin-top:12px;">
           <button class="primary" id="cred-save" type="button">Crediteuren opslaan</button>
           <button class="danger" id="cred-clear" type="button">Wissen</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= GELEERD ================= -->
+    <section class="page" id="page-learned" data-page="learned">
+      <div class="page-head">
+        <h2>Geleerd</h2>
+        <p>Wat de extensie zelf heeft geleerd van jullie correcties. Kies je bij het inlezen een crediteur, dan onthoudt ze
+          waaraan die afzender te herkennen is. Pas je een grootboek aan, dan onthoudt ze dat voor die crediteur en die
+          omschrijving, en zet ze de volgende keer zelf het juiste grootboek, gemarkeerd als <b>geleerd</b>. Klopt iets
+          niet meer, wis het hier. Dit staat per browser.</p>
+      </div>
+      <div class="card">
+        <div class="toolbar">
+          <h3 style="margin:0; flex:1;">Grootboeken per crediteur</h3>
+          <div class="search" style="max-width:320px;"><input type="text" id="learn-filter" placeholder="Zoek op crediteur of omschrijving…"></div>
+        </div>
+        <div class="matrix-wrap"><table class="matrix" id="learn-ledgers"></table></div>
+        <div class="bar" style="margin-top:12px;">
+          <button class="danger sm" id="learn-ledgers-clear" type="button">Alle geleerde grootboeken wissen</button>
+          <span class="status" id="learn-status"></span>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Herkenning van afzenders</h3>
+        <p class="lead">Kenmerken van documenten zonder naam: het logo, jullie klantnummer, het vaste deel van de factuurnummering.
+          Een kenmerk dat bij twee crediteuren voorkwam, wordt genegeerd.</p>
+        <div class="matrix-wrap"><table class="matrix" id="learn-marks"></table></div>
+        <div class="bar" style="margin-top:12px;">
+          <button class="danger sm" id="learn-marks-clear" type="button">Alle kenmerken wissen</button>
         </div>
       </div>
     </section>
@@ -500,5 +532,6 @@
 <script src="expected-rates.js"></script>
 <script src="options-nav.js"></script>
 <script src="options-expected.js"></script>
+<script src="options-learned.js"></script>
 </body>
 </html>
