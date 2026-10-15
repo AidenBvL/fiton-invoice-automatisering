@@ -1,5 +1,48 @@
 # Wat er veranderd is
 
+## 9.36.0
+
+**Een nieuwe leverancier zelf aanleren, zonder codewijziging.** Las de
+extensie een factuur verkeerd of helemaal niet, dan moest de code worden
+aangepast. Nu staat bij elk document in het inleesvenster de knop **Opmaak
+aanwijzen**, ook bij een document waarin niets herkend is. Daarin staan de
+regels van de PDF zoals ze gelezen zijn, en klik je in vijf stappen aan:
+
+1. de kopregel van de kostentabel (of *Geen kopregel*);
+2. in een kostenregel het bedrag;
+3. in dezelfde regel de omschrijving;
+4. de eerste regel ná de kosten (of *Overslaan*: dan eindigt de tabel bij de
+   eerste regel zonder bedrag);
+5. het totaalbedrag van de factuur (of *Overslaan*).
+
+Na elke stap zie je welke regels dat oplevert, per zending, en of ze optellen
+tot het totaal. Met *Opslaan en gebruiken* onthoudt de extensie deze opmaak
+voor de gekozen crediteur, en leest ze elke volgende factuur van die
+crediteur zo. Ook de afzender wordt onthouden, zodat de volgende factuur
+vanzelf herkend wordt. De container of het zendingnummer wordt per tabel
+gezocht, ook als dat onder de kosten staat. Een tabel die op de factuur vaker
+voorkomt, bijvoorbeeld per container, geeft een zending per tabel.
+
+De aangeleerde opmaak wordt alleen gebruikt als de regels optellen tot het
+totaal, of als de gewone manier van lezen ook niet klopt. Anders wordt de
+factuur op de gewone manier gelezen en zegt het inleesvenster dat de
+aangeleerde opmaak hier niet paste. Containernummers en andere codes in een
+kopregel of eindregel tellen bij het herkennen niet mee: de volgende factuur
+heeft een andere container. Kies je bij een onbekende afzender zelf de
+crediteur, en heeft die een aangeleerde opmaak, dan wordt het document meteen
+opnieuw gelezen.
+
+**Omschrijvingen leren.** Herschrijf je in het inleesvenster een
+omschrijving, bijvoorbeeld *DOD DOC FEE AT DESTINATI* naar *Documentation fee
+destination*, dan onthoudt de extensie dat bij het boeken voor die crediteur,
+net als een grootboek. De volgende factuur krijgt de nieuwe omschrijving
+vanzelf, met *geleerd* erbij; de tekst van de factuur staat in de tooltip.
+
+**Geleerd** in de instellingen toont nu ook de aangeleerde opmaak per
+crediteur en de geleerde omschrijvingen, elk om te wissen. *Exporteren* neemt
+alles wat geleerd is mee. Een collega die het bestand importeert, krijgt het
+erbij: wat die zelf al geleerd had, blijft staan.
+
 ## 9.35.0
 
 **HMM wordt gelezen: bedragen zonder decimalen.** Op factuur NLF2610150255

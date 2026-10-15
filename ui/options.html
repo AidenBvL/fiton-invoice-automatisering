@@ -361,12 +361,14 @@
         <h2>Geleerd</h2>
         <p>Wat de extensie zelf heeft geleerd van jullie correcties. Kies je bij het inlezen een crediteur, dan onthoudt ze
           waaraan die afzender te herkennen is. Pas je een grootboek aan, dan onthoudt ze dat voor die crediteur en die
-          omschrijving, en zet ze de volgende keer zelf het juiste grootboek, gemarkeerd als <b>geleerd</b>. Klopt iets
-          niet meer, wis het hier. Dit staat per browser.</p>
+          omschrijving, net als een omschrijving die je herschrijft, en zet ze die de volgende keer zelf, gemarkeerd als
+          <b>geleerd</b>. Leest ze een factuur verkeerd of niet, dan wijs je met <b>Opmaak aanwijzen</b> één keer aan waar de
+          kosten staan. Klopt iets niet meer, wis het hier. Dit staat per browser; met Exporteren onder Verwachte kosten
+          geef je het door aan een collega.</p>
       </div>
       <div class="card">
         <div class="toolbar">
-          <h3 style="margin:0; flex:1;">Grootboeken per crediteur</h3>
+          <h3 style="margin:0; flex:1;">Grootboeken en omschrijvingen per crediteur</h3>
           <div class="search" style="max-width:320px;"><input type="text" id="learn-filter" placeholder="Zoek op crediteur of omschrijving…"></div>
         </div>
         <div class="matrix-wrap"><table class="matrix" id="learn-ledgers"></table></div>
@@ -374,6 +376,12 @@
           <button class="danger sm" id="learn-ledgers-clear" type="button">Alle geleerde grootboeken wissen</button>
           <span class="status" id="learn-status"></span>
         </div>
+      </div>
+      <div class="card">
+        <h3>Aangeleerde opmaak</h3>
+        <p class="lead">Facturen die met <b>Opmaak aanwijzen</b> zijn aangeleerd. Elke factuur van die crediteur wordt zo gelezen,
+          en tegen het totaal gecontroleerd; klopt dat niet, dan valt de extensie terug op de gewone manier van lezen.</p>
+        <div class="matrix-wrap"><table class="matrix" id="learn-layouts"></table></div>
       </div>
       <div class="card">
         <h3>Herkenning van afzenders</h3>

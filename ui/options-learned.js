@@ -14,7 +14,7 @@
   const ledgerName = id => { const l = (R.LEDGERS || []).find(x => x[0] === String(id)); return l ? l[1].replace(/\s*\(common\)\s*$/i, '') : ''; };
   const MARK_KIND = { img: 'logo', cust: 'klantnummer', inv: 'factuurnummering' };
 
-  let ledgers = {}, marks = {};
+  let ledgers = {}, marks = {}, layouts = {};
 
   function say(text, cls) {
     const el = $('learn-status');
@@ -24,7 +24,7 @@
   }
 
   function paintBadge() {
-    const n = Object.values(ledgers).reduce((s, b) => s + Object.keys(b).length, 0) + Object.keys(marks).length;
+    const n = Object.values(ledgers).reduce((s, b) => s + Object.keys(b).length, 0) + Object.keys(marks).length + Object.keys(layouts).length;
     $('learn-state').textContent = n ? String(n) : 'niets';
     $('learn-state').className = 'badge' + (n ? '' : ' warn');
   }
@@ -33,21 +33,22 @@
     const q = ($('learn-filter').value || '').trim().toLowerCase();
     const rows = [];
     Object.entries(ledgers).forEach(([seq, book]) => Object.entries(book).forEach(([key, v]) => {
-      const hay = `${v.name} ${seq} ${v.desc} ${v.ledgerId} ${ledgerName(v.ledgerId)}`.toLowerCase();
+      const hay = `${v.name} ${seq} ${v.desc} ${v.rename || ''} ${v.ledgerId || ''} ${ledgerName(v.ledgerId)}`.toLowerCase();
       if (!q || q.split(/\s+/).every(w => hay.includes(w))) rows.push({ seq, key, v });
     }));
     rows.sort((a, b) => (a.v.name || a.seq).localeCompare(b.v.name || b.seq, 'nl') || String(a.v.desc).localeCompare(String(b.v.desc), 'nl'));
     $('learn-ledgers').innerHTML = `<thead><tr><th>Crediteur</th><th style="text-align:left">Omschrijving op de factuur</th>
-        <th style="text-align:left">Grootboek</th><th>Keer</th><th>Laatst</th><th></th></tr></thead><tbody>${
+        <th style="text-align:left">Wordt</th><th style="text-align:left">Grootboek</th><th>Keer</th><th>Laatst</th><th></th></tr></thead><tbody>${
       rows.length ? rows.map(r => `<tr>
         <td>${esc(r.v.name || 'crediteur ' + r.seq)}<span class="led">${esc(r.seq)}</span></td>
         <td style="text-align:left">${esc(r.v.desc)}</td>
-        <td style="text-align:left"><b>${esc(r.v.ledgerId)}</b> ${esc(ledgerName(r.v.ledgerId))}</td>
+        <td style="text-align:left">${r.v.rename ? esc(r.v.rename) : '<span class="led">ongewijzigd</span>'}</td>
+        <td style="text-align:left">${r.v.ledgerId ? `<b>${esc(r.v.ledgerId)}</b> ${esc(ledgerName(r.v.ledgerId))}` : '<span class="led">volgens de regels</span>'}</td>
         <td style="text-align:right">${esc(r.v.n || 1)}</td>
         <td style="text-align:right">${esc(when(r.v.at))}</td>
         <td style="text-align:right"><button class="danger sm" type="button" data-led="${esc(r.seq)}" data-key="${esc(r.key)}">Vergeten</button></td>
       </tr>`).join('')
-      : `<tr><td colspan="6"><div class="empty">${q ? 'Niets gevonden.' : 'Nog niets geleerd. Pas bij het inlezen van een factuur een grootboek aan en boek hem: dan staat het hier.'}</div></td></tr>`
+      : `<tr><td colspan="7"><div class="empty">${q ? 'Niets gevonden.' : 'Nog niets geleerd. Pas bij het inlezen van een factuur een grootboek of omschrijving aan en boek hem: dan staat het hier.'}</div></td></tr>`
     }</tbody>`;
   }
 
@@ -67,7 +68,21 @@
     }</tbody>`;
   }
 
-  function paint() { paintLedgers(); paintMarks(); paintBadge(); }
+  function paintLayouts() {
+    const rows = Object.entries(layouts).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name), 'nl'));
+    const step = (label, value) => `<span class="chip"><b>${esc(label)}</b> ${value ? esc(value) : '—'}</span>`;
+    $('learn-layouts').innerHTML = `<thead><tr><th>Crediteur</th><th style="text-align:left">Aangewezen</th><th>Sinds</th><th></th></tr></thead><tbody>${
+      rows.length ? rows.map(([seq, t]) => `<tr>
+        <td>${esc(t.name || 'crediteur ' + seq)}<span class="led">${esc(seq)}${t.sample ? ' · van ' + esc(t.sample) : ''}</span></td>
+        <td style="text-align:left; white-space:normal;">${step('kopregel', t.startKey || 'geen')} ${step('na de kosten', t.endKey || 'eerste regel zonder bedrag')} ${step('totaal', t.totalKey)}</td>
+        <td style="text-align:right">${esc(when(t.at))}</td>
+        <td style="text-align:right"><button class="danger sm" type="button" data-layout="${esc(seq)}">Vergeten</button></td>
+      </tr>`).join('')
+      : '<tr><td colspan="4"><div class="empty">Nog geen opmaak aangeleerd. Leest een factuur verkeerd of niet, klik dan in het inleesvenster op <b>Opmaak aanwijzen</b>.</div></td></tr>'
+    }</tbody>`;
+  }
+
+  function paint() { paintLedgers(); paintLayouts(); paintMarks(); paintBadge(); }
 
   const store = obj => new Promise(res => chrome.storage.local.set(obj, res));
 
@@ -79,6 +94,14 @@
     await store({ learnedLedgers: ledgers });
     paint();
     say('Vergeten ✓', 'ok');
+  });
+  $('learn-layouts').addEventListener('click', async e => {
+    const b = e.target.closest('[data-layout]');
+    if (!b) return;
+    if (!confirm(`De aangeleerde opmaak van ${layouts[b.dataset.layout].name || 'deze crediteur'} vergeten? Diens facturen worden dan weer op de gewone manier gelezen.`)) return;
+    delete layouts[b.dataset.layout];
+    await store({ layoutTemplates: layouts });
+    paint();
   });
   $('learn-marks').addEventListener('click', async e => {
     const b = e.target.closest('[data-mark]');
@@ -102,15 +125,17 @@
   });
   $('learn-filter').addEventListener('input', paintLedgers);
 
-  chrome.storage.local.get(['learnedLedgers', 'creditorMarks'], d => {
+  chrome.storage.local.get(['learnedLedgers', 'creditorMarks', 'layoutTemplates'], d => {
     ledgers = (d && d.learnedLedgers) || {};
     marks = (d && d.creditorMarks) || {};
+    layouts = (d && d.layoutTemplates) || {};
     paint();
   });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.learnedLedgers) ledgers = changes.learnedLedgers.newValue || {};
     if (changes.creditorMarks) marks = changes.creditorMarks.newValue || {};
-    if (changes.learnedLedgers || changes.creditorMarks) paint();
+    if (changes.layoutTemplates) layouts = changes.layoutTemplates.newValue || {};
+    if (changes.learnedLedgers || changes.creditorMarks || changes.layoutTemplates) paint();
   });
 })();

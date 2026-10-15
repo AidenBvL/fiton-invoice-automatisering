@@ -348,8 +348,16 @@
   /* =======================================================================
      EXPORT / IMPORT - both tables in one file
      ======================================================================= */
-  $('exp-export').addEventListener('click', () => {
-    const blob = new Blob([R.exportText({ rules: R.clean({ rules }).rules }, carOwn)], { type: 'application/json' });
+  const LEARNED_KEYS = ['learnedLedgers', 'layoutTemplates', 'creditorMarks'];
+  const getLocal = keys => new Promise(res => chrome.storage.local.get(keys, d => res(d || {})));
+
+  $('exp-export').addEventListener('click', async () => {
+    // what was learned goes along, so a colleague does not have to teach it again
+    const learned = await getLocal(LEARNED_KEYS);
+    const doc = JSON.parse(R.exportText({ rules: R.clean({ rules }).rules }, carOwn));
+    doc.learned = {};
+    LEARNED_KEYS.forEach(k => { if (learned[k] && Object.keys(learned[k]).length) doc.learned[k] = learned[k]; });
+    const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `fiton-tarieven-${new Date().toISOString().slice(0, 10)}.json`;
@@ -370,14 +378,31 @@
     catch (err) { say('exp-status', 'Dit bestand is geen tarieventabel (geen geldige JSON).', 'err'); return; }
     const incoming = R.clean(doc);
     const incomingCar = doc && doc.carrierRates ? R.cleanCarrierRates(doc.carrierRates) : null;
-    if (!incoming.rules.length && !incomingCar) { say('exp-status', 'Geen bruikbare tarieven in dit bestand.', 'err'); return; }
+    const incomingLearned = doc && doc.learned && typeof doc.learned === 'object' ? doc.learned : null;
+    const learnedCount = incomingLearned ? LEARNED_KEYS.reduce((n, k) => n + Object.keys(incomingLearned[k] || {}).length, 0) : 0;
+    if (!incoming.rules.length && !incomingCar && !learnedCount) { say('exp-status', 'Geen bruikbare tarieven in dit bestand.', 'err'); return; }
     const parts = [];
     if (incoming.rules.length) parts.push(`${plural(incoming.rules.length, 'inkooptarief', 'inkooptarieven')} (vervangt je huidige ${rules.length})`);
     if (incomingCar) parts.push('de rederijtarieven (vervangt je eigen bedragen)');
+    if (learnedCount) parts.push(`${plural(learnedCount, 'geleerd item', 'geleerde items')} (komt bij wat je zelf geleerd hebt)`);
     if (!confirm(`Importeren: ${parts.join(' en ')}?`)) return;
     try {
       if (incoming.rules.length) { rules = (await R.save(incoming)).rules; open.clear(); paintRules(); dirty = false; }
       if (incomingCar) { carOwn = await R.saveCarrierRates(incomingCar); carDirty = false; paintMatrix(); }
+      if (learnedCount) {
+        /* Added to, never replaced: what you learned yourself stays, and for
+           the same creditor and description the colleague's version wins. */
+        const mine = await getLocal(LEARNED_KEYS);
+        const merged = {};
+        LEARNED_KEYS.forEach(k => {
+          const theirs = incomingLearned[k] && typeof incomingLearned[k] === 'object' ? incomingLearned[k] : {};
+          if (k === 'learnedLedgers') {
+            merged[k] = Object.assign({}, mine[k]);
+            Object.entries(theirs).forEach(([seq, book]) => { merged[k][seq] = Object.assign({}, merged[k][seq], book); });
+          } else merged[k] = Object.assign({}, mine[k], theirs);
+        });
+        await new Promise(res => chrome.storage.local.set(merged, res));
+      }
       say('exp-status', 'Geïmporteerd en opgeslagen ✓', 'ok');
     } catch (err) {
       say('exp-status', err.message, 'err');

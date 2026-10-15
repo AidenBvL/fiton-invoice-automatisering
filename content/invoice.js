@@ -1519,6 +1519,30 @@
         .fip-cc-row .fip-tag { white-space: nowrap; }
         .fip-cc-row .fip-price { margin-left: 0; white-space: nowrap; }
         #carrier-costs { margin-bottom: 14px; }
+        /* ---- teaching a layout ---- */
+        .fip-teach-modal { width: min(1100px, 96vw); max-height: 92vh; }
+        .fip-teach-step { display: flex; align-items: center; gap: 14px; padding: 12px 22px; background: var(--fip-accent-soft); border-bottom: 1px solid var(--fip-border); }
+        .fip-teach-step > div:nth-child(2) { flex: 1; }
+        .fip-teach-n { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--fip-accent); white-space: nowrap; }
+        .fip-teach-body { padding: 10px 16px; }
+        .fip-teach-rows { font: 11.5px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+        .fip-trow { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 6px; border-radius: 5px; cursor: pointer; border-left: 3px solid transparent; }
+        .fip-trow:hover { background: var(--fip-surface); }
+        .fip-trow.is-start { background: var(--fip-accent-soft); border-left-color: var(--fip-accent); }
+        .fip-trow.is-charge { background: #f0fdf4; border-left-color: #16a34a; }
+        .fip-trow.is-end { background: #f1f5f9; border-left-color: #94a3b8; }
+        .fip-trow.is-total { background: #fefce8; border-left-color: #ca8a04; }
+        .fip-tcell { padding: 1px 5px; border-radius: 4px; border: 1px solid transparent; white-space: pre-wrap; }
+        .fip-tcell:hover { border-color: var(--fip-accent); background: #fff; }
+        .fip-tcell.is-num { color: #1e40af; }
+        .fip-tcell.is-amt { background: #dcfce7; border-color: #16a34a; font-weight: 700; }
+        .fip-tcell.is-desc { background: #e0f2fe; border-color: #0284c7; }
+        .fip-teach-result { padding: 10px 22px; border-top: 1px solid var(--fip-border); max-height: 190px; overflow: auto; }
+        .fip-teach-sum { font-size: 12.5px; margin-bottom: 6px; }
+        .fip-teach-sum.is-ok { color: var(--fip-ok); }
+        .fip-teach-sum.is-bad { color: var(--fip-warn-text); }
+        .fip-teach-lines > div { display: grid; grid-template-columns: 130px 1fr 90px; gap: 10px; font-size: 12px; padding: 2px 0; }
+        .fip-teach-lines > div > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
         .fip-subgroup { margin-bottom: 12px; }
         .fip-subgroup:last-child { margin-bottom: 0; }
         .fip-subgroup-title {
@@ -4785,9 +4809,10 @@
     function loadCreditorMarks() {
         return new Promise(resolve => {
             if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return resolve();
-            chrome.storage.local.get(['creditorMarks', 'learnedLedgers'], d => {
+            chrome.storage.local.get(['creditorMarks', 'learnedLedgers', 'layoutTemplates'], d => {
                 if (d && d.creditorMarks) CREDITOR_MARKS = d.creditorMarks;
                 if (d && d.learnedLedgers) LEARNED_LEDGERS = d.learnedLedgers;
+                if (d && d.layoutTemplates) LAYOUT_TEMPLATES = d.layoutTemplates;
                 resolve();
             });
         });
@@ -4800,15 +4825,26 @@
 
     function learnedLedgerFor(creditorSeq, desc) {
         const hit = creditorSeq && (LEARNED_LEDGERS[String(creditorSeq)] || {})[learnedKey(desc)];
-        return hit && Object.values(LEDGER).some(l => l.id === hit.ledgerId) ? hit.ledgerId : '';
+        return hit && hit.ledgerId && Object.values(LEDGER).some(l => l.id === hit.ledgerId) ? hit.ledgerId : '';
+    }
+    // The description a person gave this charge before, for this creditor.
+    function learnedDescFor(creditorSeq, desc) {
+        const hit = creditorSeq && (LEARNED_LEDGERS[String(creditorSeq)] || {})[learnedKey(desc)];
+        return (hit && hit.rename) || '';
     }
 
-    /* Every line of a document gets what its creditor taught, or loses it
-       when the creditor changes. A ledger picked by hand stays. */
+    /* Every line of a document gets what its creditor taught - ledger and
+       description - or loses it when the creditor changes. What a person
+       changed on this document stays. */
     function applyLearnedLedgers(doc) {
         (doc.parsed.transports || []).forEach(tr => tr.lines.forEach(l => {
-            const learned = learnedLedgerFor(doc.creditorSeq, l.readDesc || l.desc);
+            const read = l.readDesc !== undefined ? l.readDesc : l.desc;
+            const learned = learnedLedgerFor(doc.creditorSeq, read);
             if (learned) l.learnedLedgerId = learned; else delete l.learnedLedgerId;
+            if (l.descEdited) return;
+            const rename = learnedDescFor(doc.creditorSeq, read);
+            if (rename) { l.readDesc = read; l.desc = rename; l.learnedDesc = true; }
+            else if (l.learnedDesc) { l.desc = read; delete l.learnedDesc; }
         }));
     }
 
@@ -4817,13 +4853,19 @@
         if (!seq) return;
         let changed = 0;
         (doc.parsed.transports || []).forEach(tr => tr.lines.forEach(l => {
-            if (!l.ledgerId) return;                       // only what a person chose
-            const key = learnedKey(l.readDesc || l.desc);
+            // only what a person chose: a ledger picked, a description rewritten
+            const read = l.readDesc !== undefined ? l.readDesc : l.desc;
+            const rename = l.descEdited && l.desc && l.desc !== read ? l.desc : '';
+            if (!l.ledgerId && !rename) return;
+            const key = learnedKey(read);
             if (!key) return;
             const book = LEARNED_LEDGERS[seq] = LEARNED_LEDGERS[seq] || {};
-            const old = book[key];
-            if (old && old.ledgerId === l.ledgerId) { old.n = (old.n || 1) + 1; old.at = Date.now(); changed++; return; }
-            book[key] = { ledgerId: l.ledgerId, desc: l.readDesc || l.desc, name: doc.creditorName || '', at: Date.now(), n: 1 };
+            const entry = book[key] = Object.assign({ desc: read, n: 0 }, book[key]);
+            if (l.ledgerId) entry.ledgerId = l.ledgerId;
+            if (rename) entry.rename = rename;
+            entry.name = doc.creditorName || entry.name || '';
+            entry.n = (entry.n || 0) + 1;
+            entry.at = Date.now();
             changed++;
         }));
         if (!changed) return;
@@ -6399,11 +6441,166 @@
         return '';
     }
 
+    /* =========================================================================
+       TAUGHT LAYOUTS - "Opmaak aanwijzen"
+       -------------------------------------------------------------------------
+       The structural reading above knows no supplier and needs no template,
+       which is why it reads most invoices without anyone telling it how. When
+       it gets one wrong, or reads nothing, a person can point out the layout
+       once in the import window: the heading row of the charge table, a
+       charge's amount, its description, the row after the last charge, and
+       the total. That is kept per creditor and from then on every document of
+       that creditor is read that way - checked against its total like any
+       other reading, and set aside for the ordinary one when it does not add
+       up. No code changes for a new supplier.
+
+       layoutTemplates[creditorSeq] = {
+         startKey,           words of the heading row ('' = from the top)
+         amountX, descX,     where the amount and the description stand
+         endKey,             words of the row after the charges ('' = the
+                             first row without an amount after a charge)
+         totalKey, totalX,   the total's label and where its amount stands
+         name, at, sample }
+       ========================================================================= */
+    let LAYOUT_TEMPLATES = {};
+
+    /* Words only: what a heading or a label says, whatever the numbers in it.
+       A token with a digit in it is a number or a code - the container in
+       "Container No : HMMU5427443" - and differs on the next invoice, so it
+       is left out whole, not cut down to its letters. */
+    const layoutWords = text => String(text || '').toLowerCase().split(/\s+/)
+        .filter(t => !/\d/.test(t)).join(' ').replace(/[^a-zà-ÿ]+/g, ' ').trim();
+    const layoutKey = text => layoutWords(text).split(' ').filter(w => w.length >= 2).slice(0, 12).join(' ');
+    // A row is the row of a key when it holds (nearly) all the key's words.
+    function rowHasKey(row, key) {
+        if (!key) return false;
+        const want = key.split(' ');
+        const have = new Set(layoutWords(row.raw).split(' '));
+        return want.filter(w => have.has(w)).length >= Math.max(1, Math.ceil(want.length * 0.8));
+    }
+
+    // A cell that is a number, with or without decimals: "375", "1.234,56", "(335,00)".
+    function cellNumber(cell) {
+        const t = String(cell.text || '').trim().replace(/^(?:€|eur)\s*/i, '').replace(/\s*(?:€|eur)$/i, '');
+        if (!/^\(?-?[\d.,]+\)?$/.test(t) || !/\d/.test(t)) return null;
+        const v = parseAmount(t);
+        return isNaN(v) ? null : v;
+    }
+    const nearest = (cells, x, reach, test) => cells
+        .filter(c => Math.abs(c.x - x) <= reach && test(c))
+        .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] || null;
+
+    /* The charges of a document read with a taught layout, as groups shaped
+       like the structural reading's, or null when the layout finds nothing. */
+    function readWithLayout(rows, tpl) {
+        const AMOUNT_REACH = 40, DESC_REACH = 80;
+        const blocks = [];
+        let current = null, seenCharge = false;
+        const close = () => { if (current && current.lines.length) blocks.push(current); current = null; seenCharge = false; };
+        const open = at => { close(); current = { from: at, lines: [] }; };
+        if (!tpl.startKey) open(0);
+
+        rows.forEach((row, i) => {
+            if (tpl.startKey && rowHasKey(row, tpl.startKey)) { open(i + 1); return; }
+            if (!current) return;
+            if (tpl.endKey && rowHasKey(row, tpl.endKey)) { close(); return; }
+            if (tpl.totalKey && rowHasKey(row, tpl.totalKey)) { close(); return; }
+            const amountCell = nearest(row.cells, tpl.amountX, AMOUNT_REACH, c => cellNumber(c) !== null);
+            const amount = amountCell ? cellNumber(amountCell) : null;
+            const descCell = nearest(row.cells, tpl.descX, DESC_REACH, c => /[a-zà-ÿ]{2}/i.test(c.text) && c !== amountCell);
+            const desc = descCell ? descCell.text.trim() : '';
+            // "EUR" in a currency summary is not a charge's name
+            const wordy = desc.replace(new RegExp(CURRENCY_RE.source, 'gi'), '').replace(/[^a-zà-ÿ]/gi, '').length >= 3;
+            if (!amount || !wordy || isTotalDesc(desc)) {
+                // the first row without an amount after a charge ends the table, unless taught otherwise
+                if (!tpl.endKey && seenCharge && !amount) close();
+                return;
+            }
+            // quantity x unit price, when two numbers left of the amount multiply out to it
+            const nums = row.cells.filter(c => c !== amountCell && c.x < amountCell.x).map(cellNumber).filter(v => v !== null && v > 0);
+            let qty = 1, unitPrice = amount;
+            outer: for (let a = 0; a < nums.length; a++) for (let b = 0; b < nums.length; b++) {
+                if (a === b || nums[a] === amount) continue;
+                if (Math.abs(nums[a] * 1000 - Math.round(nums[a] * 1000)) < 1e-6 && Math.abs(nums[a] * nums[b] - amount) < 0.02 && nums[a] <= 100000) {
+                    qty = nums[a]; unitPrice = nums[b]; break outer;
+                }
+            }
+            current.lines.push({ desc, qty: round3(qty), unitPrice: round2(unitPrice), amount: round2(amount),
+                                 row: row.raw, sheet: row.sheet, isTransportRow: false });
+            seenCharge = true;
+        });
+        close();
+        if (!blocks.length) return null;
+
+        /* What each block is for: the container or our shipment number in it,
+           or in the rows up to the next block (HMM puts "Container No" under
+           the charges); else the one the document names. */
+        const allText = rows.map(r => r.raw).join('\n');
+        const docUnit = unitIn(allText);
+        const docRef = (new RegExp(SHIPMENT_ID_RE.source).exec(allText) || [])[1] || '';
+        return blocks.map((b, k) => {
+            const until = k + 1 < blocks.length ? blocks[k + 1].from : rows.length;
+            const span = rows.slice(Math.max(0, b.from - 1), until).map(r => r.raw).join('\n');
+            const unit = unitIn(span) || docUnit;
+            const ref = (new RegExp(SHIPMENT_ID_RE.source).exec(span) || [])[1] || docRef;
+            const total = round2(b.lines.reduce((s, l) => s + l.amount, 0));
+            return { container: unit && unit.kind === 'container' ? unit.value : '', unit: unit || null,
+                     ref, heading: '', lines: b.lines, containers: [], total, subtotal: null };
+        });
+    }
+
+    // The total the taught label points at, or what the ordinary reading found.
+    function layoutTotal(rows, tpl, fallback) {
+        if (!tpl.totalKey) return fallback;
+        const hits = rows.filter(r => rowHasKey(r, tpl.totalKey));
+        for (let i = hits.length - 1; i >= 0; i--) {
+            const cell = tpl.totalX !== undefined
+                ? nearest(hits[i].cells, tpl.totalX, 60, c => cellNumber(c) !== null)
+                : hits[i].cells.filter(c => cellNumber(c) !== null).pop();
+            if (cell) return round2(cellNumber(cell));
+        }
+        return fallback;
+    }
+
+    /* The ordinary reading's result, its charges replaced by what the taught
+       layout reads; the invoice number, creditor and markers stay. */
+    function parseWithLayout(rows, tpl, base) {
+        const groups = readWithLayout(rows, tpl);
+        if (!groups) return null;
+        const calcTotal = round2(groups.reduce((s, g) => s + g.total, 0));
+        const statedTotal = layoutTotal(rows, tpl, base.statedTotal);
+        const exact = statedTotal !== null && statedTotal !== undefined && Math.abs(calcTotal - statedTotal) < 0.02;
+        return Object.assign({}, base, {
+            transports: groups, calcTotal, statedTotal,
+            confidence: exact ? 'exact' : (statedTotal === null || statedTotal === undefined ? 'unverified' : 'mismatch'),
+            note: exact ? '' : (statedTotal === null || statedTotal === undefined
+                ? 'Gelezen met de aangeleerde opmaak; geen totaal gevonden om tegen te controleren.'
+                : `Met de aangeleerde opmaak tellen de regels op tot ${money(calcTotal)}, het document noemt ${money(statedTotal)}.`),
+            isCredit: groups.every(g => g.lines.every(l => l.amount < 0)),
+            viaLayout: true
+        });
+    }
+
     /* A document with no charge in it at all is read once more, with whole
        numbers as amounts. That reading only counts when it adds up exactly to
        a total the document states: 55 + 20 + 375 = 450, "Grand Total 450".
        Anything less and the first reading stands - no lines, and the reason. */
-    function parseInvoiceRows(rows, imageHashes) {
+    function parseInvoiceRows(rows, imageHashes, opts) {
+        const generic = readGeneric(rows, imageHashes);
+        /* A layout taught for this creditor goes first when it adds up, or
+           when the ordinary reading does not either. The creditor is the one
+           recognised, or the one picked in the import window. */
+        const seq = String((opts && opts.creditorSeq) || (generic.creditor && generic.creditor.seq) || '');
+        const tpl = seq && LAYOUT_TEMPLATES[seq];
+        if (!tpl || (opts && opts.noLayout)) return generic;
+        let taught = null;
+        try { taught = parseWithLayout(rows, tpl, generic); } catch (e) { log('Taught layout failed: ' + e.message); }
+        if (taught && (taught.confidence === 'exact' || generic.confidence !== 'exact')) return taught;
+        if (taught) generic.layoutNote = 'De aangeleerde opmaak van deze crediteur klopte hier niet met het totaal; de factuur is op de gewone manier gelezen.';
+        return generic;
+    }
+
+    function readGeneric(rows, imageHashes) {
         const first = parseInvoiceRowsOnce(rows, imageHashes);
         if ((first.transports || []).some(t => t.lines.length)) return first;
         let second;
@@ -7040,14 +7237,16 @@
                 try {
                     const read = await readDroppedFile(file);
                     const parsed = parseInvoiceRows(read.rows, read.imageHashes || []);
+                    const keep = read.bytes && read.bytes.byteLength <= MAX_REPORT_DOC_BYTES
+                        ? { name: file.name, base64: bytesToBase64(read.bytes) } : null;
+                    // the rows stay with the document: to read again, or to teach its layout
+                    const extra = { size: file.size, rows: read.rows, imageHashes: read.imageHashes || [] };
                     if (!parsed.transports.length) {
-                        docs.push(Object.assign(makeDoc(file.name, 'file', parsed, null),
-                            { size: file.size, error: 'Geen kostenregels herkend in dit document.' }));
+                        docs.push(Object.assign(makeDoc(file.name, 'file', parsed, keep), extra,
+                            { error: 'Geen kostenregels herkend in dit document. Wijs de opmaak aan, dan leert de extensie deze afzender.' }));
                         failed++;
                     } else {
-                        const keep = read.bytes && read.bytes.byteLength <= MAX_REPORT_DOC_BYTES
-                            ? { name: file.name, base64: bytesToBase64(read.bytes) } : null;
-                        const doc = Object.assign(makeDoc(file.name, 'file', parsed, keep), { size: file.size });
+                        const doc = Object.assign(makeDoc(file.name, 'file', parsed, keep), extra);
                         /* The same invoice under another file name - a download
                            saved twice - would book once and then skip itself as
                            "already on this shipment". Same number, same total:
@@ -7082,8 +7281,9 @@
             if (existing >= 0) docs.splice(existing, 1);
             const typed = String(text || '').trim();
             if (typed) {
-                const parsed = parseInvoiceRows(rowsFromText(text), []);
-                if (parsed.transports.length) docs.push(makeDoc('geplakte tekst', 'text', parsed, null));
+                const rows = rowsFromText(text);
+                const parsed = parseInvoiceRows(rows, []);
+                if (parsed.transports.length) docs.push(Object.assign(makeDoc('geplakte tekst', 'text', parsed, null), { rows, imageHashes: [] }));
             }
             renderDocs();
             renderResults();
@@ -7145,9 +7345,13 @@
                     <div class="fip-doc-head">
                         <span class="fip-doc-name" title="${esc(d.name)}">${esc(d.name)}</span>
                         <span class="fip-doc-meta">${docSummary(d)}</span>
+                        ${d.rows ? `<button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-teach="${d.id}" title="Wijs aan waar de kosten staan; de extensie onthoudt het voor deze crediteur">${d.parsed.viaLayout ? 'Opmaak aanpassen' : 'Opmaak aanwijzen'}</button>` : ''}
                         <button type="button" class="fip-doc-del" data-del="${d.id}" title="Verwijderen">&times;</button>
                     </div>
-                    ${d.error ? `<div class="fip-hint">${esc(d.error)}</div>` : `
+                    ${d.error ? `<div class="fip-hint">${esc(d.error)}</div>` : ''}
+                    ${d.parsed.viaLayout ? `<div class="fip-hint">Gelezen met de aangeleerde opmaak van deze crediteur.</div>` : ''}
+                    ${d.parsed.layoutNote ? `<div class="fip-hint" style="color:var(--fip-warn-text)">${esc(d.parsed.layoutNote)}</div>` : ''}
+                    ${d.error && !d.rows ? '' : `
                     <div class="fip-doc-fields">
                         <div class="fip-field">
                             <label>Factuurnummer</label>
@@ -7172,6 +7376,184 @@
                 const sel = overlay.querySelector(`[data-cred="${d.id}"]`);
                 if (sel) sel.value = d.creditorSeq || '';
             });
+        }
+
+        /* ---------- reading again for another creditor ----------
+           A creditor picked by hand may have a taught layout; then the
+           document is read with it, as it would have been had the sender been
+           recognised. */
+        function reReadForCreditor(d) {
+            if (!d.rows) return;
+            const seq = String(d.creditorSeq || '');
+            const tpl = seq && LAYOUT_TEMPLATES[seq];
+            if (!tpl && !d.parsed.viaLayout) return;
+            const parsed = parseInvoiceRows(d.rows, d.imageHashes || [], { creditorSeq: seq });
+            parsed.transports.forEach(tr => { tr.pick = !d.duplicateOf; });
+            d.parsed = parsed;
+            if (!d.invoiceNo && parsed.invoiceNo) d.invoiceNo = parsed.invoiceNo;
+            d.error = parsed.transports.length ? null : 'Geen kostenregels herkend in dit document. Wijs de opmaak aan, dan leert de extensie deze afzender.';
+            applyLearnedLedgers(d);
+        }
+
+        /* ---------- "Opmaak aanwijzen" ----------
+           The document's rows as they were read, every cell clickable. Five
+           steps, the last two optional; after each one the charges the layout
+           reads so far are shown, with whether they add up. Saved per creditor. */
+        function teachLayout(d) {
+            if (!d.rows || document.getElementById('fip-teach')) return;
+            const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+            const rows = d.rows;
+            const base = parseInvoiceRows(rows, d.imageHashes || [], { noLayout: true });
+            const old = LAYOUT_TEMPLATES[String(d.creditorSeq || '')];
+            const tpl = old ? Object.assign({}, old) : {};
+            const STEPS = [
+                { key: 'start', title: 'Klik op de kopregel van de kostentabel',
+                  help: 'De regel met de kolomnamen, zoals "Description of Charges … Amount". Geen kopregel? Kies "Geen kopregel".', skip: 'Geen kopregel' },
+                { key: 'amount', title: 'Klik in een kostenregel op het bedrag',
+                  help: 'Het bedrag dat geboekt moet worden: de kolom met het totaal van de regel, in euro.' },
+                { key: 'desc', title: 'Klik in dezelfde regel op de omschrijving',
+                  help: 'De tekst die zegt wat de kosten zijn, zoals "THC IN DISCHARGING".' },
+                { key: 'end', title: 'Klik op de eerste regel ná de kosten',
+                  help: 'Bijvoorbeeld "Container No" of "Summary". Overslaan = de tabel eindigt bij de eerste regel zonder bedrag.', skip: 'Overslaan' },
+                { key: 'total', title: 'Klik op het totaalbedrag van de factuur',
+                  help: 'Daartegen worden de regels gecontroleerd, elke keer dat deze opmaak wordt gebruikt.', skip: 'Overslaan' }
+            ];
+            let step = old ? STEPS.length : 0;
+
+            const box = document.createElement('div');
+            box.id = 'fip-teach';
+            box.className = 'fip-overlay fip-root';
+            box.style.zIndex = '2147483646';
+            box.innerHTML = `
+                <div class="fip-modal fip-teach-modal" role="dialog" aria-modal="true">
+                    <div class="fip-modal-head">
+                        <div><h3>Opmaak aanwijzen</h3><p>${esc(d.name)} — de extensie onthoudt dit voor de crediteur en leest diens volgende facturen zo</p></div>
+                        <button class="fip-modal-close" data-t="close" title="Sluiten">&times;</button>
+                    </div>
+                    <div class="fip-teach-step" id="fip-teach-step"></div>
+                    <div class="fip-modal-body fip-teach-body"><div class="fip-teach-rows" id="fip-teach-rows"></div></div>
+                    <div class="fip-teach-result" id="fip-teach-result"></div>
+                    <div class="fip-modal-foot">
+                        <div class="fip-field" style="flex:1; max-width:340px;">
+                            <select id="fip-teach-cred"><option value="">— crediteur van deze factuur —</option>${CREDITOR_OPTIONS}</select>
+                        </div>
+                        <button type="button" class="fip-btn fip-btn-ghost" data-t="restart">Opnieuw</button>
+                        <button type="button" class="fip-btn fip-btn-primary" data-t="save">Opslaan en gebruiken</button>
+                    </div>
+                </div>`;
+            document.body.appendChild(box);
+            const credSel = box.querySelector('#fip-teach-cred');
+            credSel.value = d.creditorSeq || '';
+
+            const startRow = () => tpl.startKey ? rows.findIndex(r => rowHasKey(r, tpl.startKey)) : -1;
+            function paintRows() {
+                const s = startRow();
+                const parsed = tpl.amountX !== undefined && tpl.descX !== undefined ? readWithLayout(rows, tpl) : null;
+                const chargeRows = new Set((parsed || []).flatMap(g => g.lines.map(l => l.row)));
+                box.querySelector('#fip-teach-rows').innerHTML = rows.map((r, i) => {
+                    const cls = [i === s ? 'is-start' : '', chargeRows.has(r.raw) ? 'is-charge' : '',
+                        tpl.endKey && rowHasKey(r, tpl.endKey) ? 'is-end' : '', tpl.totalKey && rowHasKey(r, tpl.totalKey) ? 'is-total' : ''].join(' ');
+                    return `<div class="fip-trow ${cls}" data-r="${i}">${r.cells.map((c, j) => {
+                        const isAmt = chargeRows.has(r.raw) && tpl.amountX !== undefined && Math.abs(c.x - tpl.amountX) <= 40 && cellNumber(c) !== null;
+                        const isDesc = chargeRows.has(r.raw) && tpl.descX !== undefined && Math.abs(c.x - tpl.descX) <= 80 && /[a-z]{2}/i.test(c.text);
+                        return `<span class="fip-tcell${cellNumber(c) !== null ? ' is-num' : ''}${isAmt ? ' is-amt' : ''}${isDesc ? ' is-desc' : ''}" data-r="${i}" data-c="${j}">${esc(c.text)}</span>`;
+                    }).join('')}</div>`;
+                }).join('');
+            }
+            function paintStep() {
+                const st = STEPS[step];
+                box.querySelector('#fip-teach-step').innerHTML = st
+                    ? `<div class="fip-teach-n">Stap ${step + 1} van ${STEPS.length}</div><div><b>${esc(st.title)}</b><div class="fip-hint">${esc(st.help)}</div></div>
+                       ${st.skip ? `<button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-t="skip">${esc(st.skip)}</button>` : ''}`
+                    : `<div class="fip-teach-n">Klaar</div><div><b>Controleer de regels hieronder</b><div class="fip-hint">Klopt het? Kies de crediteur en klik op Opslaan. Anders: Opnieuw.</div></div>`;
+            }
+            function paintResult() {
+                const out = box.querySelector('#fip-teach-result');
+                if (tpl.amountX === undefined || tpl.descX === undefined) { out.innerHTML = ''; return; }
+                const res = parseWithLayout(rows, tpl, base);
+                if (!res) { out.innerHTML = '<div class="fip-banner"><span>⚠</span><div>Met deze aanwijzingen wordt nog geen kostenregel gevonden.</div></div>'; return; }
+                const lines = res.transports.flatMap(g => g.lines.map(l => ({ g, l })));
+                out.innerHTML = `<div class="fip-teach-sum ${res.confidence === 'exact' ? 'is-ok' : 'is-bad'}">
+                    ${plural(lines.length, 'kostenregel', 'kostenregels')} over ${plural(res.transports.length, 'zending', 'zendingen')}, samen <b>${money(res.calcTotal)}</b>
+                    ${res.confidence === 'exact' ? ` — klopt met het totaal ${money(res.statedTotal)} ✓`
+                      : res.statedTotal != null ? ` — het totaal op de factuur is ${money(res.statedTotal)} ✗` : ' — geen totaal om tegen te controleren'}</div>
+                    <div class="fip-teach-lines">${lines.map(({ g, l }) => `<div><span>${esc(transportName(g) || '—')}</span><span>${esc(l.desc)}</span><span>${money(l.amount)}</span></div>`).join('')}</div>`;
+            }
+            const paint = () => { paintRows(); paintStep(); paintResult(); };
+
+            box.addEventListener('click', e => {
+                const t = e.target.closest('[data-t]');
+                if (t) {
+                    const what = t.getAttribute('data-t');
+                    if (what === 'close') return done();
+                    if (what === 'restart') { Object.keys(tpl).forEach(k => delete tpl[k]); step = 0; return paint(); }
+                    if (what === 'skip') {
+                        const key = STEPS[step].key;
+                        if (key === 'start') tpl.startKey = '';
+                        if (key === 'end') delete tpl.endKey;
+                        if (key === 'total') { delete tpl.totalKey; delete tpl.totalX; }
+                        step++;
+                        return paint();
+                    }
+                    if (what === 'save') return save();
+                }
+                const cellEl = e.target.closest('.fip-tcell');
+                const rowEl = e.target.closest('.fip-trow');
+                if (!rowEl || step >= STEPS.length) return;
+                const r = rows[+rowEl.getAttribute('data-r')];
+                const cell = cellEl ? r.cells[+cellEl.getAttribute('data-c')] : null;
+                const key = STEPS[step].key;
+                if (key === 'start') {
+                    if (!layoutKey(r.raw)) return fipTell('Deze regel heeft geen woorden om hem aan te herkennen. Kies een regel met kolomnamen.');
+                    tpl.startKey = layoutKey(r.raw);
+                } else if (key === 'amount') {
+                    if (!cell || cellNumber(cell) === null) return fipTell('Klik op het bedrag zelf, een getal.');
+                    tpl.amountX = cell.x;
+                } else if (key === 'desc') {
+                    if (!cell || !/[a-z]{2}/i.test(cell.text)) return fipTell('Klik op de tekst van de omschrijving.');
+                    tpl.descX = cell.x;
+                } else if (key === 'end') {
+                    if (!layoutKey(r.raw)) return fipTell('Deze regel heeft geen woorden om hem aan te herkennen. Kies een andere, of Overslaan.');
+                    tpl.endKey = layoutKey(r.raw);
+                } else if (key === 'total') {
+                    if (!cell || cellNumber(cell) === null) return fipTell('Klik op het totaalbedrag zelf, een getal.');
+                    const label = layoutKey(r.cells.filter(c => c !== cell && /[a-z]{2}/i.test(c.text)).map(c => c.text).join(' '));
+                    if (!label) return fipTell('Naast dit bedrag staat geen tekst om het totaal aan te herkennen. Kies een ander, of Overslaan.');
+                    tpl.totalKey = label;
+                    tpl.totalX = cell.x;
+                }
+                step++;
+                paint();
+            });
+
+            function save() {
+                const seq = credSel.value;
+                if (!seq) return fipTell('Kies eerst de crediteur van deze factuur: de opmaak wordt voor die crediteur onthouden.');
+                if (tpl.amountX === undefined || tpl.descX === undefined) return fipTell('Wijs eerst het bedrag en de omschrijving aan.');
+                const opt = credSel.selectedOptions[0];
+                const name = (opt && opt.getAttribute('data-name')) || '';
+                const res = parseWithLayout(rows, tpl, base);
+                if (!res) return fipTell('Met deze aanwijzingen wordt geen kostenregel gevonden. Klik op Opnieuw.');
+                LAYOUT_TEMPLATES[seq] = Object.assign({}, tpl, { name, at: Date.now(), sample: d.name });
+                try { chrome.storage.local.set({ layoutTemplates: LAYOUT_TEMPLATES }); } catch (err) {}
+                learnCreditorMarks(d.parsed.marks || base.marks, seq, name);   // so the sender is known next time
+                d.creditorSeq = seq;
+                d.creditorName = name;
+                d.creditorHint = `Gekozen: ${name} · gelezen met de aangeleerde opmaak`;
+                reReadForCreditor(d);
+                log('Layout taught', { seq, tpl: LAYOUT_TEMPLATES[seq] });
+                done();
+                renderDocs(); renderResults(); renderStatus();
+            }
+
+            // Esc closes this window only, not the import window under it
+            const onEsc = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); done(); } };
+            document.addEventListener('keydown', onEsc, true);
+            function done() {
+                document.removeEventListener('keydown', onEsc, true);
+                if (box.parentNode) box.parentNode.removeChild(box);
+            }
+            paint();
         }
 
         /* ---------- correcting a line ----------
@@ -7205,7 +7587,7 @@
                 </div>`;
             }
             return `<div class="fip-linerow" data-linekey="${key}">
-                <span class="fip-linedesc" title="${esc(l.desc)}">${esc(l.desc)}${l.edited ? ' <span class="fip-tag">aangepast</span>' : ''}</span>
+                <span class="fip-linedesc" title="${esc(l.desc)}${l.learnedDesc ? ' — op de factuur: ' + esc(l.readDesc) : ''}">${esc(l.desc)}${l.edited ? ' <span class="fip-tag">aangepast</span>' : l.learnedDesc ? ' <span class="fip-tag">geleerd</span>' : ''}</span>
                 <span class="fip-lineledger${guessedLine(l) ? ' is-guess' : ''}" title="${esc(led.name)}${!l.ledgerId && l.learnedLedgerId ? ' — geleerd van een eerdere correctie' : ''}">${led.id}${!l.ledgerId && l.learnedLedgerId ? ' · geleerd' : ''}</span>
                 <span class="fip-lineamt">${money(l.amount)}</span>
                 <button type="button" class="fip-linebtn" data-lineedit="${key}" title="Regel aanpassen">✎</button>
@@ -7247,7 +7629,7 @@
             const l = at.line;
             const desc = value('desc').trim();
             if (l.readDesc === undefined) l.readDesc = l.desc;
-            if (desc) l.desc = desc;
+            if (desc && desc !== l.desc) { l.desc = desc; l.descEdited = true; delete l.learnedDesc; }
             // the ledger only counts as chosen when it differs from what it already showed
             const picked = value('ledger') || '';
             const shown = ledgerForSpecLine(l.readDesc, Object.assign({}, l, { ledgerId: '' })).id;
@@ -7419,6 +7801,7 @@
                 const known = CREDITORS.find(c => String(c.seq) === d.creditorSeq);
                 d.creditorName = known ? known.name : '';
                 applyLearnedLedgers(d);
+                if (d.rows && (LAYOUT_TEMPLATES[d.creditorSeq] || d.parsed.viaLayout)) { reReadForCreditor(d); renderDocs(); renderStatus(); }
                 const sel = overlay.querySelector(`[data-cred="${d.id}"]`);
                 if (sel) sel.value = known ? String(known.seq) : '';
                 renderResults();
@@ -7434,6 +7817,7 @@
             d.creditorSeq = e.target.value || '';
             d.creditorName = (opt && opt.getAttribute('data-name')) || '';
             applyLearnedLedgers(d);
+            if (d.rows && (LAYOUT_TEMPLATES[d.creditorSeq] || d.parsed.viaLayout)) { reReadForCreditor(d); renderDocs(); renderStatus(); }
             const manual = overlay.querySelector(`[data-credseq="${d.id}"]`);
             if (manual) manual.value = d.creditorSeq;
             const hint = overlay.querySelector(`[data-credhint="${d.id}"]`);
@@ -7447,6 +7831,8 @@
         overlay.addEventListener('click', e => {
             const del = e.target.getAttribute && e.target.getAttribute('data-del');
             if (del) { removeDoc(del); return; }
+            const teach = e.target.getAttribute && e.target.getAttribute('data-teach');
+            if (teach) { const d = docs.find(x => x.id === teach); if (d) teachLayout(d); return; }
             if (e.target.id === 'spec-override') { refreshFooter(); return; }
             if (e.target.id === 'spec-all-check') {
                 const on = e.target.checked;
@@ -9308,9 +9694,12 @@
                     ({ kenmerk: mark, crediteur: v.name || v.seq, seq: v.seq, genegeerd: v.conflicting ? 'ja (botst)' : '' }));
                 r.tables.push({ title: `geleerde kenmerken (${known.length})`, rows: known });
                 const ledgers = Object.entries(LEARNED_LEDGERS).flatMap(([seq, book]) => Object.values(book).map(v =>
-                    ({ crediteur: v.name || seq, seq, omschrijving: v.desc, grootboek: v.ledgerId, keer: v.n || 1 })));
-                r.tables.push({ title: `geleerde grootboeken (${ledgers.length})`, rows: ledgers });
-                r.value = known.length + ledgers.length;
+                    ({ crediteur: v.name || seq, seq, omschrijving: v.desc, wordt: v.rename || '', grootboek: v.ledgerId || '', keer: v.n || 1 })));
+                r.tables.push({ title: `geleerde grootboeken en omschrijvingen (${ledgers.length})`, rows: ledgers });
+                const layouts = Object.entries(LAYOUT_TEMPLATES).map(([seq, t]) =>
+                    ({ crediteur: t.name || seq, seq, kopregel: t.startKey || '-', naDeKosten: t.endKey || '-', totaal: t.totalKey || '-' }));
+                r.tables.push({ title: `aangeleerde opmaak (${layouts.length})`, rows: layouts });
+                r.value = known.length + ledgers.length + layouts.length;
                 return r;
             },
 
