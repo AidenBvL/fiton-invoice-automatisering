@@ -959,6 +959,71 @@
         return false;
     }
 
+    /* =========================================================================
+       ONE SUBMIT PER PAGE
+       -------------------------------------------------------------------------
+       APEX posts a page once. Pressed a second time before the answer is back,
+       FitOn answers "This page was already submitted and can not be
+       re-submitted" and the line is lost. A road cost form (3708) has no list
+       to count, so after Create the run could not see the save, took the page
+       that was still sending for a fresh form, typed the next line into it and
+       pressed Create again. Every button that sends the page now goes through
+       here: once it is pressed, nothing on this page is pressed again until the
+       next page has loaded - or until it is plain that the press went nowhere.
+       ========================================================================= */
+    let leavingAt = 0;
+    const markLeaving = () => { leavingAt = Date.now(); };
+    window.addEventListener('beforeunload', markLeaving);
+    window.addEventListener('pagehide', markLeaving);
+    /* Leaving, for two minutes: a navigation that is cancelled (a "you have
+       unsaved changes" question answered with stay) must not stall a run for
+       good, and no FitOn page takes that long to answer. */
+    const pageIsLeaving = () => !!leavingAt && Date.now() - leavingAt < 120000;
+
+    /* What this page has sent, if anything. Lives as long as the page does: the
+       next page starts with nothing sent. */
+    let sentHere = null;
+    function noteSent(what, extra) {
+        sentHere = Object.assign({ what, at: Date.now(), errors: errorText() }, extra || {});
+    }
+    const sentOnThisPage = what => !!sentHere && (!what || sentHere.what === what);
+    /* A button that opens the next page is pressed once. Pressed again only
+       when, fifteen seconds on, nothing has happened at all: the page is not
+       leaving, so the press went nowhere. */
+    const pressedJustNow = what => pageIsLeaving()
+        || (sentOnThisPage(what) && Date.now() - sentHere.at < 15000);
+
+    /* FitOn's own error on the page: a check that failed before anything was
+       sent (a required field), shown without the page reloading. Then pressing
+       again is safe, and needed. Only an error that was not there yet when the
+       button was pressed: a red notice a page always carries says nothing. */
+    function errorText() {
+        const nodes = document.querySelectorAll(
+            '#APEX_ERROR_MESSAGE, .t-Alert--danger, .a-Notification--error, .apex-page-item-error, .t-Form-error');
+        return Array.from(nodes).filter(n => n.offsetParent !== null)
+            .map(n => (n.innerText || n.textContent || '').trim()).filter(Boolean).join(' | ');
+    }
+    function pageShowsError() {
+        const now = errorText();
+        return !!now && !(sentHere && sentHere.errors === now);
+    }
+
+    /* The entry form still holds what was typed before Create: the page has not
+       come back yet. A form that saved without reloading comes back empty. */
+    function formStillHolds(values) {
+        if (!values) return false;
+        const now = formSnapshot();
+        return Object.keys(values).some(k => values[k] && now[k] === values[k]);
+    }
+    function formSnapshot() {
+        const out = {};
+        for (const k of ['ledger', 'price', 'desc']) {
+            const f = el(k);
+            if (f) out[k] = String(f.value || '');
+        }
+        return out;
+    }
+
     /* Button ids on the revenue page, with a label fallback if FitOn renumbers. */
     function findButtonByText(include, exclude) {
         const nodes = document.querySelectorAll('button, a.t-Button, input[type="button"], input[type="submit"]');
@@ -1014,7 +1079,7 @@
     const TIMING = {
         fieldWait: 100, afterLedger: 200, vatStep: 100, settle: 200, ajaxIdle: 4000,
         beforeCreateNext: 300, afterCreateNext: 500, retry: 300, afterCreate: 2200,
-        btnWait: 6000, formWait: 8000, saveWait: 12000
+        btnWait: 6000, formWait: 8000, saveWait: 12000, submitWait: 60000
     };
 
     /* Which FitOn page are we on? Prefer the map whose ledger field is present,
@@ -3814,6 +3879,7 @@
         const w = loadWorklist();
         if (!w || !w.running) return;
         if (localStorage.getItem('fiton_automation_queue')) return;   // a booking run is busy
+        if (pageIsLeaving()) return;                                    // the next page takes over
 
         // Waiting to return to the search page before touching the next container.
         if (w.awaitSearch) {
@@ -3875,6 +3941,8 @@
                 log(`Opening shipment for ${who}`);
                 setSubStatus(`${who} · zending openen…`);
                 if (hit.seq) { item.bookingSeq = hit.seq; saveWorklist(w); }
+                if (pressedJustNow('openShipment')) return;
+                noteSent('openShipment');
                 hit.link.click();
                 return;
             }
@@ -4016,6 +4084,8 @@
             const createCost = findRegionCreateButton('cost');
             if (createCost) {
                 setSubStatus(`${who} · kostenregel openen…`);
+                if (pressedJustNow('createCost')) return;      // a road Create posts the page
+                noteSent('createCost');
                 createCost.click();
                 return;
             }
@@ -4024,6 +4094,8 @@
                 if (!item.modality) { item.modality = 'road'; saveWorklist(w); }   // a road shipment page
                 log(`Opening Financials for ${who}`);
                 setSubStatus(`${who} · financials openen…`);
+                if (pressedJustNow('financials')) return;
+                noteSent('financials');
                 financials.click();
                 return;
             }
@@ -8893,6 +8965,7 @@
 
     async function processQueue() {
         if (isProcessing) return;
+        if (pageIsLeaving()) return;        // Create was pressed; the next page carries on
         const queueData = localStorage.getItem('fiton_automation_queue');
         if (!queueData) return;
 
@@ -8920,6 +8993,55 @@
         if (state.waitingForCreateNext) {
             setStatus(`Volgende regel openen (${state.currentIndex}/${state.items.length})`, 'running', pct);
 
+            /* --- Create was pressed on this very page: wait for FitOn's answer ---
+               The page that was posted is still on screen until the next one
+               arrives, Create and all. Taken for a fresh form, it got the next
+               line and a second Create: "already submitted". So until the
+               page goes, or plainly saved without going (the list grew, the
+               saved record or an emptied form is shown), nothing is touched. */
+            if (sentOnThisPage('create')) {
+                const answered = () => {
+                    if (pageShowsError()) return true;
+                    const c = getSavedRowCount();
+                    if (state.rowsBefore !== null && state.rowsBefore !== undefined && c !== null && c > state.rowsBefore) return true;
+                    return !!getCreateNextButton() || isEditForm() || !formStillHolds(sentHere.values);
+                };
+                setSubStatus('wachten op FitOn…');
+                const back = await waitFor(() => pageIsLeaving() || answered(), tp.submitWait, 150);
+                if (pageIsLeaving()) { isProcessing = false; return; }
+                if (pageShowsError()) {
+                    /* FitOn refused the line before sending it (a required
+                       field): nothing was posted, so this one line goes again. */
+                    state.saveRetries = (state.saveRetries || 0) + 1;
+                    if (state.saveRetries > 3) {
+                        isProcessing = false;
+                        setStatus('Gestopt: FitOn weigerde de regel', 'error', pct);
+                        finishRun(state, 'error',
+                            `Gestopt bij regel ${state.currentIndex}: FitOn gaf een foutmelding en de regel is niet opgeslagen.`);
+                        return;
+                    }
+                    log('FitOn showed an error on the form - booking this line again');
+                    state.currentIndex = Math.max(0, state.currentIndex - 1);
+                    state.waitingForCreateNext = false;
+                    state.rowsBefore = null;
+                    sentHere = null;
+                    localStorage.setItem('fiton_automation_queue', JSON.stringify(state));
+                    await sleep(tp.retry * 2);
+                    isProcessing = false;
+                    processQueue();
+                    return;
+                }
+                if (!back) {
+                    isProcessing = false;
+                    setStatus('Gestopt: FitOn antwoordde niet', 'error', pct);
+                    finishRun(state, 'error',
+                        `Gestopt bij regel ${state.currentIndex}: na Create kwam FitOn niet terug. `
+                        + 'Er is niet nog eens op Create gedrukt, om dubbel boeken te voorkomen. Vernieuw de pagina en controleer de laatste regel.');
+                    return;
+                }
+                setSubStatus('');
+            }
+
             // --- confirm the line we just clicked Create on actually saved ---
             if (state.rowsBefore !== null && state.rowsBefore !== undefined) {
                 const saved = await waitFor(() => {
@@ -8927,6 +9049,7 @@
                     return c !== null && c > state.rowsBefore;
                 }, tp.saveWait, 120);
 
+                if (!saved && pageIsLeaving()) { isProcessing = false; return; }
                 if (!saved && getSavedRowCount() !== null) {
                     state.saveRetries = (state.saveRetries || 0) + 1;
                     log(`Line did not save (list still at ${getSavedRowCount()} rows) - retrying`);
@@ -8991,9 +9114,12 @@
             await waitFor(getCreateNextButton, tp.btnWait, tp.beforeCreateNext);
             const createNextBtn = getCreateNextButton();
             if (createNextBtn) {
+                if (pressedJustNow('createNext')) { isProcessing = false; return; }
+                noteSent('createNext');
                 createNextBtn.click();
                 // Proof the click landed: a fresh entry form has a Create button.
-                const formIsUp = await waitFor(getCreateButton, tp.formWait, 60);
+                const formIsUp = await waitFor(() => pageIsLeaving() || getCreateButton(), tp.formWait, 60);
+                if (pageIsLeaving()) { isProcessing = false; return; }   // the new line is on its way
                 if (formIsUp) {
                     state.waitingForCreateNext = false;
                     state.createNextRetries = 0;
@@ -9127,6 +9253,7 @@
             isProcessing = false;
             return;
         }
+        noteSent('create', { values: formSnapshot() });
         createBtn.click();
 
         if (rowsBefore !== null) {
