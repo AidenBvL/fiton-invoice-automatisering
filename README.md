@@ -9,10 +9,10 @@ Everything is reviewed and editable before a single line is written.
 - `content/page-debug.js` — the `fiton.*` console commands, injected into the page
 - `background.js` — install/update handling, the version check, and sending reports (with the PDF) to Supabase
 - `ui/version.js` — comparing version numbers, shared by the worker, popup and settings
-- `ui/expected-rates.js` — the expected-cost rates table (storage, export), shared by the settings and the content script; edited in `ui/options-expected.js`
+- `ui/expected-rates.js` — the expected-cost rates and the carriers with their rates (storage, export), shared by the settings and the content script
 - `supabase/` — `setup.sql` for the shared Supabase project (reports, PDFs, released versions), and how to connect (its own README)
 - `dashboard/` — the older self-hosted dashboard server; **not part of the extension**
-- `ui/options.html|js` — settings, field mappings, remote rates URL, dashboard connection
+- `ui/options.html|js` — settings, field mappings, remote rates URL, dashboard connection; `options-nav.js` switches its sections, `options-expected.js` edits the expected-cost and carrier rates
 - `ui/dashboard.html|js` — the shared dashboard, read straight from Supabase
 - `ui/supabase.js` — the Supabase calls shared by the worker, settings and dashboard
 - `ui/popup.html|js` — status, the dashboard, and a manual update check

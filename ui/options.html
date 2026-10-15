@@ -2,238 +2,503 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FitOn Invoice Automation — instellingen</title>
 <style>
   :root {
-    --bg:#f8fafc; --surface:#fff; --border:#e2e8f0; --text:#0f172a;
-    --muted:#64748b; --accent:#1d4ed8; --accent-soft:#eff6ff; --danger:#b91c1c; --ok:#15803d;
+    --bg:#f4f6fa; --surface:#ffffff; --surface-2:#f8fafc; --border:#e3e8ef; --border-strong:#cbd5e1;
+    --text:#0f172a; --muted:#64748b; --faint:#94a3b8;
+    --accent:#1d4ed8; --accent-strong:#1e40af; --accent-soft:#eef2ff; --accent-ring:rgba(29,78,216,.16);
+    --ok:#15803d; --ok-soft:#ecfdf5; --warn:#92400e; --warn-soft:#fffbeb; --danger:#b91c1c; --danger-soft:#fef2f2;
+    --own:#fef9c3; --shadow:0 1px 2px rgba(15,23,42,.05), 0 1px 3px rgba(15,23,42,.06);
+    --radius:12px;
   }
-  * { box-sizing: border-box; }
-  body {
-    margin:0; padding:34px 24px; background:var(--bg); color:var(--text);
-    font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#0b1120; --surface:#111827; --surface-2:#0f172a; --border:#1f2937; --border-strong:#334155;
+      --text:#e5e7eb; --muted:#94a3b8; --faint:#64748b;
+      --accent:#60a5fa; --accent-strong:#93c5fd; --accent-soft:#172554; --accent-ring:rgba(96,165,250,.25);
+      --ok:#4ade80; --ok-soft:#052e16; --warn:#fbbf24; --warn-soft:#2a1d05; --danger:#f87171; --danger-soft:#2a0f0f;
+      --own:#3a3410; --shadow:none;
+    }
   }
-  .wrap { max-width: 760px; margin: 0 auto; }
-  h1 { font-size:20px; margin:0 0 4px; letter-spacing:-.02em; }
-  .sub { color:var(--muted); font-size:12.5px; margin-bottom:24px; }
-  .card { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:18px 20px; margin-bottom:16px; }
-  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 12px; }
-  label { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
-  input[type=text], select {
-    width:100%; padding:8px 10px; border:1px solid #cbd5e1; border-radius:6px;
-    font:inherit; font-size:13px; background:#fff; color:var(--text);
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--text); }
+  body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; }
+  a { color:var(--accent); }
+  code { font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; background:var(--surface-2); border:1px solid var(--border); border-radius:5px; padding:1px 5px; }
+
+  /* ---- top bar ---- */
+  .top {
+    position:sticky; top:0; z-index:20; display:flex; align-items:center; gap:14px;
+    padding:14px 28px; background:color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter:saturate(1.4) blur(10px); border-bottom:1px solid var(--border);
   }
-  input:focus, select:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(29,78,216,.12); }
-  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .logo { width:32px; height:32px; border-radius:9px; display:grid; place-items:center; flex:none;
+          background:linear-gradient(135deg, #1d4ed8, #4f46e5); color:#fff; font-weight:800; font-size:14px; letter-spacing:-.04em; }
+  .top h1 { font-size:16px; margin:0; letter-spacing:-.01em; }
+  .top .sub { font-size:12px; color:var(--muted); }
+  .top .spacer { flex:1; }
+  .pill { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; padding:4px 10px;
+          border-radius:99px; background:var(--accent-soft); color:var(--accent); }
+
+  /* ---- layout ---- */
+  .shell { display:grid; grid-template-columns:232px minmax(0, 1fr); gap:28px; max-width:1180px; margin:0 auto; padding:26px 28px 120px; }
+  nav.side { position:sticky; top:86px; align-self:start; display:flex; flex-direction:column; gap:2px; }
+  nav.side .group { font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--faint); margin:14px 10px 6px; }
+  nav.side .group:first-child { margin-top:0; }
+  nav.side a {
+    display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:8px; text-decoration:none;
+    color:var(--text); font-size:13.5px; font-weight:500;
+  }
+  nav.side a:hover { background:var(--surface); }
+  nav.side a.is-active { background:var(--surface); box-shadow:var(--shadow); color:var(--accent); font-weight:600; }
+  nav.side a .ico { width:18px; text-align:center; opacity:.8; }
+  nav.side a .badge { margin-left:auto; }
+
+  section.page { display:none; }
+  section.page.is-active { display:block; animation:fade .18s ease; }
+  @keyframes fade { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+  .page-head { margin:0 0 18px; }
+  .page-head h2 { font-size:22px; margin:0 0 4px; letter-spacing:-.02em; }
+  .page-head p { margin:0; color:var(--muted); max-width:720px; }
+
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:20px 22px; margin-bottom:16px; box-shadow:var(--shadow); }
+  .card h3 { font-size:14px; margin:0 0 4px; display:flex; align-items:center; gap:8px; }
+  .card > .lead { color:var(--muted); font-size:12.5px; margin:0 0 14px; }
+  .card.is-warm { background:var(--accent-soft); border-color:transparent; }
+
+  /* ---- fields ---- */
+  label { display:block; font-size:12px; color:var(--muted); margin-bottom:5px; font-weight:500; }
+  input[type=text], input[type=number], select, textarea {
+    width:100%; padding:8px 10px; border:1px solid var(--border-strong); border-radius:8px;
+    font:inherit; font-size:13px; background:var(--surface); color:var(--text);
+    transition:border-color .12s, box-shadow .12s;
+  }
+  textarea { font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  input:focus, select:focus, textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-ring); }
+  input[type=checkbox] { accent-color:var(--accent); width:15px; height:15px; margin:0; vertical-align:-2px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px 14px; }
   .row { margin-bottom:12px; }
-  .hint { font-size:11.5px; color:var(--muted); margin-top:5px; }
-  button {
-    border:1px solid transparent; border-radius:6px; padding:9px 15px; cursor:pointer;
-    font:inherit; font-size:13px; font-weight:600;
+  .grid .row { margin-bottom:0; }
+  .hint { font-size:12px; color:var(--muted); margin-top:6px; }
+  .check { display:flex; align-items:center; gap:8px; color:var(--text); font-size:13px; margin:0; }
+
+  /* ---- buttons ---- */
+  button, .btn {
+    display:inline-flex; align-items:center; gap:6px; border:1px solid transparent; border-radius:8px; padding:8px 14px;
+    cursor:pointer; font:inherit; font-size:13px; font-weight:600; line-height:1.2; white-space:nowrap;
+    transition:background .12s, border-color .12s, transform .05s;
   }
+  button:active, .btn:active { transform:translateY(1px); }
   .primary { background:var(--accent); color:#fff; }
-  .ghost { background:#fff; color:var(--text); border-color:#cbd5e1; }
-  .danger { background:#fff; color:var(--danger); border-color:#fecaca; }
-  .bar { display:flex; gap:10px; align-items:center; }
-  .status { font-size:12.5px; margin-left:auto; }
+  .primary:hover { background:var(--accent-strong); }
+  @media (prefers-color-scheme: dark) { .primary { color:#0b1120; } }
+  .ghost { background:var(--surface); color:var(--text); border-color:var(--border-strong); }
+  .ghost:hover { background:var(--surface-2); }
+  .danger { background:var(--surface); color:var(--danger); border-color:color-mix(in srgb, var(--danger) 35%, transparent); }
+  .danger:hover { background:var(--danger-soft); }
+  .sm { padding:5px 10px; font-size:12px; }
+  .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .status { font-size:12.5px; }
   .status.ok { color:var(--ok); }
   .status.err { color:var(--danger); }
-  .badge { display:inline-block; font-size:11px; padding:2px 8px; border-radius:99px; background:var(--accent-soft); color:var(--accent); font-weight:600; }
-  .badge.warn { background:#fffbeb; color:#92400e; }
-  ol { margin:8px 0 0 18px; padding:0; font-size:12.5px; color:var(--muted); }
+
+  .badge { display:inline-block; font-size:11px; padding:2px 8px; border-radius:99px; background:var(--accent-soft); color:var(--accent); font-weight:600; white-space:nowrap; }
+  .badge.warn { background:var(--warn-soft); color:var(--warn); }
+  ol { margin:8px 0 0 18px; padding:0; color:var(--muted); }
   ol li { margin-bottom:4px; }
-  .rule { border:1px solid var(--border); border-radius:8px; padding:12px 12px 4px; margin-bottom:10px; background:#fcfdff; }
-  .rule .grid4 { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px 10px; margin-bottom:8px; }
-  .rule .wide { grid-column: span 2; }
-  .rule input[type=text], .rule input[type=number], .rule select { padding:6px 8px; font-size:12.5px; }
-  .rule input[type=number] { width:100%; border:1px solid #cbd5e1; border-radius:6px; font:inherit; font-size:12.5px; }
-  .rule .when { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:2px 0 6px; }
-  .rule .foot { display:flex; align-items:center; gap:14px; padding:4px 0 8px; font-size:12px; }
-  .rule .foot label { display:flex; align-items:center; gap:6px; margin:0; color:var(--text); font-size:12px; }
-  .rule .foot .del { margin-left:auto; padding:4px 10px; font-size:12px; }
-  .rule.is-off { opacity:.55; }
-  .empty { font-size:12.5px; color:var(--muted); font-style:italic; padding:6px 0 12px; }
+  details > summary { cursor:pointer; color:var(--muted); font-size:12.5px; }
+  details.card > summary { list-style:none; display:flex; align-items:center; gap:8px; color:var(--text); font-weight:600; font-size:14px; }
+  details.card > summary::before { content:'▸'; color:var(--faint); transition:transform .15s; }
+  details.card[open] > summary::before { transform:rotate(90deg); }
+  details.card[open] > summary { margin-bottom:14px; }
+
+  /* ---- toolbar above a list ---- */
+  .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .toolbar .search { flex:1; min-width:200px; position:relative; }
+  .toolbar .search input { padding-left:30px; }
+  .toolbar .search::before { content:'⌕'; position:absolute; left:10px; top:50%; transform:translateY(-52%); color:var(--faint); font-size:15px; }
+
+  /* ---- expected-cost rules ---- */
+  .rules { display:flex; flex-direction:column; gap:8px; }
+  .rule { border:1px solid var(--border); border-radius:10px; background:var(--surface); overflow:hidden; }
+  .rule.is-open { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-ring); }
+  .rule .sum { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:14px; align-items:center; padding:11px 14px; cursor:pointer; }
+  .rule .sum:hover { background:var(--surface-2); }
+  .rule .title { font-weight:600; font-size:13.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .rule .meta { font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 6px; margin-top:3px; align-items:center; }
+  .chip { display:inline-flex; align-items:center; gap:4px; font-size:11px; padding:1px 7px; border-radius:6px; background:var(--surface-2); border:1px solid var(--border); color:var(--text); }
+  .chip b { font-weight:600; color:var(--muted); }
+  .chip.diesel { background:var(--warn-soft); border-color:transparent; color:var(--warn); }
+  .rule .price { text-align:right; font-variant-numeric:tabular-nums; font-weight:700; font-size:14px; white-space:nowrap; }
+  .rule .price small { display:block; font-weight:500; color:var(--muted); font-size:11px; }
+  .rule .acts { display:flex; gap:6px; }
+  .rule .body { display:none; padding:4px 14px 14px; border-top:1px solid var(--border); background:var(--surface-2); }
+  .rule.is-open .body { display:block; }
+  .rule .grid4 { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:10px 12px; margin-top:12px; }
+  .rule .wide { grid-column:span 2; }
+  .rule .when { font-size:10.5px; text-transform:uppercase; letter-spacing:.07em; color:var(--faint); font-weight:700; margin:16px 0 0; }
+  .rule .foot { display:flex; align-items:center; gap:14px; padding-top:14px; }
+  .empty { text-align:center; color:var(--muted); padding:28px 12px; border:1px dashed var(--border-strong); border-radius:10px; }
+  .dirty { color:var(--warn); font-weight:600; }
+
+  /* ---- carrier rates ---- */
+  .carriers { display:grid; grid-template-columns:168px minmax(0, 1fr); gap:18px; }
+  .carrier-list { display:flex; flex-direction:column; gap:2px; }
+  .carrier-list button { justify-content:space-between; width:100%; background:transparent; color:var(--text); font-weight:500; padding:8px 10px; }
+  .carrier-list button:hover { background:var(--surface-2); }
+  .carrier-list button.is-active { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  .carrier-list .n { font-size:11px; color:var(--muted); font-weight:500; }
+  .matrix-wrap { overflow-x:auto; }
+  table.matrix { width:100%; border-collapse:separate; border-spacing:0; font-size:12.5px; }
+  table.matrix th { text-align:right; font-size:11px; font-weight:700; color:var(--muted); padding:6px 6px 8px; white-space:nowrap; border-bottom:1px solid var(--border); }
+  table.matrix th:first-child, table.matrix td:first-child { text-align:left; }
+  table.matrix td { padding:4px 6px; border-bottom:1px solid var(--border); }
+  table.matrix td:first-child { min-width:180px; }
+  table.matrix td .led { display:block; font-size:10.5px; color:var(--faint); }
+  table.matrix input { text-align:right; padding:6px 8px; font-variant-numeric:tabular-nums; width:78px; }
+  table.matrix th:not(:first-child) { width:86px; }
+  table.matrix input.is-own { background:var(--own); }
+  table.matrix tfoot td { font-weight:700; text-align:right; border-bottom:none; padding-top:10px; font-variant-numeric:tabular-nums; }
+  table.matrix tfoot td:first-child { text-align:left; }
+  .carrier-head { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  .carrier-head h4 { margin:0; font-size:16px; }
+  .carrier-head .muted { color:var(--muted); font-size:12px; }
+  .legend { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+  .legend i { width:12px; height:12px; border-radius:3px; background:var(--own); border:1px solid var(--border-strong); display:inline-block; }
+
+  /* ---- overview tiles ---- */
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; margin-bottom:16px; }
+  .tile { display:block; text-decoration:none; color:inherit; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:16px; box-shadow:var(--shadow); transition:border-color .12s, transform .12s; }
+  .tile:hover { border-color:var(--accent); transform:translateY(-1px); }
+  .tile .k { font-size:12px; color:var(--muted); }
+  .tile .v { font-size:15px; font-weight:700; margin-top:4px; }
+
+  /* ---- save bar for the general settings ---- */
+  .savebar {
+    position:fixed; left:0; right:0; bottom:0; z-index:15; display:none;
+    background:color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter:blur(10px);
+    border-top:1px solid var(--border);
+  }
+  .savebar.is-shown { display:block; }
+  .savebar .inner { max-width:1180px; margin:0 auto; padding:12px 28px 12px calc(28px + 232px + 28px); display:flex; gap:10px; align-items:center; }
+  .savebar .note { color:var(--muted); font-size:12px; }
+
+  @media (max-width: 860px) {
+    .shell { grid-template-columns:1fr; padding:18px 16px 120px; }
+    nav.side { position:static; flex-direction:row; flex-wrap:wrap; }
+    nav.side .group { display:none; }
+    .savebar .inner { padding:12px 16px; }
+    .carriers { grid-template-columns:1fr; }
+    .carrier-list { flex-direction:row; flex-wrap:wrap; }
+    .carrier-list button { width:auto; }
+    .rule .grid4 { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>FitOn Invoice Automation</h1>
-  <div class="sub">Versie <span id="version">–</span> · instellingen worden gedeeld over al je apparaten waar je in Chrome bent aangemeld.</div>
 
-  <div class="card" id="first-run" style="display:none;">
-    <h2>Eerste keer instellen</h2>
-    <ol>
-      <li>Open FitOnPortal en ga naar een <b>Revenue</b>- of <b>Cost</b>-regel. Het paneel verschijnt rechtsonder.</li>
-      <li>Beide pagina's zijn al ingesteld — je hoeft hier niets in te vullen.</li>
-      <li>Verandert FitOn de pagina's? Dan corrigeer je de veldnamen hieronder, of klik je "Velden leren" in het paneel.</li>
-    </ol>
+<header class="top">
+  <div class="logo">Fi</div>
+  <div>
+    <h1>FitOn Invoice Automation</h1>
+    <div class="sub">Instellingen · gedeeld over je apparaten waar je in Chrome bent aangemeld</div>
   </div>
+  <div class="spacer"></div>
+  <span class="pill">v<span id="version">–</span></span>
+  <button class="ghost sm" id="check" type="button">Controleer op updates</button>
+</header>
 
-  <div class="card">
-    <h2>Standaard tabblad</h2>
-    <div class="row" style="max-width:260px;">
-      <label for="defaultMode">Waarmee begint het paneel</label>
-      <select id="defaultMode">
-        <option value="revenue">Omzet</option>
-        <option value="cost">Kosten</option>
-      </select>
-    </div>
-  </div>
+<div class="shell">
+  <nav class="side" id="nav">
+    <div class="group">Werk</div>
+    <a href="#general" data-page="general"><span class="ico">⌂</span>Overzicht</a>
+    <a href="#expected" data-page="expected"><span class="ico">≡</span>Verwachte kosten <span class="badge" id="exp-state">–</span></a>
+    <a href="#carriers" data-page="carriers"><span class="ico">⚓</span>Rederijtarieven <span class="badge" id="car-state">–</span></a>
+    <a href="#creditors" data-page="creditors"><span class="ico">☰</span>Crediteuren <span class="badge" id="cred-state">ingebouwd</span></a>
+    <div class="group">Koppelingen</div>
+    <a href="#dashboard" data-page="dashboard"><span class="ico">◫</span>Dashboard <span class="badge warn" id="dash-state">niet gekoppeld</span></a>
+    <a href="#updates" data-page="updates"><span class="ico">↻</span>Updates <span class="badge" id="ver-state">–</span></a>
+    <div class="group">Beheer</div>
+    <a href="#advanced" data-page="advanced"><span class="ico">⚙</span>Geavanceerd</a>
+  </nav>
 
-  <div class="card">
-    <h2>Veldnamen omzetpagina · zee- en luchtvracht <span class="badge" id="rev-state">standaard</span></h2>
-    <div class="grid" id="rev-fields"></div>
-    <div class="hint">Deze staan standaard goed. Pas ze alleen aan als FitOn de pagina verandert.</div>
-  </div>
-
-  <div class="card">
-    <h2>Veldnamen kostenpagina · zee- en luchtvracht <span class="badge" id="cost-state">ingesteld</span></h2>
-    <div class="grid" id="cost-fields"></div>
-    <div class="hint">Deze staan standaard goed (pagina P673). De extensie herkent de pagina ook zelf aan het paginanummer, dus meestal hoeft hier niets te wijzigen. Klopt er iets niet? Klik "Velden leren" in het paneel.</div>
-  </div>
-
-  <div class="card">
-    <h2>Veldnamen omzetpagina · wegtransport <span class="badge" id="revroad-state">standaard</span></h2>
-    <div class="grid" id="revroad-fields"></div>
-    <div class="hint">Het paginanummer hiervan is nog niet bekend, dus deze velden zijn leeg: de extensie zoekt ze zelf op zodra het nummer bij "Formulierpagina's wegtransport" hieronder staat.</div>
-  </div>
-
-  <div class="card">
-    <h2>Veldnamen kostenpagina · wegtransport <span class="badge" id="costroad-state">standaard</span></h2>
-    <div class="grid" id="costroad-fields"></div>
-    <div class="hint">Deze staan standaard goed (pagina P3708: wegzending &gt; Financials &gt; Costs &gt; Create). De knoppen worden op hun tekst gevonden. "Velden leren" op deze pagina slaat hier op, niet bij zee- en luchtvracht.</div>
-  </div>
-
-  <div class="card">
-    <h2>Zendingspagina's</h2>
-    <div class="grid">
-      <div class="row">
-        <label for="pagesCosts">Pagina's met het blok Kosten</label>
-        <input type="text" id="pagesCosts" placeholder="606, 3706">
-        <div class="hint">606 = zending zee- en luchtvracht, 3706 = Financials van een wegzending.</div>
+  <main>
+    <!-- ================= OVERZICHT ================= -->
+    <section class="page" id="page-general" data-page="general">
+      <div class="page-head">
+        <h2>Overzicht</h2>
+        <p>Het paneel verschijnt rechtsonder op elke FitOn-pagina waar het iets kan doen. Hier stel je in wat het gebruikt.</p>
       </div>
-      <div class="row">
-        <label for="pagesFinancials">Pagina's waar eerst op Financials geklikt wordt</label>
-        <input type="text" id="pagesFinancials" placeholder="3701">
-        <div class="hint">3701 = wegzending (shipment id 2002…).</div>
+
+      <div class="card is-warm" id="first-run" style="display:none;">
+        <h3>Eerste keer instellen</h3>
+        <ol>
+          <li>Open FitOnPortal en ga naar een <b>Revenue</b>- of <b>Cost</b>-regel. Het paneel verschijnt rechtsonder.</li>
+          <li>Beide pagina's zijn al ingesteld — je hoeft hier niets in te vullen.</li>
+          <li>Verandert FitOn de pagina's? Corrigeer de veldnamen onder Geavanceerd, of klik "Velden leren" in het paneel.</li>
+        </ol>
       </div>
-      <div class="row">
-        <label for="pagesRoadForms">Formulierpagina's wegtransport</label>
-        <input type="text" id="pagesRoadForms" placeholder="3708">
-        <div class="hint">3708 = kostenregel. Hier gelden de veldnamen voor wegtransport; voeg de omzetpagina toe zodra die bekend is.</div>
+
+      <div class="tiles">
+        <a class="tile" href="#expected"><div class="k">Verwachte kosten</div><div class="v">Inkooptarieven per crediteur</div></a>
+        <a class="tile" href="#carriers"><div class="k">Rederijtarieven</div><div class="v">THC en kosten per rederij</div></a>
+        <a class="tile" href="#creditors"><div class="k">Crediteuren</div><div class="v">Lijst uit FitOn</div></a>
+        <a class="tile" href="#dashboard"><div class="k">Dashboard</div><div class="v">Gedeelde rapporten</div></a>
       </div>
-    </div>
-    <div class="hint">Het paginanummer staat in de adresbalk: f?p=10050:<b>606</b>:… Meerdere nummers scheiden met een komma. Leeg laten = standaard.</div>
-  </div>
 
-  <div class="card">
-    <h2>Crediteuren <span class="badge" id="cred-state">ingebouwd</span></h2>
-    <div class="hint" style="margin:0 0 10px;">
-      <b>Verversen:</b> open in FitOn een kostenregel (Shipment &gt; Cost) en klik in het paneel op
-      <b>Crediteuren verversen</b>. De extensie leest dan het crediteurvenster helemaal uit, inclusief "Show More".
-      Dit geldt per browser; elke collega klikt één keer.<br><span id="cred-when"></span>
-    </div>
-    <div class="row">
-      <label for="creditors">Of plak hier een lijst (JSON)</label>
-      <textarea id="creditors" rows="4" placeholder='[{"seq":"71587","code":"LINEMAA","name":"Lineage Rotterdam Maasvlakte B.V."}, …]'
-        style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;font-size:12px;"></textarea>
-      <div class="hint">Zo herkent de extensie elke crediteur en hoeft er geen nieuwe versie uit voor een nieuwe leverancier. Leeg laten = alleen de ingebouwde lijst.</div>
-    </div>
-    <button class="ghost" id="cred-save">Crediteuren opslaan</button>
-    <button class="ghost" id="cred-clear">Wissen</button>
-  </div>
-
-  <div class="card">
-    <h2>Gedeeld dashboard <span class="badge warn" id="dash-state">niet gekoppeld</span></h2>
-    <div class="row">
-      <label for="supabaseUrl">Supabase Project URL</label>
-      <input type="text" id="supabaseUrl" placeholder="https://abcdefgh.supabase.co">
-    </div>
-    <div class="row">
-      <label for="supabaseKey">Publishable key (of anon public key)</label>
-      <input type="text" id="supabaseKey" placeholder="sb_publishable_… of eyJ…">
-      <div class="hint">Te vinden in Supabase onder Project Settings → API Keys. Iedereen op de afdeling vult dezelfde
-        twee waarden in; deel ze niet daarbuiten, want wie ze heeft kan de rapporten en facturen lezen.
-        Leeg laten = rapporten blijven op deze computer.</div>
-    </div>
-    <div class="row">
-      <label><input type="checkbox" id="dashboardSendDocument"> De factuur-PDF meesturen en bewaren</label>
-      <div class="hint">Uit = alleen de gegevens van de boeking. Aan betekent dat facturen op een tweede plek
-        komen te staan; overleg dat met wie over documentbeheer gaat.</div>
-    </div>
-    <div class="bar">
-      <button class="ghost" id="dash-test" type="button">Verbinding testen</button>
-      <button class="ghost" id="dash-open" type="button">Dashboard openen</button>
-    </div>
-    <div class="hint" id="dash-result" style="margin-top:8px;"></div>
-    <details style="margin-top:14px;">
-      <summary class="hint" style="cursor:pointer;">Eigen dashboardserver gebruiken in plaats van Supabase</summary>
-      <div class="row" style="margin-top:10px;">
-        <label for="dashboardUrl">Adres van de dashboardserver</label>
-        <input type="text" id="dashboardUrl" placeholder="https://fiton-rapporten.intern/">
-        <div class="hint">Alleen gebruikt als de Supabase-velden leeg zijn.</div>
+      <div class="card">
+        <h3>Standaard tabblad</h3>
+        <p class="lead">Waarmee het paneel begint als de pagina het zelf niet zegt.</p>
+        <div style="max-width:280px;">
+          <select id="defaultMode">
+            <option value="revenue">Omzet</option>
+            <option value="cost">Kosten</option>
+          </select>
+        </div>
       </div>
-      <div class="row">
-        <label for="dashboardToken">Token (moet gelijk zijn aan FITON_TOKEN op de server)</label>
-        <input type="text" id="dashboardToken" placeholder="">
+    </section>
+
+    <!-- ================= VERWACHTE KOSTEN ================= -->
+    <section class="page" id="page-expected" data-page="expected">
+      <div class="page-head">
+        <h2>Verwachte kosten</h2>
+        <p>Op het kostenformulier van een zending zet <b>Verwachte kosten</b> deze tarieven alvast op de zending, met
+          "VERWACHTE KOSTEN" in de omschrijving. Een tarief geldt als elke ingevulde voorwaarde voorkomt in wat de
+          zending zegt — leeg is altijd. De THC komt uit de <a href="#carriers">rederijtarieven</a>.</p>
       </div>
-    </details>
-  </div>
 
-  <div class="card">
-    <h2>Versiecontrole <span class="badge" id="ver-state">–</span></h2>
-    <div class="hint" id="ver-result" style="margin:0 0 10px;">Wordt gecontroleerd…</div>
-    <div class="row">
-      <label for="versionUrl">Eigen JSON-bestand met de huidige versie (optioneel)</label>
-      <input type="text" id="versionUrl" placeholder="https://…/fiton-version.json">
-      <div class="hint">Leeg laten = het gedeelde Supabase-project vertelt welke versie de nieuwste is;
-        dat is voor bijna iedereen genoeg. Met een URL wordt die gebruikt in plaats daarvan. Het bestand
-        ziet er zo uit: <code>{"version": "9.21.0", "notes": "wat er nieuw is", "url": "https://…"}</code>.</div>
-    </div>
-    <button class="ghost" id="ver-check" type="button">Nu controleren</button>
-  </div>
+      <div class="card" id="expected-card">
+        <div class="toolbar">
+          <div class="search"><input type="text" id="exp-filter" placeholder="Zoek op crediteur, omschrijving, checkpoint…"></div>
+          <button class="ghost" id="exp-add" type="button">+ Tarief</button>
+          <button class="primary" id="exp-save" type="button">Opslaan</button>
+        </div>
+        <div class="rules" id="exp-rules"></div>
+        <datalist id="exp-creditors"></datalist>
+        <div class="bar" style="margin-top:14px;">
+          <span class="status" id="exp-status"></span>
+        </div>
+      </div>
 
-  <div class="card" id="expected-card">
-    <h2>Verwachte kosten · inkooptarieven <span class="badge" id="exp-state">–</span></h2>
-    <div class="hint" style="margin:-4px 0 12px;">
-      Op het kostenformulier van een zending zet <b>Verwachte kosten</b> deze tarieven alvast op de zending, met
-      "VERWACHTE KOSTEN" in de omschrijving. Een tarief geldt als elke ingevulde voorwaarde voorkomt in wat de zending
-      zegt (leeg = altijd): checkpoint <code>LINEAGE</code> past op "LINEAGE MAASVLAKTE". Vink <b>Rit</b> aan bij
-      transport, dan komt er een dieselregel van € 0,01 bij met "NOG AANPASSEN". De THC komt uit de
-      rederijtarieven van het carriertemplate en hoeft hier niet. Deze tabel staat in je eigen Chrome; met
-      Exporteren geef je hem aan een collega, die hem met Importeren overneemt.
-    </div>
-    <div id="exp-rules"></div>
-    <datalist id="exp-creditors"></datalist>
-    <div class="bar" style="flex-wrap:wrap;">
-      <button class="ghost" id="exp-add" type="button">+ Tarief toevoegen</button>
-      <button class="primary" id="exp-save" type="button">Tarieven opslaan</button>
-      <button class="ghost" id="exp-export" type="button">Exporteren</button>
-      <label class="ghost" style="display:inline-block; margin:0; padding:9px 15px; border:1px solid #cbd5e1; border-radius:6px; cursor:pointer; font-size:13px; font-weight:600; color:var(--text);">
-        Importeren<input type="file" id="exp-import" accept=".json,application/json" hidden></label>
-      <span class="status" id="exp-status"></span>
-    </div>
-  </div>
+      <div class="card">
+        <h3>Delen met een collega</h3>
+        <p class="lead">De tabel staat in je eigen Chrome. Exporteer hem — inclusief je eigen rederijtarieven — naar een
+          bestand; je collega importeert het hier. Importeren vervangt de tabel, na bevestiging.</p>
+        <div class="bar">
+          <button class="ghost" id="exp-export" type="button">⇩ Exporteren</button>
+          <label class="btn ghost" style="margin:0;">⇧ Importeren<input type="file" id="exp-import" accept=".json,application/json" hidden></label>
+        </div>
+      </div>
 
-  <div class="card">
-    <h2>Tarieven op afstand (optioneel)</h2>
-    <div class="row">
-      <label for="ratesUrl">URL naar een JSON-bestand met tarieven</label>
-      <input type="text" id="ratesUrl" placeholder="https://…/rates.json">
-      <div class="hint">Leeg laten = de tarieven in de extensie gebruiken. Met een URL kan één persoon tarieven bijwerken voor iedereen, zonder nieuwe versie.</div>
-    </div>
-  </div>
+      <div class="card">
+        <h3>Hoe een regel tot stand komt</h3>
+        <ol>
+          <li><b>Per container</b>: de prijs × het aantal containers dat aan de voorwaarden voldoet.</li>
+          <li><b>Per zending</b>: één keer de prijs.</li>
+          <li><b>Per ton netto</b>: de prijs × het netto gewicht, begrensd door minimum en maximum (zoals rijkskeurloon).</li>
+          <li><b>Rit</b> aangevinkt: er komt een dieselregel van € 0,01 bij met "NOG AANPASSEN".</li>
+        </ol>
+      </div>
+    </section>
 
-  <div class="bar">
-    <button class="primary" id="save">Opslaan</button>
-    <button class="ghost" id="check">Controleer op updates</button>
-    <button class="danger" id="reset">Kostenvelden terugzetten</button>
+    <!-- ================= REDERIJTARIEVEN ================= -->
+    <section class="page" id="page-carriers" data-page="carriers">
+      <div class="page-head">
+        <h2>Rederijtarieven</h2>
+        <p>Wat elke rederij per container rekent bij aankomst. Gebruikt door <b>Verwachte kosten</b> en door het
+          carriertemplate op het kostenformulier. De ingebouwde bedragen komen van echte facturen; wat je zelf invult
+          staat <span class="legend"><i></i> gemarkeerd</span> en gaat voor.</p>
+      </div>
+      <div class="card is-warm" id="car-remote" style="display:none;"></div>
+      <div class="card">
+        <div class="carriers">
+          <div class="carrier-list" id="car-list"></div>
+          <div>
+            <div class="carrier-head" id="car-head"></div>
+            <div class="matrix-wrap"><table class="matrix" id="car-matrix"></table></div>
+            <div class="bar" style="margin-top:14px; justify-content:space-between;">
+              <label class="check"><input type="checkbox" id="car-all"> Alle kostensoorten tonen</label>
+              <div class="bar">
+                <button class="ghost sm" id="car-reset" type="button">Ingebouwde bedragen terug</button>
+                <button class="primary" id="car-save" type="button">Opslaan</button>
+              </div>
+            </div>
+            <div class="status" id="car-status" style="margin-top:8px; text-align:right;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= CREDITEUREN ================= -->
+    <section class="page" id="page-creditors" data-page="creditors">
+      <div class="page-head">
+        <h2>Crediteuren</h2>
+        <p>Met de volledige lijst uit FitOn herkent de extensie elke afzender, ook aan btw-nummer, IBAN of e-maildomein.</p>
+      </div>
+      <div class="card">
+        <h3>Verversen uit FitOn</h3>
+        <p class="lead">Open in FitOn een kostenregel (Shipment &gt; Cost) en klik in het paneel op <b>Crediteuren verversen</b>.
+          De extensie leest dan het crediteurvenster helemaal uit, inclusief "Show More". Dit geldt per browser.</p>
+        <div class="hint" id="cred-when"></div>
+      </div>
+      <div class="card">
+        <h3>Of plak een lijst (JSON)</h3>
+        <textarea id="creditors" rows="8" placeholder='[{"seq":"71587","code":"LINEMAA","name":"Lineage Rotterdam Maasvlakte B.V."}, …]'></textarea>
+        <div class="hint">Leeg laten = alleen de ingebouwde lijst.</div>
+        <div class="bar" style="margin-top:12px;">
+          <button class="primary" id="cred-save" type="button">Crediteuren opslaan</button>
+          <button class="danger" id="cred-clear" type="button">Wissen</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= DASHBOARD ================= -->
+    <section class="page" id="page-dashboard" data-page="dashboard">
+      <div class="page-head">
+        <h2>Gedeeld dashboard</h2>
+        <p>Met een gedeeld Supabase-project ziet iedereen op de afdeling elke boekrun, met de regels en wie hem inlas.
+          Zonder koppeling blijven rapporten op deze computer.</p>
+      </div>
+      <div class="card">
+        <div class="grid">
+          <div class="row">
+            <label for="supabaseUrl">Supabase Project URL</label>
+            <input type="text" id="supabaseUrl" placeholder="https://abcdefgh.supabase.co">
+          </div>
+          <div class="row">
+            <label for="supabaseKey">Publishable key (of anon public key)</label>
+            <input type="text" id="supabaseKey" placeholder="sb_publishable_… of eyJ…">
+          </div>
+        </div>
+        <div class="hint">Te vinden in Supabase onder Project Settings → API Keys. Iedereen op de afdeling vult dezelfde
+          twee waarden in; deel ze niet daarbuiten, want wie ze heeft kan de rapporten en facturen lezen.</div>
+        <div class="row" style="margin-top:14px;">
+          <label class="check"><input type="checkbox" id="dashboardSendDocument"> De factuur-PDF meesturen en bewaren</label>
+          <div class="hint">Uit = alleen de gegevens van de boeking. Aan betekent dat facturen op een tweede plek
+            komen te staan; overleg dat met wie over documentbeheer gaat.</div>
+        </div>
+        <div class="bar">
+          <button class="ghost" id="dash-test" type="button">Verbinding testen</button>
+          <button class="ghost" id="dash-open" type="button">Dashboard openen</button>
+        </div>
+        <div class="hint" id="dash-result" style="margin-top:10px;"></div>
+      </div>
+      <details class="card">
+        <summary>Eigen dashboardserver in plaats van Supabase</summary>
+        <div class="grid">
+          <div class="row">
+            <label for="dashboardUrl">Adres van de dashboardserver</label>
+            <input type="text" id="dashboardUrl" placeholder="https://fiton-rapporten.intern/">
+            <div class="hint">Alleen gebruikt als de Supabase-velden leeg zijn.</div>
+          </div>
+          <div class="row">
+            <label for="dashboardToken">Token (gelijk aan FITON_TOKEN op de server)</label>
+            <input type="text" id="dashboardToken" placeholder="">
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ================= UPDATES ================= -->
+    <section class="page" id="page-updates" data-page="updates">
+      <div class="page-head">
+        <h2>Updates</h2>
+        <p>Of deze computer de nieuwste versie draait, en waar tarieven voor iedereen vandaan kunnen komen.</p>
+      </div>
+      <div class="card">
+        <h3>Versiecontrole</h3>
+        <p class="lead" id="ver-result">Wordt gecontroleerd…</p>
+        <div class="row">
+          <label for="versionUrl">Eigen JSON-bestand met de huidige versie (optioneel)</label>
+          <input type="text" id="versionUrl" placeholder="https://…/fiton-version.json">
+          <div class="hint">Leeg = het gedeelde Supabase-project vertelt welke versie de nieuwste is. Het bestand ziet er zo
+            uit: <code>{"version": "9.21.0", "notes": "wat er nieuw is", "url": "https://…"}</code>.</div>
+        </div>
+        <button class="ghost" id="ver-check" type="button">Nu controleren</button>
+      </div>
+      <div class="card">
+        <h3>Rederijtarieven op afstand (optioneel)</h3>
+        <div class="row">
+          <label for="ratesUrl">URL naar een JSON-bestand met rederijtarieven</label>
+          <input type="text" id="ratesUrl" placeholder="https://…/rates.json">
+          <div class="hint">Leeg = de rederijtarieven van deze computer. Met een URL beheert één persoon ze voor iedereen;
+            die gaan dan voor wat hier onder Rederijtarieven staat.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= GEAVANCEERD ================= -->
+    <section class="page" id="page-advanced" data-page="advanced">
+      <div class="page-head">
+        <h2>Geavanceerd</h2>
+        <p>Deze staan standaard goed. Pas ze alleen aan als FitOn zijn pagina's verandert.</p>
+      </div>
+
+      <div class="card">
+        <h3>Zendingspagina's</h3>
+        <p class="lead">Het paginanummer staat in de adresbalk: f?p=10050:<b>606</b>:… Meerdere nummers scheiden met een komma. Leeg = standaard.</p>
+        <div class="grid">
+          <div class="row">
+            <label for="pagesCosts">Pagina's met het blok Kosten</label>
+            <input type="text" id="pagesCosts" placeholder="606, 3706">
+            <div class="hint">606 = zending zee- en luchtvracht, 3706 = Financials van een wegzending.</div>
+          </div>
+          <div class="row">
+            <label for="pagesFinancials">Eerst op Financials klikken</label>
+            <input type="text" id="pagesFinancials" placeholder="3701">
+            <div class="hint">3701 = wegzending (shipment id 2002…).</div>
+          </div>
+          <div class="row">
+            <label for="pagesRoadForms">Formulierpagina's wegtransport</label>
+            <input type="text" id="pagesRoadForms" placeholder="3708">
+            <div class="hint">3708 = kostenregel.</div>
+          </div>
+        </div>
+      </div>
+
+      <details class="card">
+        <summary>Veldnamen omzetpagina · zee- en luchtvracht <span class="badge" id="rev-state">standaard</span></summary>
+        <div class="grid" id="rev-fields"></div>
+      </details>
+      <details class="card">
+        <summary>Veldnamen kostenpagina · zee- en luchtvracht <span class="badge" id="cost-state">ingesteld</span></summary>
+        <p class="lead">Standaard pagina P673. De extensie herkent de pagina ook zelf aan het paginanummer. Klopt er iets niet? Klik "Velden leren" in het paneel.</p>
+        <div class="grid" id="cost-fields"></div>
+      </details>
+      <details class="card">
+        <summary>Veldnamen omzetpagina · wegtransport <span class="badge" id="revroad-state">standaard</span></summary>
+        <p class="lead">Het paginanummer is nog niet bekend; de extensie zoekt de velden zelf zodra het bij "Formulierpagina's wegtransport" staat.</p>
+        <div class="grid" id="revroad-fields"></div>
+      </details>
+      <details class="card">
+        <summary>Veldnamen kostenpagina · wegtransport <span class="badge" id="costroad-state">standaard</span></summary>
+        <p class="lead">Standaard P3708 (wegzending &gt; Financials &gt; Costs &gt; Create). "Velden leren" op die pagina slaat hier op.</p>
+        <div class="grid" id="costroad-fields"></div>
+      </details>
+
+      <div class="card">
+        <h3>Terugzetten</h3>
+        <p class="lead">Wist de kostenvelden die je liet leren; de standaardnamen komen terug.</p>
+        <button class="danger" id="reset" type="button">Kostenvelden terugzetten</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="savebar" id="savebar">
+  <div class="inner">
+    <button class="primary" id="save" type="button">Opslaan</button>
+    <span class="note">Bewaart de instellingen op deze pagina.</span>
     <span class="status" id="status"></span>
   </div>
 </div>
+
 <script src="supabase.js"></script>
 <script src="options.js"></script>
 <script src="expected-rates.js"></script>
+<script src="options-nav.js"></script>
 <script src="options-expected.js"></script>
 </body>
 </html>

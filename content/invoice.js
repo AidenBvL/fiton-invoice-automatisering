@@ -251,11 +251,16 @@
         return (typeof v === 'number' && !isNaN(v)) ? v : null;
     }
 
+    // Your own amounts, without the built-in ones they sit on (see expected-rates.js).
+    let CARRIER_OWN = {};
+
     function setCarrierRates(carrier, type, amounts) {
         CARRIER_RATES[carrier] = CARRIER_RATES[carrier] || {};
         CARRIER_RATES[carrier][type] = Object.assign({}, CARRIER_RATES[carrier][type], amounts);
+        CARRIER_OWN[carrier] = CARRIER_OWN[carrier] || {};
+        CARRIER_OWN[carrier][type] = Object.assign({}, CARRIER_OWN[carrier][type], amounts);
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync) {
-            chrome.storage.sync.set({ carrierRates: CARRIER_RATES });
+            FitonExpectedRates.saveCarrierRates(CARRIER_OWN).catch(e => log('Carrier rates not saved: ' + e.message));
         }
     }
 
@@ -287,14 +292,13 @@
     async function loadRemoteRates() {
         if (typeof chrome === 'undefined' || !chrome.storage) return;
 
-        // stored user edits first
-        await new Promise(res => chrome.storage.sync.get(['carrierRates'], d => {
-            if (d && d.carrierRates) {
-                CARRIER_RATES = Object.assign(JSON.parse(JSON.stringify(SEED_CARRIER_RATES)), d.carrierRates);
-                RATES_META = { source: 'eigen invoer', version: null, at: null };
-            }
-            res();
-        }));
+        // stored user edits first: Instellingen > Verwachte kosten > Rederijtarieven
+        try {
+            const stored = await FitonExpectedRates.loadCarrierRates();
+            CARRIER_OWN = stored.own;
+            CARRIER_RATES = stored.merged;
+            if (Object.keys(stored.own).length) RATES_META = { source: 'eigen invoer', version: null, at: null };
+        } catch (e) { log('Carrier rates unreadable: ' + e.message); }
 
         // then the cached remote copy, so we are never worse off offline
         await new Promise(res => chrome.storage.local.get(['ratesCache'], d => {
@@ -497,66 +501,16 @@
           match: /lineage/i }
     ];
 
-    const CARRIERS = [
-        { key: 'hapag', creditorSeq: '66205', account: '54443735',      name: 'Hapag-Lloyd',  creditorHints: ['HAPAG', 'HLCU', 'HLBU'],
-          tariff: 'https://www.hapag-lloyd.com/en/online-business/quotation/tariffs/local-charges-service-fees.html' },
-        { key: 'msc', creditorSeq: '66208', account: '1001467713',        name: 'MSC',          creditorHints: ['MEDIROT', 'MSC', 'MEDU'],
-          tariff: 'https://www.msc.com/en/local-information/europe/netherlands' },
-        { key: 'maersk', creditorSeq: '66204', account: '20289178',     name: 'Maersk',       creditorHints: ['MAERSK', 'MAEU'],
-          tariff: 'https://www.maersk.com/local-information/europe/netherlands/import' },
-        { key: 'cmacgm', creditorSeq: '66203', account: '0007337250/001',     name: 'CMA CGM',      creditorHints: ['CMA CGM', 'CMDU'],
-          tariff: 'https://www.cma-cgm.com/local/netherlands/tariffs-local-charges' },
-        { key: 'oocl', creditorSeq: '71415', account: '8137444000',       name: 'OOCL',         creditorHints: ['OOCL', 'OOLU'],
-          tariff: 'https://www.oocl.com/netherlands/eng/localinformation/localsurcharges/Pages/Local%20Port%20Charges%20Netherlands.aspx' },
-        { key: 'yangming', creditorSeq: '66548', account: 'CORYBROTHENLRHO',   name: 'Yang Ming',    creditorHints: ['YANG MING', 'YMLU'], tariff: '' },
-        { key: 'evergreen', creditorSeq: '66547',  name: 'Evergreen',    creditorHints: ['EVERGREEN', 'EGLV'], tariff: '' },
-        { key: 'one', creditorSeq: '66378', account: 'NL506502',        name: 'ONE',          creditorHints: ['OCEAN NETWORK', 'ONEY'], tariff: '' },
-        { key: 'cosco', creditorSeq: '66210',      name: 'COSCO',        creditorHints: ['COSCO', 'COSU'], tariff: '' },
-        { key: 'hamburgsud', name: 'Hamburg Süd',  creditorHints: ['HAMBURG SUD', 'SUDU'], tariff: '' }
-    ];
-
-    const CONTAINER_TYPES = [
-        { key: '40RF', label: "40' HC reefer" },
-        { key: '20RF', label: "20' reefer" },
-        { key: '40DV', label: "40' dry" },
-        { key: '40HC', label: "40' HC dry" },
-        { key: '20DV', label: "20' dry" }
-    ];
-
-    // The charges a carrier arrival invoice is made of.
-    const CARRIER_CHARGES = [
-        // Every line below appears on at least one of the arrival invoices.
-        { key: 'thc',        ledger: LEDGER.thc,              desc: 'THC destination' },
-        { key: 'docfee',     ledger: LEDGER.docs,             desc: 'Documentation fee destination' },
-        { key: 'admin',      ledger: LEDGER.adminFeeDest,     desc: 'Admin fee destination' },
-        { key: 'importfee',  ledger: LEDGER.handling,         desc: 'Import handling / service fee' },
-        { key: 'security',   ledger: LEDGER.terminalSecDest,  desc: 'Terminal / port security charge' },
-        { key: 'equipment',  ledger: LEDGER.equipMaintenance, desc: 'Equipment maintenance / management fee' },
-        { key: 'inspection', ledger: LEDGER.containerInspect, desc: 'Container inspection / survey fee' },
-        { key: 'protect',    ledger: LEDGER.containerProtect, desc: 'Container Protect Essential' },
-        { key: 'pluginfee',  ledger: LEDGER.specialEquip,     desc: 'Initial plug-in fee' },
-        { key: 'isps',       ledger: LEDGER.isps,             desc: 'ISPS' },
-        { key: 'congestion', ledger: LEDGER.congestion,       desc: 'Congestion surcharge' },
-        { key: 'climate',    ledger: LEDGER.terminalClimate,  desc: 'Terminal climate fee' },
-        { key: 'fuel',       ledger: LEDGER.emergencyFuel,    desc: 'Emergency fuel surcharge' },
-        { key: 'transfer',   ledger: LEDGER.importTerminal,   desc: 'Import terminal & transfer fee' },
-        { key: 'demurrage',  ledger: LEDGER.demurrage,        desc: 'Demurrage' },
-        { key: 'detention',  ledger: LEDGER.detention,        desc: 'Detention' },
-        { key: 'storage',    ledger: LEDGER.storage,          desc: 'Storage charges' }
-    ];
-
+    /* The carriers, container types, charges and built-in amounts live in
+       ui/expected-rates.js, shared with the settings page (Rederijtarieven). */
+    const CARRIERS = FitonExpectedRates.CARRIERS;
+    const CONTAINER_TYPES = FitonExpectedRates.CONTAINER_TYPES;
+    // The charges a carrier arrival invoice is made of, each on its ledger.
+    const CARRIER_CHARGES = FitonExpectedRates.CARRIER_CHARGES.map(c => ({
+        key: c.key, desc: c.desc, ledger: Object.values(LEDGER).find(l => l.id === c.ledgerId) || LEDGER.misc
+    }));
     // carrierRates[carrier][containerType][chargeKey] = amount
-    const SEED_CARRIER_RATES = {
-        // Taken from seven real arrival invoices into Rotterdam, all 40' reefer,
-        // August-September 2026. Amounts in EUR, excl. VAT (all were 0% VAT).
-        hapag:     { '40RF': { thc: 370.00, admin: 65.00, security: 30.00, equipment: 30.00 } },        // inv 2512134858, Buenos Aires - 495,00
-        msc:       { '40RF': { thc: 335.00, importfee: 58.00, security: 25.00, inspection: 23.00 } },   // inv NL260903808I, Rio Grande - 441,00
-        yangming:  { '40RF': { thc: 325.00, importfee: 75.00, isps: 17.00, pluginfee: 60.00, inspection: 30.00 } }, // inv 1416801, Ningbo - 507,00
-        oocl:      { '40RF': { thc: 355.00, docfee: 50.00 } },                                          // inv 513 26688DH, Dalian - 405,00
-        cmacgm:    { '40RF': { thc: 350.00, docfee: 50.00, equipment: 40.00, inspection: 45.00 } },     // inv NLIC0125218, Santos - 485,00
-        maersk:    { '40RF': { thc: 385.00, docfee: 50.00, protect: 28.00 } },                          // inv 7556325038, Paita - 463,00
-        one:       { '40RF': { thc: 370.00, docfee: 56.00, security: 20.00, equipment: 27.00 } }        // inv 310020202520, Chittagong - 473,00
-    };
+    const SEED_CARRIER_RATES = FitonExpectedRates.CARRIER_SEED;
 
     CARRIER_RATES = JSON.parse(JSON.stringify(SEED_CARRIER_RATES));
 
