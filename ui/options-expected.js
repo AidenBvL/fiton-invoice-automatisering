@@ -348,7 +348,7 @@
   /* =======================================================================
      EXPORT / IMPORT - both tables in one file
      ======================================================================= */
-  const LEARNED_KEYS = ['learnedLedgers', 'layoutTemplates', 'creditorMarks'];
+  const LEARNED_KEYS = ['learnedLedgers', 'layoutTemplates', 'creditorMarks', 'invoiceSpots'];
   const getLocal = keys => new Promise(res => chrome.storage.local.get(keys, d => res(d || {})));
 
   $('exp-export').addEventListener('click', async () => {
