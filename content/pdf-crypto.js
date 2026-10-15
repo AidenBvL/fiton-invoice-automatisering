@@ -217,6 +217,11 @@ const FitonPdf = (() => {
   /* Turns the CMap that ships with an Identity-H font into glyph -> text. */
   function parseCMap(content, into) {
     const map = into || new Map();
+    /* How many bytes one code is. An Identity-H font uses two; a simple
+       font subset - Crystal Reports writes <20> <65> - uses one, and read two
+       at a time its text came out as the raw codes: "4?DM0.D?K>CDJ". */
+    const space = /begincodespacerange\s*<([0-9A-Fa-f]+)>/.exec(content);
+    if (space) map.codeBytes = Math.max(1, Math.round(space[1].length / 2));
 
     const charRe = /beginbfchar([\s\S]*?)endbfchar/g;
     let block;
