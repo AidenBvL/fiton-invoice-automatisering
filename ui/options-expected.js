@@ -170,6 +170,42 @@
     }
   });
 
-  R.load().then(doc => { rules = doc.rules; paint(); });
+  /* Opened from the panel on a cost form ("Tarieven voor deze zending"):
+     the shipment's terminal, checkpoint and unload address come along, and
+     two empty rates for them are set out - the ride, and the checkpoint's
+     inspection fee. Only creditor and price are left to fill in. Nothing is
+     saved until "Tarieven opslaan". */
+  function prefillFromLink() {
+    const q = new URLSearchParams(location.search);
+    const get = k => (q.get(k) || '').trim();
+    const terminal = get('terminal'), checkpoint = get('checkpoint'), unload = get('unload');
+    if (!terminal && !checkpoint && !unload) return;
+    const short = v => v.split(/\s+/)[0];          // "LINEAGE  MAASVLAKTE" -> LINEAGE
+    const ride = [terminal, checkpoint && short(checkpoint), unload].filter(Boolean).join(' - ');
+    const fresh = [{ id: R.newId(), ledgerId: '4930', per: 'container', diesel: true,
+                     desc: ride ? `Transport ${ride}` : 'Transport',
+                     when: { terminal, checkpoint: checkpoint && short(checkpoint), unload } }];
+    if (checkpoint) {
+      fresh.push({ id: R.newId(), ledgerId: '4962', per: 'container',
+                   desc: `Keurpunt ${short(checkpoint)}`, when: { checkpoint: short(checkpoint) } });
+    }
+    rules = rules.concat(fresh);
+    paint();
+    const firstNew = document.querySelectorAll('#exp-rules .rule')[rules.length - fresh.length];
+    if (firstNew) {
+      firstNew.scrollIntoView({ block: 'center' });
+      const c = firstNew.querySelector('[data-f="creditor"]');
+      if (c) c.focus();
+    }
+    say(`${fresh.length} tarieven klaargezet${get('shipment') ? ' voor zending ' + get('shipment') : ''}: vul crediteur en prijs in en klik op Tarieven opslaan.`);
+    history.replaceState(null, '', location.pathname + '#expected');
+  }
+
+  R.load().then(doc => {
+    rules = doc.rules;
+    paint();
+    if (location.search) prefillFromLink();
+    else if (location.hash === '#expected') $('expected-card').scrollIntoView();
+  });
   paintCreditorList();
 })();

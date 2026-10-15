@@ -82,6 +82,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .catch(e => sendResponse({ error: String(e.message || e), configured: true, outdated: false }));
     return true;
   }
+  /* The expected-cost rates in the settings, from the panel on a cost form.
+     A content script cannot open the options page itself. The shipment's
+     terminal, checkpoint and unload address ride along, so two empty rates
+     for it are ready to fill in. */
+  if (msg && msg.type === 'openExpectedRates') {
+    const query = new URLSearchParams();
+    Object.entries(msg.prefill || {}).forEach(([k, v]) => { if (v) query.set(k, String(v).slice(0, 80)); });
+    const qs = query.toString();
+    chrome.tabs.create({ url: chrome.runtime.getURL('ui/options.html') + (qs ? '?' + qs : '') + '#expected' });
+    sendResponse({ ok: true });
+    return;
+  }
   if (msg && msg.type === 'getVersion') {
     sendResponse({ version: chrome.runtime.getManifest().version });
   }
