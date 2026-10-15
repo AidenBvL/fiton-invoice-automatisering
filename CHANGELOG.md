@@ -1,5 +1,31 @@
 # Wat er veranderd is
 
+## 9.39.0
+
+**Factuurnummers: meer schrijfwijzen, en zelf aan te leren.** Het
+factuurnummer van Hurkens werd niet gevonden. Daar staat *FACTUUR NR .* als
+kolomkop met het nummer eronder, en alleen *Factuurnr.* aan elkaar werd
+herkend. Elke schrijfwijze van het label telt nu, met de waarde ernaast of
+eronder: *Factuur nr.*, *FACTUUR NR .*, *Factuurnummer*, *Invoice No*,
+*Invoice Number*, *Rechnungsnummer*, *Facture n°*.
+
+Omdat elke leverancier het anders doet, kun je het factuurnummer ook
+aanleren:
+
+- **Intypen.** Vindt de extensie geen factuurnummer, dan zegt het
+  inleesvenster dat, en typ je het zelf in. Bij het boeken onthoudt ze voor
+  die crediteur waar het stond: naast welk label, eronder, of in dezelfde
+  cel. De volgende factuur van die crediteur leest ze daar, met de melding
+  *Factuurnummer gelezen op de plek die deze crediteur eerder liet zien*.
+  Wat ze zo geleerd heeft, gaat vóór de algemene regels; een fout gelezen
+  nummer verbeteren werkt dus ook.
+- **Opmaak aanwijzen** heeft een zesde stap, die je mag overslaan: *Klik op
+  het factuurnummer*.
+
+In de instellingen onder *Geleerd* staat per crediteur waar het
+factuurnummer gelezen wordt, en dat kun je wissen. Exporteren en importeren
+nemen het mee.
+
 ## 9.38.0
 
 **Crystal Reports-PDF's zijn leesbaar (Hurkens).** Factuur 5047969 van

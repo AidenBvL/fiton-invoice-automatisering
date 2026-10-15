@@ -14,7 +14,7 @@
   const ledgerName = id => { const l = (R.LEDGERS || []).find(x => x[0] === String(id)); return l ? l[1].replace(/\s*\(common\)\s*$/i, '') : ''; };
   const MARK_KIND = { img: 'logo', cust: 'klantnummer', inv: 'factuurnummering' };
 
-  let ledgers = {}, marks = {}, layouts = {};
+  let ledgers = {}, marks = {}, layouts = {}, spots = {};
 
   function say(text, cls) {
     const el = $('learn-status');
@@ -24,7 +24,7 @@
   }
 
   function paintBadge() {
-    const n = Object.values(ledgers).reduce((s, b) => s + Object.keys(b).length, 0) + Object.keys(marks).length + Object.keys(layouts).length;
+    const n = Object.values(ledgers).reduce((s, b) => s + Object.keys(b).length, 0) + Object.keys(marks).length + Object.keys(layouts).length + Object.keys(spots).length;
     $('learn-state').textContent = n ? String(n) : 'niets';
     $('learn-state').className = 'badge' + (n ? '' : ' warn');
   }
@@ -69,12 +69,16 @@
   }
 
   function paintLayouts() {
-    const rows = Object.entries(layouts).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name), 'nl'));
+    // a creditor with a taught layout, a learned invoice number spot, or both
+    const seqs = [...new Set([...Object.keys(layouts), ...Object.keys(spots)])];
+    const rows = seqs.map(seq => [seq, layouts[seq] || { name: (spots[seq] || {}).name, at: (spots[seq] || {}).at, onlySpot: true }])
+      .sort((a, b) => String(a[1].name).localeCompare(String(b[1].name), 'nl'));
     const step = (label, value) => `<span class="chip"><b>${esc(label)}</b> ${value ? esc(value) : '—'}</span>`;
+    const spotText = seq => { const sp = spots[seq]; return sp ? `${sp.dir === 'below' ? 'onder' : sp.dir === 'inside' ? 'achter' : 'naast'} "${sp.key}"` : ''; };
     $('learn-layouts').innerHTML = `<thead><tr><th>Crediteur</th><th style="text-align:left">Aangewezen</th><th>Sinds</th><th></th></tr></thead><tbody>${
       rows.length ? rows.map(([seq, t]) => `<tr>
         <td>${esc(t.name || 'crediteur ' + seq)}<span class="led">${esc(seq)}${t.sample ? ' · van ' + esc(t.sample) : ''}</span></td>
-        <td style="text-align:left; white-space:normal;">${step('kopregel', t.startKey || 'geen')} ${step('na de kosten', t.endKey || 'eerste regel zonder bedrag')} ${step('totaal', t.totalKey)}</td>
+        <td style="text-align:left; white-space:normal;">${t.onlySpot ? '' : `${step('kopregel', t.startKey || 'geen')} ${step('na de kosten', t.endKey || 'eerste regel zonder bedrag')} ${step('totaal', t.totalKey)} `}${spots[seq] ? step('factuurnummer', spotText(seq)) : ''}</td>
         <td style="text-align:right">${esc(when(t.at))}</td>
         <td style="text-align:right"><button class="danger sm" type="button" data-layout="${esc(seq)}">Vergeten</button></td>
       </tr>`).join('')
@@ -98,9 +102,12 @@
   $('learn-layouts').addEventListener('click', async e => {
     const b = e.target.closest('[data-layout]');
     if (!b) return;
-    if (!confirm(`De aangeleerde opmaak van ${layouts[b.dataset.layout].name || 'deze crediteur'} vergeten? Diens facturen worden dan weer op de gewone manier gelezen.`)) return;
-    delete layouts[b.dataset.layout];
-    await store({ layoutTemplates: layouts });
+    const seq = b.dataset.layout;
+    const name = (layouts[seq] || spots[seq] || {}).name || 'deze crediteur';
+    if (!confirm(`Wat geleerd is over de opmaak van ${name} vergeten? Diens facturen worden dan weer op de gewone manier gelezen.`)) return;
+    delete layouts[seq];
+    delete spots[seq];
+    await store({ layoutTemplates: layouts, invoiceSpots: spots });
     paint();
   });
   $('learn-marks').addEventListener('click', async e => {
@@ -125,7 +132,8 @@
   });
   $('learn-filter').addEventListener('input', paintLedgers);
 
-  chrome.storage.local.get(['learnedLedgers', 'creditorMarks', 'layoutTemplates'], d => {
+  chrome.storage.local.get(['learnedLedgers', 'creditorMarks', 'layoutTemplates', 'invoiceSpots'], d => {
+    spots = (d && d.invoiceSpots) || {};
     ledgers = (d && d.learnedLedgers) || {};
     marks = (d && d.creditorMarks) || {};
     layouts = (d && d.layoutTemplates) || {};
@@ -136,6 +144,7 @@
     if (changes.learnedLedgers) ledgers = changes.learnedLedgers.newValue || {};
     if (changes.creditorMarks) marks = changes.creditorMarks.newValue || {};
     if (changes.layoutTemplates) layouts = changes.layoutTemplates.newValue || {};
-    if (changes.learnedLedgers || changes.creditorMarks || changes.layoutTemplates) paint();
+    if (changes.invoiceSpots) spots = changes.invoiceSpots.newValue || {};
+    if (changes.learnedLedgers || changes.creditorMarks || changes.layoutTemplates || changes.invoiceSpots) paint();
   });
 })();

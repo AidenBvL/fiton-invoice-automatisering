@@ -4809,7 +4809,8 @@
     function loadCreditorMarks() {
         return new Promise(resolve => {
             if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return resolve();
-            chrome.storage.local.get(['creditorMarks', 'learnedLedgers', 'layoutTemplates'], d => {
+            chrome.storage.local.get(['creditorMarks', 'learnedLedgers', 'layoutTemplates', 'invoiceSpots'], d => {
+                if (d && d.invoiceSpots) INVOICE_SPOTS = d.invoiceSpots;
                 if (d && d.creditorMarks) CREDITOR_MARKS = d.creditorMarks;
                 if (d && d.learnedLedgers) LEARNED_LEDGERS = d.learnedLedgers;
                 if (d && d.layoutTemplates) LAYOUT_TEMPLATES = d.layoutTemplates;
@@ -6454,6 +6455,11 @@
        value on the line below it in the same column. Reading that needs the
        positions, not another regular expression - so look one row up and one row
        down and take the cell that stands in the same column as the label. */
+    /* The label of an invoice number, however it is spaced: "Factuurnr.",
+       "Factuur nr.", Hurkens' column heading "FACTUUR NR .", "Invoice No:",
+       "Rechnungsnummer", "Facture n°". */
+    const INVOICE_LABEL = /^(?:invoice\s*(?:no|nr|number|num)|factuur\s*(?:nummer|nr|no)|factuurnr|document\s*n[°o]?|rechnungs?\s*-?\s*(?:nummer|nr)|facture\s*n[°o])\s*\.?\s*:?\s*\.?\s*:?$/i;
+
     function valueNearLabel(rows, labelRe, valueRe, reach = 1) {
         for (let i = 0; i < rows.length; i++) {
             const labelCell = rows[i].cells.find(c => labelRe.test(c.text));
@@ -6625,6 +6631,90 @@
        numbers as amounts. That reading only counts when it adds up exactly to
        a total the document states: 55 + 20 + 375 = 450, "Grand Total 450".
        Anything less and the first reading stands - no lines, and the reason. */
+    /* =========================================================================
+       LEARNED INVOICE NUMBER SPOT
+       -------------------------------------------------------------------------
+       Where a creditor prints its invoice number: next to which label, or
+       under it. Learned when someone types the number in the import window
+       and books, or points at it in "Opmaak aanwijzen"; from then on that
+       creditor's number is read from there, before any general rule.
+       invoiceSpots[creditorSeq] = { key, dir: 'right' | 'below', x, name, at }
+       ========================================================================= */
+    let INVOICE_SPOTS = {};
+    const hasDigits = t => /\d{3}/.test(String(t || ''));
+
+    // The label beside or above the cell holding the number, as a spot.
+    function spotOfCell(rows, ri, cell) {
+        const row = rows[ri];
+        const wordy = c => /[a-zà-ÿ]{2}/i.test(c.text) && layoutKey(c.text);
+        const left = row.cells.filter(c => c.x < cell.x - 1 && wordy(c)).sort((a, b) => b.x - a.x)[0];
+        if (left) return { key: layoutKey(left.text), dir: 'right', x: left.x };
+        for (let k = 1; k <= 2; k++) {
+            const up = rows[ri - k];
+            if (!up) break;
+            const above = up.cells.filter(c => wordy(c) && Math.abs(c.x - cell.x) < 60)
+                .sort((a, b) => Math.abs(a.x - cell.x) - Math.abs(b.x - cell.x))[0];
+            if (above) return { key: layoutKey(above.text), dir: 'below', x: above.x, rowsDown: k };
+        }
+        return null;
+    }
+
+    // Find the typed number on the document, and the spot it stands at.
+    function spotOfValue(rows, value) {
+        const want = String(value || '').replace(/\s+/g, '').toUpperCase();
+        if (!want) return null;
+        for (let ri = 0; ri < rows.length; ri++) {
+            const exact = rows[ri].cells.find(c => c.text.replace(/\s+/g, '').toUpperCase() === want);
+            /* "Factuurnr.: 26731403324" - label and number in one cell: the
+               cell's own words are the label. */
+            const within = !exact && rows[ri].cells.find(c => c.text.replace(/\s+/g, '').toUpperCase().endsWith(want) && layoutKey(c.text));
+            if (within) return { key: layoutKey(within.text), dir: 'inside', x: within.x };
+            const cell = exact;
+            if (cell) {
+                const spot = spotOfCell(rows, ri, cell);
+                if (spot) return spot;
+            }
+        }
+        return null;
+    }
+
+    // The number at a learned spot, or ''.
+    function readSpot(rows, spot) {
+        if (!spot || !spot.key) return '';
+        const isLabel = c => layoutKey(c.text) === spot.key;
+        const clean = t => String(t || '').trim().replace(/^[:#.\s]+/, '').split(/\s+/).pop();
+        for (let ri = 0; ri < rows.length; ri++) {
+            const label = rows[ri].cells.filter(isLabel).sort((a, b) => Math.abs(a.x - spot.x) - Math.abs(b.x - spot.x))[0];
+            if (!label) continue;
+            if (spot.dir === 'inside') {
+                const inCell = /([A-Z0-9][A-Z0-9\/-]{3,})\s*$/i.exec(label.text.trim());
+                if (inCell && hasDigits(inCell[1])) return inCell[1];
+            } else if (spot.dir === 'right') {
+                const next = rows[ri].cells.filter(c => c.x > label.x + 1 && hasDigits(c.text)).sort((a, b) => a.x - b.x)[0];
+                if (next) return clean(next.text);
+                // "Factuurnr.: 5047969" in one cell
+                const inCell = /[:\s]\s*([A-Z0-9][A-Z0-9\/-]{3,})\s*$/i.exec(label.text);
+                if (inCell && hasDigits(inCell[1])) return inCell[1];
+            } else {
+                for (let k = 1; k <= (spot.rowsDown || 1) + 1; k++) {
+                    const down = rows[ri + k];
+                    if (!down) break;
+                    const v = down.cells.filter(c => hasDigits(c.text) && Math.abs(c.x - label.x) < 70)
+                        .sort((a, b) => Math.abs(a.x - label.x) - Math.abs(b.x - label.x))[0];
+                    if (v) return clean(v.text);
+                }
+            }
+        }
+        return '';
+    }
+
+    function saveInvoiceSpot(seq, spot, name) {
+        if (!seq || !spot) return;
+        INVOICE_SPOTS[String(seq)] = Object.assign({}, spot, { name: name || '', at: Date.now() });
+        try { chrome.storage.local.set({ invoiceSpots: INVOICE_SPOTS }); } catch (e) {}
+        log('Invoice number spot learned', { seq, spot });
+    }
+
     /* A credit note that says so in its title, or as its document type, but
        prints the amounts positive - "CREDIT NOTE ... THC destination 335,00".
        Read as it stands it books 335,00 of cost where 335,00 comes back. Only
@@ -6657,6 +6747,10 @@
 
     function parseInvoiceRows(rows, imageHashes, opts) {
         const result = readInvoiceRows(rows, imageHashes, opts);
+        // where this creditor was shown to print its number goes before the general rules
+        const seq = String((opts && opts.creditorSeq) || (result.creditor && result.creditor.seq) || '');
+        const learned = seq && INVOICE_SPOTS[seq] ? readSpot(rows, INVOICE_SPOTS[seq]) : '';
+        if (learned) { result.invoiceNo = learned; result.invoiceNoLearned = true; }
         return saysCreditNote(rows) ? asCreditNote(result) : result;
     }
 
@@ -6902,9 +6996,7 @@
             }
             return '';
         };
-        let invoiceNo = besideLabel(
-            /^(invoice\s*(no|nr|number)\.?|factuurnummer|factuurnr\.?|document\s*n[°o]\.?)\s*:?$/i,
-            /^[A-Z0-9][A-Z0-9\/-]{4,}$/);
+        let invoiceNo = besideLabel(INVOICE_LABEL, /^[A-Z0-9][A-Z0-9\/-]{4,}$/);
         if (invoiceNo && (!/\d{3}/.test(invoiceNo) || /^[A-Z]{2}\d{9}B\d{2}$/i.test(invoiceNo))) invoiceNo = '';
 
         /* Hapag-Lloyd sets its title as spaced capitals: "I N V O I C E  NO.:".
@@ -6936,12 +7028,7 @@
         if (!invoiceNo) {
             /* Two rows down as well: ONE prints "INVOICE NUMBER", then the
                addressee's line from the column beside it, then the number. */
-            invoiceNo = valueNearLabel(
-                rows,
-                /^(document\s*n[°o]?|factuurnummer|factuurnr\.?|invoice\s*(no|nr|number)\.?)\s*:?$/i,
-                /^[A-Z0-9][A-Z0-9\/-]{4,}$/,
-                2
-            );
+            invoiceNo = valueNearLabel(rows, INVOICE_LABEL, /^[A-Z0-9][A-Z0-9\/-]{4,}$/, 2);
             if (invoiceNo && (!/\d{3}/.test(invoiceNo) || /^[A-Z]{2}\d{9}B\d{2}$/i.test(invoiceNo))) invoiceNo = '';
         }
 
@@ -7425,6 +7512,8 @@
                     </div>
                     ${d.error ? `<div class="fip-hint">${esc(d.error)}</div>` : ''}
                     ${d.parsed.viaLayout ? `<div class="fip-hint">Gelezen met de aangeleerde opmaak van deze crediteur.</div>` : ''}
+                    ${d.parsed.invoiceNoLearned ? `<div class="fip-hint">Factuurnummer gelezen op de plek die deze crediteur eerder liet zien.</div>` : ''}
+                    ${!d.error && !d.invoiceNo ? `<div class="fip-hint" style="color:var(--fip-warn-text)">Geen factuurnummer gevonden. Typ het in: bij het boeken onthoudt de extensie waar het stond.</div>` : ''}
                     ${d.parsed.layoutNote ? `<div class="fip-hint" style="color:var(--fip-warn-text)">${esc(d.parsed.layoutNote)}</div>` : ''}
                     ${d.error && !d.rows ? '' : `
                     <div class="fip-doc-fields">
@@ -7461,8 +7550,9 @@
             if (!d.rows) return;
             const seq = String(d.creditorSeq || '');
             const tpl = seq && LAYOUT_TEMPLATES[seq];
-            if (!tpl && !d.parsed.viaLayout) return;
+            if (!tpl && !d.parsed.viaLayout && !INVOICE_SPOTS[seq]) return;
             const parsed = parseInvoiceRows(d.rows, d.imageHashes || [], { creditorSeq: seq });
+            if (parsed.invoiceNoLearned) d.invoiceNo = parsed.invoiceNo;
             parsed.transports.forEach(tr => { tr.pick = !d.duplicateOf; });
             d.parsed = parsed;
             if (!d.invoiceNo && parsed.invoiceNo) d.invoiceNo = parsed.invoiceNo;
@@ -7491,8 +7581,11 @@
                 { key: 'end', title: 'Klik op de eerste regel ná de kosten',
                   help: 'Bijvoorbeeld "Container No" of "Summary". Overslaan = de tabel eindigt bij de eerste regel zonder bedrag.', skip: 'Overslaan' },
                 { key: 'total', title: 'Klik op het totaalbedrag van de factuur',
-                  help: 'Daartegen worden de regels gecontroleerd, elke keer dat deze opmaak wordt gebruikt.', skip: 'Overslaan' }
+                  help: 'Daartegen worden de regels gecontroleerd, elke keer dat deze opmaak wordt gebruikt.', skip: 'Overslaan' },
+                { key: 'invoice', title: 'Klik op het factuurnummer',
+                  help: 'Het nummer zelf, niet het label ervoor. De extensie onthoudt naast of onder welk label het staat.', skip: 'Overslaan' }
             ];
+            let invoiceSpot = INVOICE_SPOTS[String(d.creditorSeq || '')] || null;
             let step = old ? STEPS.length : 0;
 
             const box = document.createElement('div');
@@ -7540,7 +7633,7 @@
                 box.querySelector('#fip-teach-step').innerHTML = st
                     ? `<div class="fip-teach-n">Stap ${step + 1} van ${STEPS.length}</div><div><b>${esc(st.title)}</b><div class="fip-hint">${esc(st.help)}</div></div>
                        ${st.skip ? `<button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-t="skip">${esc(st.skip)}</button>` : ''}`
-                    : `<div class="fip-teach-n">Klaar</div><div><b>Controleer de regels hieronder</b><div class="fip-hint">Klopt het? Kies de crediteur en klik op Opslaan. Anders: Opnieuw.</div></div>`;
+                    : `<div class="fip-teach-n">Klaar</div><div><b>Controleer de regels hieronder</b><div class="fip-hint">Klopt het? Kies de crediteur en klik op Opslaan. Anders: Opnieuw.${invoiceSpot ? ` Factuurnummer: <b>${esc(readSpot(rows, invoiceSpot) || '—')}</b>.` : ''}</div></div>`;
             }
             function paintResult() {
                 const out = box.querySelector('#fip-teach-result');
@@ -7596,6 +7689,12 @@
                     if (!label) return fipTell('Naast dit bedrag staat geen tekst om het totaal aan te herkennen. Kies een ander, of Overslaan.');
                     tpl.totalKey = label;
                     tpl.totalX = cell.x;
+                } else if (key === 'invoice') {
+                    if (!cell || !hasDigits(cell.text)) return fipTell('Klik op het factuurnummer zelf, met de cijfers.');
+                    const spot = spotOfCell(rows, +rowEl.getAttribute('data-r'), cell);
+                    if (!spot) return fipTell('Naast of boven dit nummer staat geen label om het aan te herkennen. Overslaan kan ook.');
+                    invoiceSpot = spot;
+                    d.invoiceNo = readSpot(rows, spot) || cell.text.trim();
                 }
                 step++;
                 paint();
@@ -7610,6 +7709,7 @@
                 const res = parseWithLayout(rows, tpl, base);
                 if (!res) return fipTell('Met deze aanwijzingen wordt geen kostenregel gevonden. Klik op Opnieuw.');
                 LAYOUT_TEMPLATES[seq] = Object.assign({}, tpl, { name, at: Date.now(), sample: d.name });
+                if (invoiceSpot) saveInvoiceSpot(seq, invoiceSpot, name);
                 try { chrome.storage.local.set({ layoutTemplates: LAYOUT_TEMPLATES }); } catch (err) {}
                 learnCreditorMarks(d.parsed.marks || base.marks, seq, name);   // so the sender is known next time
                 d.creditorSeq = seq;
@@ -7876,7 +7976,7 @@
                 const known = CREDITORS.find(c => String(c.seq) === d.creditorSeq);
                 d.creditorName = known ? known.name : '';
                 applyLearnedLedgers(d);
-                if (d.rows && (LAYOUT_TEMPLATES[d.creditorSeq] || d.parsed.viaLayout)) { reReadForCreditor(d); renderDocs(); renderStatus(); }
+                if (d.rows && (LAYOUT_TEMPLATES[d.creditorSeq] || INVOICE_SPOTS[d.creditorSeq] || d.parsed.viaLayout)) { reReadForCreditor(d); renderDocs(); renderStatus(); }
                 const sel = overlay.querySelector(`[data-cred="${d.id}"]`);
                 if (sel) sel.value = known ? String(known.seq) : '';
                 renderResults();
@@ -7892,7 +7992,7 @@
             d.creditorSeq = e.target.value || '';
             d.creditorName = (opt && opt.getAttribute('data-name')) || '';
             applyLearnedLedgers(d);
-            if (d.rows && (LAYOUT_TEMPLATES[d.creditorSeq] || d.parsed.viaLayout)) { reReadForCreditor(d); renderDocs(); renderStatus(); }
+            if (d.rows && (LAYOUT_TEMPLATES[d.creditorSeq] || INVOICE_SPOTS[d.creditorSeq] || d.parsed.viaLayout)) { reReadForCreditor(d); renderDocs(); renderStatus(); }
             const manual = overlay.querySelector(`[data-credseq="${d.id}"]`);
             if (manual) manual.value = d.creditorSeq;
             const hint = overlay.querySelector(`[data-credhint="${d.id}"]`);
@@ -7987,6 +8087,12 @@
             // Learn only from a creditor that was actually booked on.
             used.forEach(d => learnCreditorMarks(d.parsed.marks, d.creditorSeq, d.creditorName));
             used.forEach(learnLedgers);
+            // an invoice number typed by hand: remember where it stood
+            used.forEach(d => {
+                if (!d.rows || !d.creditorSeq || !d.invoiceNo || d.invoiceNo === d.parsed.invoiceNo) return;
+                const spot = spotOfValue(d.rows, d.invoiceNo);
+                if (spot) saveInvoiceSpot(d.creditorSeq, spot, d.creditorName);
+            });
 
             const first = used[0];
             REPORT_CONTEXT = {
