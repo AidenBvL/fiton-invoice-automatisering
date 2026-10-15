@@ -214,6 +214,7 @@ fiton.ledger('Tol')   welk grootboek een omschrijving krijgt
 fiton.state()         lopende boekrun en werklijst
 fiton.timing()        hoe lang elke regel duurde in de laatste run
 fiton.costs()         rederijkosten die het omzetformulier overneemt
+fiton.facts()         wat er per zending gelezen is voor de verwachte kosten
 fiton.marks()         geleerde kenmerken (logo, klantnr) per crediteur
 fiton.capture(true)   POST-verzoeken opnemen (overleeft de refresh van APEX)
 fiton.requests()      opgenomen verzoeken; fiton.requests(3) toont er één helemaal

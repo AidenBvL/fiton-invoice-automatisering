@@ -9104,6 +9104,7 @@
                     '  fiton.state()         lopende boekrun en werklijst',
                     '  fiton.timing()        hoe lang elke regel duurde in de laatste run',
                     '  fiton.costs()         rederijkosten die het omzetformulier overneemt',
+                    '  fiton.facts()         wat er per zending gelezen is voor de verwachte kosten',
                     '  fiton.diagnose()      waarom een PDF niet gelezen werd'
                 ].join('\n'));
                 return r;
@@ -9364,6 +9365,23 @@
                     gelezen: new Date(e.at).toLocaleString('nl-NL')
                 })) });
                 r.value = src;
+                return r;
+            },
+
+            /* Wat er per zending gelezen is voor de verwachte kosten, en wat
+               deze pagina er zelf van ziet. */
+            facts: () => {
+                const r = out();
+                const page = readShipmentFacts();
+                r.logs.push(`deze pagina : ${page ? JSON.stringify(page) : 'geen zending- of bookingnummer gevonden'}`);
+                const here = shipmentFactsHere();
+                r.logs.push(`voor dit formulier: ${here ? (here.how + ' — zending ' + (here.shipmentNo || '-')) : 'niets'}`);
+                r.tables.push({ title: 'bewaard per zending', rows: loadShipmentFacts().flatMap(e => (e.containers && e.containers.length ? e.containers : [{}]).map(c => ({
+                    zending: e.shipmentNo || '-', booking: e.bookingId || '-', klant: e.client || '-', rederij: e.carrier || e.contractor || '-',
+                    container: c.no || '-', type: c.type || '-', terminal: c.terminal || '-', checkpoint: c.checkpoint || '-',
+                    losadres: c.unload || '-', nettoKg: c.nettKg || c.cargoNettKg || '-'
+                }))) });
+                r.value = here;
                 return r;
             },
 
