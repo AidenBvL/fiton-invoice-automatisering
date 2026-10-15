@@ -3779,6 +3779,15 @@
         // 2. a ride's diesel is not known yet: a line to adjust once it is
         dieselFor.forEach(d => line(LEDGER.fuel, 'Dieseltoeslag NOG AANPASSEN', 1, 0.01, d.seq, d.name));
 
+        /* Nothing in the table covers this ride or this checkpoint: say what
+           the shipment said, so the rate can be added for exactly that. */
+        const said = b => { const c = ctxOf(b); return ['terminal', 'checkpoint', 'unload'].filter(k => c[k]).map(k => `${k === 'unload' ? 'losadres' : k} ${c[k]}`).join(', '); };
+        const covered = test => boxes.some(b => (rates.rules || []).some(r => test(r) && ruleMatches(r, ctxOf(b))));
+        if (!covered(r => r.diesel)) warnings.push(`Geen transporttarief voor ${said(boxes[0]) || 'deze zending'}. Voeg het toe met "Tarieven voor deze zending" in het paneel.`);
+        if (boxes.some(b => ctxOf(b).checkpoint) && !covered(r => r.when && r.when.checkpoint)) {
+            warnings.push(`Geen keurpunttarief voor checkpoint ${ctxOf(boxes.find(b => ctxOf(b).checkpoint)).checkpoint}. Voeg het toe met "Tarieven voor deze zending" in het paneel.`);
+        }
+
         // 3. the carrier's charges, from the carrier template's rates
         const who = carrierOfShipment(facts);
         if (!who) warnings.push('Geen rederij bekend — open de booking van deze zending (Carrier), dan wordt de THC meegenomen.');
@@ -8596,6 +8605,7 @@
                 </button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="resume-btn" style="margin-top:6px; display:none;">Hervatten</button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="expected-btn" style="margin-top:6px; display:none;">Verwachte kosten</button>
+                <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="expected-rates-btn" style="margin-top:6px; display:none;">Tarieven voor deze zending</button>
                 <button class="fip-btn fip-btn-danger fip-btn-block fip-btn-sm" id="stop-template-btn" style="margin-top:6px;">Stop &amp; herlaad</button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="spec-import-btn" style="margin-top:6px; display:none;">Facturen inlezen</button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="report-btn" style="margin-top:6px; display:none;">Laatste rapport</button>
@@ -8803,6 +8813,25 @@
             });
         });
 
+        /* ---- the rates table, with this shipment's conditions filled in ---- */
+        const expRatesBtnEl = document.getElementById('expected-rates-btn');
+        if (expRatesBtnEl) expRatesBtnEl.addEventListener('click', () => {
+            clearPanelMessage();
+            const facts = shipmentFactsHere();
+            const box = facts && ((facts.containers || []).find(c => c.terminal || c.checkpoint || c.unload) || (facts.containers || [])[0]);
+            const prefill = box ? {
+                shipment: facts.shipmentNo, terminal: box.terminal || facts.terminal,
+                checkpoint: box.checkpoint || facts.checkpoint, unload: box.unload || facts.unload
+            } : {};
+            try {
+                chrome.runtime.sendMessage({ type: 'openExpectedRates', prefill }, () => { void chrome.runtime.lastError; });
+                panelMessage(box ? 'De tarieven staan open in een nieuw tabblad, met twee tarieven voor deze zending klaargezet.'
+                                 : 'De tarieven staan open in een nieuw tabblad. Open eerst de containerpagina, dan worden terminal, checkpoint en losadres alvast ingevuld.', 'info');
+            } catch (e) {
+                panelMessage('Open de tarieven via het extensie-icoon > Instellingen > Verwachte kosten.', 'error');
+            }
+        });
+
         const _btn_stop_template_btn = document.getElementById('stop-template-btn');
         if (_btn_stop_template_btn) _btn_stop_template_btn.addEventListener('click', () => {
             localStorage.removeItem('fiton_automation_queue');
@@ -8831,6 +8860,8 @@
             // Expected costs are cost lines: only on a cost form.
             const expBtn = document.getElementById('expected-btn');
             if (expBtn) expBtn.style.display = (isEntry && MODE === 'cost') ? 'block' : 'none';
+            const expRatesBtn = document.getElementById('expected-rates-btn');
+            if (expRatesBtn) expRatesBtn.style.display = (isEntry && MODE === 'cost') ? 'block' : 'none';
 
             const learnBtn2 = document.getElementById('learn-fields-btn');
             if (learnBtn2 && !isEntry) learnBtn2.style.display = 'none';

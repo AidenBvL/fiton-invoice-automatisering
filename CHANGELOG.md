@@ -1,5 +1,25 @@
 # Wat er veranderd is
 
+## 9.33.1
+
+**Verwachte kosten: zeggen wat er ontbreekt, en het tarief klaarzetten.** Op
+een zending via Lineage kwam alleen de THC mee. Dat klopte: er stonden alleen
+tarieven van Americold in de tabel. Maar het controlescherm zei niet waarom, en
+de tabel zat drie klikken weg. Nu:
+
+- Het controlescherm zegt het als er geen tarief past: *Geen transporttarief
+  voor terminal RWG, checkpoint LINEAGE MAASVLAKTE, losadres WIJLEV* en *Geen
+  keurpunttarief voor checkpoint LINEAGE MAASVLAKTE*.
+- In het paneel op het kostenformulier staat **Tarieven voor deze zending**.
+  Die opent de tarieventabel in een nieuw tabblad, met twee tarieven al
+  klaargezet:
+  - een transporttarief (Rit, met dieselregel) met de terminal, het checkpoint
+    en het losadres van de zending;
+  - een keurpunttarief voor het checkpoint.
+
+  Je vult alleen de crediteur en de prijs in en klikt op *Tarieven opslaan*.
+  Er wordt niets opgeslagen voordat je dat doet.
+
 ## 9.33.0
 
 **Verwachte kosten: de kosten van een zending vooraf boeken.** Voordat er een
