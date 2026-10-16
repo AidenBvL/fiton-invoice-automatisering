@@ -1,0 +1,39 @@
+# A version tag (v9.44.0) becomes a GitHub release: the extension zip from
+# build.sh, with that version's section of CHANGELOG.md as the notes.
+#   git tag v9.44.0 && git push origin v9.44.0
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches manifest version
+        run: |
+          version=$(jq -r .version manifest.json)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match manifest.json version $version" >&2
+            exit 1
+          fi
+
+      - name: Build
+        run: bash build.sh
+
+      - name: Notes from CHANGELOG.md
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '$0=="## "v{f=1;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
+          test -s notes.md || echo "Zie CHANGELOG.md." > notes.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: FitOn Invoice Automation ${{ github.ref_name }}
+          body_path: notes.md
+          files: fiton-invoice-*.zip
