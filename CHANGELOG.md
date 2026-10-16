@@ -1,5 +1,54 @@
 # Wat er veranderd is
 
+## 9.41.0
+
+**Dubbel boeken: per transport opgeteld.** De controle of kosten al op een
+zending staan, keek naar losse bedragen. Bij een factuur als die van Hurkens
+zegt dat weinig: dertien containers met dezelfde tarieven, dus 18,00 tol en
+317,00 vracht staan overal. Nu telt de extensie per transport op wat er op de
+zending staat, en vergelijkt dat met het totaal van dat transport op de
+factuur. Het mag een fractie schelen (1%, minstens €1). Overgeslagen wordt
+als:
+
+- **het factuurnummer** op regels van dit transport staat. Staat maar een
+  deel van de regels erop, dan wordt alleen de rest geboekt (zoals voorheen);
+- **de regels met dit containernummer** samen op het transporttotaal komen,
+  hoe ze ook verdeeld zijn;
+- **de regels van deze crediteur** samen op het transporttotaal komen: alle
+  regels, of een reeks die achter elkaar in de lijst staat. *Hurkens
+  Transport B.V.* en *HURKENS TRANSPORT BV* tellen als dezelfde;
+- het totaal op één regel staat, of elk bedrag van de factuur er al staat.
+
+Het rapport noemt de regels en het bedrag: *Mogelijk al geboekt: de kosten
+van Hurkens Transport B.V. staan al op deze zending — 2 regels, samen
+€388,89; MRSU4553206 komt op €388,89*.
+
+Wat niet van dit transport is, telt niet mee:
+
+- een verwachte kost (VERWACHTE KOSTEN);
+- een regel met een ander containernummer;
+- wat deze run net heeft geboekt voor een ander transport op dezelfde
+  zending.
+
+Twee containers met hetzelfde bedrag op één zending worden dus allebei
+geboekt. Voorheen werd de tweede overgeslagen, omdat het factuurnummer er al
+stond.
+
+**Pagina niet herkend: door met de volgende zending.** Kwam de extensie op
+een pagina die ze niet kent, dan bleef de hele factuur daar staan. Dat kon een
+kostenformulier zijn waarvan ze de velden niet vindt, een foutpagina, of een
+zending zonder *Create* in het blok Kosten. Nu wacht ze een halve minuut.
+Gebeurt er niets, dan zet ze die zending als *Mislukt* in het rapport, met
+het paginanummer, gaat terug naar de zoekpagina en boekt de volgende. Loopt
+een boeking op een bekend formulier vast, dan grijpt ze na tweeënhalve
+minuut in.
+
+**Wegzending: terug naar Financials na Create.** Kwam FitOn na *Create* terug
+op Financials in plaats van op het formulier, dan werd de volgende regel in
+een pagina zonder formulier "geboekt" en ging hij verloren. Nu opent de
+extensie vanaf de lijst een nieuwe kostenregel. Een regel wordt alleen nog in
+een echt invoerformulier getypt.
+
 ## 9.40.0
 
 **Wegzendingen: nooit meer "This page was already submitted".** Op een
