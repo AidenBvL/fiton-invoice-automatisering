@@ -1,5 +1,36 @@
 # Wat er veranderd is
 
+## 9.43.0
+
+**COSCO-facturen met storage per periode.** Bij een COSCO-factuur als
+INV2610002094 werd maar één kostenregel gevonden, en dat was de verkeerde: de
+BTW-specificatie onderaan (*CCLN NL827630360B03 VAT CHARGED 684,00*). Elke
+kostenregel staat daar over twee regels:
+
+    STORAGE CHARGE at RTM                 10/08 - 10/13
+    Total charge = 432,00 EUR   OTPU6645728   6,00   72,00   NL  0,00%   432,00
+
+De regel met het bedrag begint met *Total charge*, en werd daarom als totaal
+overgeslagen. Wat de kosten zijn, staat op de regel erboven. Nu:
+
+- **Een regel die zijn eigen bedrag herhaalt is een kostenregel.** *Total
+  charge = 432,00 EUR* gevolgd door de container, het aantal en het tarief is
+  geen totaal. De omschrijving komt van de regel erboven: *STORAGE CHARGE at
+  RTM 10/08 - 10/13*. Aantal × tarief gaat mee (6 × 72,00).
+- **De BTW-specificatie is nooit een kostenregel.** Een regel met *VAT
+  CHARGED*, *VAT SUMMARY*, *Levied on* of een btw-nummer telt niet mee.
+
+De factuur leest nu als 3 regels op OTPU6645728, samen €684,00, op Storage
+Charges. Dat klopt met het totaal, zonder dat je de opmaak hoeft aan te
+wijzen.
+
+**Opmaak aanwijzen: omschrijving op de regel erboven.** Staat de omschrijving
+van een kostenregel op een eigen regel boven het bedrag, dan pakt een
+aangeleerde opmaak die nu ook op. Eerst werd de regel met het bedrag
+overgeslagen, en eindigde de tabel bij de eerste regel zonder bedrag. Dat
+was precies de omschrijving van de volgende kostenregel. Klik bij stap 3
+gewoon op de omschrijving, ook als die een regel hoger staat.
+
 ## 9.42.0
 
 **Onbekende pagina: binnen zes seconden door.** Een exportzending opent op

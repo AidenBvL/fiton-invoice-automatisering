@@ -6387,6 +6387,11 @@
             ];
             let desc = candidates.reduce((best, c) => (letters(c) > letters(best) ? c : best), '');
 
+            const restated = RESTATED_TOTAL.exec(row.raw);
+            const restatesLine = !!restated && Math.abs(parseAmount(restated[1]) - amount) < 0.005
+                && (!!unit || money.length >= 3);
+            if (restatesLine) desc = chargeNameAbove(rows, rowIndex, isColumnHeader) || 'Total charge';
+
             /* A heading above the figures could serve as the description when the
                row itself says only "EUR" or a date. Tried, and reverted: it also
                let footer and total rows through as charges, and a wrong total is
@@ -6398,14 +6403,14 @@
                arithmetic: 230 + 230 + 230 has no line that is the sum of the
                others. So a row whose description starts with a total word is
                never booked; its amount is kept to check the charges against. */
-            if (isTotalDesc(desc)) { labelledTotals.push({ value: round2(amount), sheet: row.sheet }); return; }
+            if (!restatesLine && isTotalDesc(desc)) { labelledTotals.push({ value: round2(amount), sheet: row.sheet }); return; }
 
             /* The same total, with its label in a row of its own: the amount is
                that label's, not of whatever text happened to land beside it. */
-            if (totalLabelBeside(rowIndex)) { labelledTotals.push({ value: round2(amount), sheet: row.sheet }); return; }
+            if (!restatesLine && totalLabelBeside(rowIndex)) { labelledTotals.push({ value: round2(amount), sheet: row.sheet }); return; }
 
             // A row stating a VAT rate is the tax specification, never a charge.
-            if (VAT_RATE_ROW.test(row.raw)) return;
+            if (VAT_RATE_ROW.test(row.raw) || VAT_SPEC_ROW.test(row.raw)) return;
 
             /* We book everything at 0% VAT, so a VAT line on the invoice is never
                a cost for us. It is remembered, so the charges can still be checked
@@ -6546,6 +6551,29 @@
        booked 570,00. "Lump sum" is a charge, not a sum. */
     const TOTAL_TAIL = /\b(?:sub-?\s?total|total|totaal|(?<!lump\s?)sum|summe|net amount|amount due)\s*:?\s*$/i;
     const isTotalDesc = d => TOTAL_DESC.test(d) || TOTAL_TAIL.test(d);
+    /* "Total charge = 432,00 EUR" in front of a charge row's own figures:
+       Cosco restates every line's amount that way, and puts what the charge
+       is - "STORAGE CHARGE at RTM 10/08 - 10/13" - on the line above. It
+       starts with "Total", but it is the line, not a total: it equals the
+       row's own amount, and the row goes on with the container, the days and
+       the tariff. */
+    const RESTATED_TOTAL = /^\s*total\s+(?:charges?|amount)\s*[=:]\s*(-?\d[\d.,]*)/i;
+    /* The tax specification at the foot: "CCLN NL827630360B03 VAT CHARGED
+       684,00 NL 0,00% 684,00" restates the basis, after a VAT number. */
+    const VAT_SPEC_ROW = /\bvat\s+(?:charged|summary|application)\b|\blevied\s+on\b|\b[A-Z]{2}\d{9}B\d{2}\b/i;
+    /* The words above a charge row that say what it is: the nearest line
+       without an amount, within two. Not a column header, not a label with
+       its value ("Batch No:2026101506"). */
+    function chargeNameAbove(rows, i, isColumnHeader) {
+        for (let j = i - 1; j >= 0 && i - j <= 2; j--) {
+            const r = rows[j];
+            if (moneyCellsOf(r).length) return '';
+            const t = r.raw.replace(/\s+/g, ' ').trim();
+            if (!/[A-Za-z]{3}/.test(t) || /:/.test(t) || t.length > 80 || isColumnHeader(t) || isTotalDesc(t)) continue;
+            return t;
+        }
+        return '';
+    }
     /* "... - Totaal € 464,36" at the end of a block heading. Any sign may
        stand for the euro: Americold's font has no € that comes out as one. */
     const BLOCK_TOTAL_TAIL = /\b(?:sub-?\s?)?(?:totaal|total)\s*:?\s*(?:eur\b)?[^\dA-Za-z-]{0,6}-?\d[\d.,]*[.,]\d{2}\s*$/i;
@@ -6829,22 +6857,53 @@
         const open = at => { close(); current = { from: at, lines: [] }; };
         if (!tpl.startKey) open(0);
 
-        rows.forEach((row, i) => {
-            if (tpl.startKey && rowHasKey(row, tpl.startKey)) { open(i + 1); return; }
-            if (!current) return;
-            if (tpl.endKey && rowHasKey(row, tpl.endKey)) { close(); return; }
-            if (tpl.totalKey && rowHasKey(row, tpl.totalKey)) { close(); return; }
+        const read = row => {
             const amountCell = nearest(row.cells, tpl.amountX, AMOUNT_REACH, c => cellNumber(c) !== null);
             const amount = amountCell ? cellNumber(amountCell) : null;
             const descCell = nearest(row.cells, tpl.descX, DESC_REACH, c => /[a-zà-ÿ]{2}/i.test(c.text) && c !== amountCell);
             const desc = descCell ? descCell.text.trim() : '';
             // "EUR" in a currency summary is not a charge's name
             const wordy = desc.replace(new RegExp(CURRENCY_RE.source, 'gi'), '').replace(/[^a-zà-ÿ]/gi, '').length >= 3;
-            if (!amount || !wordy || isTotalDesc(desc)) {
+            /* Cosco: "Total charge = 432,00 EUR" on the row, the charge's name
+               on the line above it. */
+            const restated = RESTATED_TOTAL.exec(row.raw);
+            const restates = !!amount && !!restated && Math.abs(parseAmount(restated[1]) - amount) < 0.005;
+            return { amountCell, amount, desc, wordy, restates };
+        };
+        // A charge whose name is on the line(s) above it comes next: then a row
+        // without an amount is that name, not the end of the table.
+        const nameRowFor = i => [1, 2].some(d => {
+            const r = rows[i + d];
+            if (!r) return false;
+            const x = read(r);
+            return x.amount && (x.restates || !x.wordy);
+        });
+        let nameAbove = '';
+
+        rows.forEach((row, i) => {
+            if (tpl.startKey && rowHasKey(row, tpl.startKey)) { open(i + 1); return; }
+            if (!current) return;
+            if (tpl.endKey && rowHasKey(row, tpl.endKey)) { close(); return; }
+            if (tpl.totalKey && rowHasKey(row, tpl.totalKey)) { close(); return; }
+            if (VAT_SPEC_ROW.test(row.raw)) return;               // the tax specification
+            const { amountCell, amount, wordy, restates } = read(row);
+            let desc = read(row).desc;
+            if (!amount) {
+                const t = row.raw.replace(/\s+/g, ' ').trim();
+                if (nameRowFor(i)) {
+                    if (/[A-Za-z]{3}/.test(t) && !/:/.test(t) && t.length <= 80 && !isTotalDesc(t)) nameAbove = t;
+                    return;
+                }
                 // the first row without an amount after a charge ends the table, unless taught otherwise
-                if (!tpl.endKey && seenCharge && !amount) close();
+                if (!tpl.endKey && seenCharge) close();
+                nameAbove = '';
                 return;
             }
+            if ((restates || !wordy) && nameAbove) desc = nameAbove;
+            else if (restates) desc = 'Total charge';
+            nameAbove = '';
+            if (!wordy && desc === read(row).desc) return;
+            if (!restates && isTotalDesc(desc)) return;
             // quantity x unit price, when two numbers left of the amount multiply out to it
             const nums = row.cells.filter(c => c !== amountCell && c.x < amountCell.x).map(cellNumber).filter(v => v !== null && v > 0);
             let qty = 1, unitPrice = amount;
