@@ -2882,7 +2882,7 @@
             : `Possibly booked already: the amount ${a.amount != null ? money(a.amount) : ''} of this invoice is already on this shipment`,
         pageStuck: a => a.known
             ? `Not booked: on page ${a.page} booking made no progress for ${a.seconds || 30} seconds — the rest of the invoice went ahead`
-            : `Not booked: page ${a.page} was not recognised — the rest of the invoice went ahead`,
+            : `Not booked: ${a.shipment ? `shipment ${a.shipment}` : 'this shipment'} opens on page ${a.page}, which the extension does not know yet (an export shipment, for instance) — book it by hand; the rest of the invoice went ahead`,
         noSearchKey: () => 'No container, unit or reference on this line',
         noUnitField: a => `No search field for ${UNIT_LABEL_TEXT[a.kind] || 'this unit'} on the search page`
             + (a.value ? ` — look ${a.value} up by hand` : ''),
@@ -3990,7 +3990,28 @@
        it sooner); an unknown page half a minute.
        ========================================================================= */
     const WATCH_KEY = 'fiton_worklist_watch';
-    const STALL_MS = { page: 30000, run: 150000 };
+    /* A page the extension does not know at all - an export shipment (620)
+       before that module is in, an error page - will not become known by
+       waiting: a few seconds, for a redirect or a late region, and on. A page
+       it knows but that does not move gets longer. */
+    const STALL_MS = { unknown: 6000, unknownRun: 10000, page: 30000, run: 150000 };
+
+    /* On a page the panel does not appear on, say what is about to happen,
+       so a run that seems to stand still is not taken for a hang. */
+    function stallNote(text) {
+        let note = document.getElementById('fip-stall-note');
+        if (!text) { if (note) note.remove(); return; }
+        if (!note) {
+            note = document.createElement('div');
+            note.id = 'fip-stall-note';
+            note.setAttribute('role', 'status');
+            note.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:360px;'
+                + 'padding:12px 14px;border-radius:10px;background:#1f2937;color:#fff;font:13px/1.45 system-ui,sans-serif;'
+                + 'box-shadow:0 6px 24px rgba(0,0,0,.25)';
+            (document.body || document.documentElement).appendChild(note);
+        }
+        note.textContent = text;
+    }
 
     function worklistWatchdog() {
         const w = loadWorklist();
@@ -4007,11 +4028,17 @@
         let watch = null;
         try { watch = JSON.parse(localStorage.getItem(WATCH_KEY) || 'null'); } catch (e) {}
         if (!watch || watch.key !== key) {
-            localStorage.setItem(WATCH_KEY, JSON.stringify({ key, since: Date.now() }));
-            return;
+            watch = { key, since: Date.now() };
+            localStorage.setItem(WATCH_KEY, JSON.stringify(watch));
         }
-        const limit = q && kind === 'entry' ? STALL_MS.run : STALL_MS.page;
-        if (Date.now() - watch.since < limit) return;
+        const limit = !kind ? (q ? STALL_MS.unknownRun : STALL_MS.unknown)
+                    : q && kind === 'entry' ? STALL_MS.run : STALL_MS.page;
+        const left = limit - (Date.now() - watch.since);
+        if (!kind && !w.awaitSearch) {
+            stallNote(`FitOn-extensie: pagina ${apexPageId() || '?'} wordt niet herkend. `
+                + `Deze zending wordt overgeslagen; over ${Math.max(0, Math.ceil(left / 1000))} s verder met de volgende.`);
+        }
+        if (left > 0) return;
         if (q && isProcessing) return;      // a line is in hand; its own checks end it
         localStorage.removeItem(WATCH_KEY);
 
@@ -4023,12 +4050,18 @@
 
         const page = apexPageId() || '?';
         const secs = Math.round(limit / 1000);
+        const item = w.items[w.index];
+        // The page usually still says which shipment it is (P620_BOOKING_NO_DISPLAY).
+        const shipmentNo = shipmentNoOnPage() || '';
+        if (!q && item && shipmentNo && !item.shipmentNo) item.shipmentNo = shipmentNo;   // in a run, w.index is the next one
+        const which = shipmentNo ? `zending ${shipmentNo}` : 'deze zending';
         const reason = {
             text: kind
                 ? `Niet geboekt: op pagina ${page} kwam het boeken ${secs} seconden niet verder — de rest van de factuur is doorgegaan`
-                : `Niet geboekt: pagina ${page} werd niet herkend — de rest van de factuur is doorgegaan`,
-            code: 'pageStuck', args: { page, known: !!kind, seconds: secs }
+                : `Niet geboekt: ${which} opent op pagina ${page}, die de extensie nog niet kent (bijvoorbeeld een exportzending) — boek deze zelf; de rest van de factuur is doorgegaan`,
+            code: 'pageStuck', args: { page, known: !!kind, seconds: secs, shipment: shipmentNo }
         };
+        stallNote(`FitOn-extensie: ${which} overgeslagen (pagina ${page} ${kind ? 'kwam niet verder' : 'niet herkend'}). Terug naar de zoekpagina…`);
         log(`Worklist stuck on page ${page} - giving up on this shipment and moving on`);
 
         if (q) {
@@ -4039,7 +4072,6 @@
             finishRun(q, 'error', reason.text);
             return;
         }
-        const item = w.items[w.index];
         if (item) {
             item.status = 'failed';
             noteReason(item, reason);
