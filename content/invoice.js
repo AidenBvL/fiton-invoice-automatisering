@@ -2871,12 +2871,18 @@
 
     const REASON_EN = {
         invoiceOnShipment: a => `Invoice ${a.invoice} is already on this shipment`
+            + (a.count ? ` (${a.count} line${a.count === 1 ? '' : 's'}, together ${money(a.sum)})` : '')
             + (a.quote ? `: "${a.quote}"` : ''),
         amountOnShipment: a => `Possibly booked already: a cost line of ${a.amount != null ? money(a.amount) : ''} is already on this shipment`
             + (a.quote ? ` — "${a.quote}"` : ''),
+        transportTotalOnShipment: a => `Possibly booked already: ${a.by === 'unit' ? `the costs of ${a.unit || 'this transport'}` : `costs of ${a.creditor || 'this creditor'}`} are on this shipment already — `
+            + `${a.count} line${a.count === 1 ? '' : 's'}, together ${money(a.sum)}; ${a.unit || 'this transport'} comes to ${money(a.total)}`,
         amountsOnShipment: a => a.count > 1
             ? `Possibly booked already: all ${a.count} amounts of this invoice are already on this shipment`
             : `Possibly booked already: the amount ${a.amount != null ? money(a.amount) : ''} of this invoice is already on this shipment`,
+        pageStuck: a => a.known
+            ? `Not booked: on page ${a.page} booking made no progress for ${a.seconds || 30} seconds — the rest of the invoice went ahead`
+            : `Not booked: page ${a.page} was not recognised — the rest of the invoice went ahead`,
         noSearchKey: () => 'No container, unit or reference on this line',
         noUnitField: a => `No search field for ${UNIT_LABEL_TEXT[a.kind] || 'this unit'} on the search page`
             + (a.value ? ` — look ${a.value} up by hand` : ''),
@@ -3184,28 +3190,87 @@
     }
 
     /* Are these costs already on the shipment? Asked on the shipment page,
-       before Create, against the rows of its Costs region. The invoice number
-       in a row settles it. Without one - costs typed in by hand, description
-       left empty - the amounts give it away: the invoice total on one row, or
-       every charge of the invoice already there. A lone amount only counts on a
-       row of the same creditor; one figure by itself is too common to go on.
-       Returns the reason to skip, or ''. */
+       before Create, against the lines of its Costs region (readShipmentCosts:
+       amount, creditor and the row's text). Done per transport: an invoice
+       such as Hurkens' lists thirteen containers at the same rates, so one
+       amount - 18,00 toll, 317,00 freight - proves nothing. What counts:
+
+       1. The invoice number on rows of this transport: what is there is left
+          alone and the rest is booked.
+       2. The lines of this transport added up: rows naming this container, or
+          rows of this creditor - all of them, or a run of them in the list -
+          coming to the same total, near enough (1%, at least €1), however they
+          were split when booked, by hand or by an earlier run.
+       3. The invoice total on one row, or every amount of it there.
+
+       Rows that are not this transport's never count: an expected cost (a
+       reservation), a row naming another container, and the lines this very
+       run booked a moment ago for another transport on the same shipment.
+       Returns the reason to skip, { partial } to book only what is missing,
+       or null. */
     const moneyIn = text => [...String(text).matchAll(/-?\d[\d.,]*[.,]\d{2}(?!\d)/g)]
         .map(m => round2(parseAmount(m[0]))).filter(v => !isNaN(v) && v !== 0);
     const creditorKey = s => normalise(s).replace(/[^a-z0-9]+/g, ' ').trim();
+    const SIMILAR = total => Math.max(1, Math.abs(total) * 0.01);
+    const squashUnit = t => String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const containersIn = text => [...String(text || '').toUpperCase().matchAll(new RegExp(CONTAINER_ANY.source, 'g'))]
+        .map(m => squashUnit(m[1] + m[2]));
 
-    function matchExistingCosts(rowTexts, item, w) {
-        /* An expected cost is a reservation, not the invoice: its THC of 325,00
-           must not turn the real THC of 325,00 away as already booked. */
-        const rows = rowTexts.map(text => ({ text: String(text).replace(/\s+/g, ' ').trim(), amounts: moneyIn(text) }))
-            .filter(r => r.amounts.length && !isExpectedCost(r.text));
-        if (!rows.length) return '';
+    /* The same company, however FitOn and the creditor list spell it:
+       "HURKENS TRANSPORT BV" is "Hurkens Transport B.V.". Its own words count,
+       not the legal form, and the first of them has to be there. */
+    const LEGAL_WORDS = new Set(['bv', 'b v', 'nv', 'vof', 'gmbh', 'co', 'kg', 'ltd', 'limited', 'llc', 'inc',
+        'sa', 'sas', 'srl', 'spa', 'ag', 'the', 'and', 'en', 'van', 'de', 'der', 'den', 'het', 'cv']);
+    function creditorWords(name) {
+        return creditorKey(String(name || '').replace(/\bb\.\s?v\.?/ig, ' ')).split(' ')
+            .filter(x => x.length >= 3 && !LEGAL_WORDS.has(x));
+    }
+    function sameCreditor(name, text) {
+        const want = creditorWords(name);
+        if (!want.length) return false;
+        const have = new Set(creditorKey(text).split(' '));
+        if (!have.has(want[0])) return false;
+        return want.filter(x => have.has(x)).length >= Math.ceil(want.length / 2);
+    }
+
+    function matchExistingCosts(costLines, item, w) {
+        const clean = t => String(t || '').replace(/\s+/g, ' ').trim();
+        const all = (costLines || []).map(l => {
+            const text = clean(l.text || [l.ledgerText, l.desc, l.creditor].filter(Boolean).join(' '));
+            return { text, amount: round2(Number(l.amount) || 0), amounts: moneyIn(text), creditor: clean(l.creditor) };
+        }).filter(r => r.amount && !isExpectedCost(r.text));
+        if (!all.length) return null;
         const quote = r => `"${r.text.slice(0, 90)}"`;
+        const near = (a, b) => Math.abs(a - b) < 0.005;
+        const sum = rows => round2(rows.reduce((a, r) => a + r.amount, 0));
 
         const ctx = itemInvoice(w, item);
         const invoice = ctx.invoiceNo;
         const lines = (item.lines || []).filter(l => l.amount);
-        const total = round2(item.total || 0);
+        const total = round2(item.total || lines.reduce((a, l) => a + (Number(l.amount) || 0), 0));
+        const unit = squashUnit(item.container || (item.unit && item.unit.value));
+        const who = transportName(item) || 'dit transport';
+
+        const namesUs = r => unit.length >= 6 && squashUnit(r.text).includes(unit);
+        const namesOther = r => !namesUs(r) && containersIn(r.text).some(c => c !== unit);
+
+        // Not this transport's: rows naming another container, and what this
+        // run booked here for another transport a moment ago.
+        let rows = all.filter(r => !namesOther(r));
+        const sameShipment = o => (item.shipmentNo && o.shipmentNo === item.shipmentNo)
+            || (item.bookingSeq && o.bookingSeq === item.bookingSeq);
+        (w.items || []).filter(o => o !== item && sameShipment(o) && unitKey(o) !== unitKey(item)
+                && ['done', 'incomplete', 'booking'].includes(o.status))
+            .forEach(o => {
+                const booked = w.combine ? [round2(o.total)] : (o.lines || []).map(l => round2(l.amount));
+                booked.forEach(v => {
+                    const k = rows.findIndex(r => !namesUs(r) && near(r.amount, v));
+                    if (k >= 0) rows.splice(k, 1);
+                });
+            });
+        if (!rows.length) return null;
+
+        // 1. The invoice number, on rows of this transport.
         if (invoice.length >= 4) {
             const hits = rows.filter(r => r.text.includes(invoice));
             if (hits.length) {
@@ -3215,9 +3280,9 @@
                    invoice was "already booked". Now the lines that are there
                    are left alone and the rest is booked. Amounts are taken off
                    a pool, so two lines of 8,50 need two rows of 8,50. */
-                const pool = hits.flatMap(r => r.amounts.slice());
+                const pool = hits.map(r => r.amount);
                 const take = v => {
-                    const k = pool.findIndex(a => Math.abs(a - v) < 0.005);
+                    const k = pool.findIndex(a => near(a, v));
                     if (k < 0) return false;
                     pool.splice(k, 1);
                     return true;
@@ -3227,25 +3292,60 @@
                     return { partial: { missing, present: lines.length - missing.length, total: lines.length } };
                 }
                 const hit = hits[0];
-                return { text: `Factuur ${invoice} staat al op deze zending: ${quote(hit)}`,
-                         code: 'invoiceOnShipment', args: { invoice, quote: hit.text.slice(0, 90) } };
+                return { text: `Factuur ${invoice} staat al op deze zending (${hits.length} regel${hits.length === 1 ? '' : 's'}, samen ${money(sum(hits))}): ${quote(hit)}`,
+                         code: 'invoiceOnShipment', args: { invoice, quote: hit.text.slice(0, 90), count: hits.length, sum: sum(hits) } };
+            }
+        }
+        if (!total) return null;
+
+        // 2. This transport's lines added up.
+        const similar = v => Math.abs(v - total) <= SIMILAR(total);
+        const totalReason = (group, how, by) => ({
+            text: `Mogelijk al geboekt: ${how} ${group.length === 1 ? 'staat' : 'staan'} al op deze zending — `
+                + `${group.length} regel${group.length === 1 ? '' : 's'}, samen ${money(sum(group))}; ${who} komt op ${money(total)}`,
+            code: 'transportTotalOnShipment',
+            args: { unit: transportName(item), creditor, count: group.length, sum: sum(group), total, by }
+        });
+        const creditor = ctx.creditorName;
+        const ours = rows.filter(namesUs);
+        if (ours.length && similar(sum(ours))) return totalReason(ours, 'de kosten van ' + who, 'unit');
+
+        const fromCreditor = r => !!creditor && sameCreditor(creditor, r.creditor || r.text);
+        const theirs = rows.filter(fromCreditor);
+        if (theirs.length >= 2) {
+            if (similar(sum(theirs))) return totalReason(theirs, `de kosten van ${creditor}`, 'creditor');
+            /* Booked together, they stand together in the list: a run of this
+               creditor's rows that adds up to the transport. */
+            for (let i = 0; i < theirs.length; i++) {
+                let acc = 0;
+                for (let j = i; j < theirs.length; j++) {
+                    acc = round2(acc + theirs[j].amount);
+                    if (j > i && similar(acc)) return totalReason(theirs.slice(i, j + 1), `kosten van ${creditor}`, 'creditor');
+                    if (acc > total + SIMILAR(total)) break;
+                }
             }
         }
 
-        const creditor = creditorKey(ctx.creditorName);
-        const fromCreditor = r => !!creditor && creditorKey(r.text).includes(creditor);
-        const has = (r, v) => r.amounts.some(a => Math.abs(a - v) < 0.005);
+        // 3. The total on one row, or every amount of it there.
+        const has = (r, v) => near(r.amount, v) || r.amounts.some(a => near(a, v));
         const several = lines.length >= 2;
-
-        const asOne = total ? rows.find(r => has(r, total) && (several || fromCreditor(r))) : null;
+        const asOne = rows.find(r => has(r, total) && (several || fromCreditor(r)));
         if (asOne) {
             return { text: `Mogelijk al geboekt: er staat al een kostenregel van ${money(total)} op deze zending — ${quote(asOne)}`,
                      code: 'amountOnShipment', args: { amount: total, quote: asOne.text.slice(0, 90) } };
         }
-
-        if (lines.length && lines.every(l => rows.some(r => has(r, l.amount) && (several || fromCreditor(r))))) {
-            return { text: `Mogelijk al geboekt: ${several ? `alle ${lines.length} bedragen` : `het bedrag ${money(lines[0].amount)}`} van deze factuur staan al op deze zending`,
-                     code: 'amountsOnShipment', args: { count: lines.length, amount: lines[0].amount } };
+        if (lines.length) {
+            const pool = rows.slice();
+            const found = lines.every(l => {
+                const k = pool.findIndex(r => has(r, l.amount) && (several || fromCreditor(r)));
+                if (k < 0) return false;
+                pool.splice(k, 1);
+                return true;
+            });
+            if (found) {
+                return { text: `Mogelijk al geboekt: ${several ? `alle ${lines.length} bedragen` : `het bedrag ${money(lines[0].amount)}`} van deze factuur staan al op deze zending`,
+                         code: 'amountsOnShipment', args: { count: lines.length, amount: lines[0].amount } };
+            }
         }
         return null;
     }
@@ -3472,7 +3572,8 @@
                 carrier: carrierOf(creditorCell !== null ? creditorCell : text, creditorCell !== null),
                 qty: split ? round3(qty) : 1,
                 price: split ? round2(price) : round2(amount),
-                amount: round2(amount)
+                amount: round2(amount),
+                text: text.slice(0, 240)            // the duplicate check reads invoice and container in it
             });
         });
 
@@ -3875,6 +3976,81 @@
         setTimeout(() => { if (w.searchUrl) location.href = w.searchUrl; else runWorklist(); }, 800);
     }
 
+    /* =========================================================================
+       A WORKLIST NEVER STALLS ON ONE SHIPMENT
+       -------------------------------------------------------------------------
+       A page the extension does not recognise - a cost form whose fields it
+       cannot find, an error page, a shipment without a Costs Create - used to
+       stop the whole worklist there, with the rest of the invoice waiting
+       behind it. Now, when nothing moves for a while, that shipment is put in
+       the report as not booked, with the page it stuck on, and the run goes
+       back to the search page and on with the next one.
+       "Nothing moves": same shipment, same page, same line of the booking run.
+       A booking run on a form it knows gets far longer (its own checks stop
+       it sooner); an unknown page half a minute.
+       ========================================================================= */
+    const WATCH_KEY = 'fiton_worklist_watch';
+    const STALL_MS = { page: 30000, run: 150000 };
+
+    function worklistWatchdog() {
+        const w = loadWorklist();
+        if (!w || !w.running) { localStorage.removeItem(WATCH_KEY); return; }
+        if (pageIsLeaving()) return;
+        if (onSearchPage()) { localStorage.removeItem(WATCH_KEY); return; }   // the search keeps its own clock
+
+        let q = null;
+        try { q = JSON.parse(localStorage.getItem('fiton_automation_queue') || 'null'); } catch (e) {}
+        if (q && !q.fromWorklist) return;                  // a booking started by hand is not ours to stop
+        const kind = pageKind();
+        const key = [w.index, w.awaitSearch ? 'back' : '', location.href, kind || '?',
+            q ? `${q.currentIndex}:${q.waitingForCreateNext ? 1 : 0}` : '-'].join('|');
+        let watch = null;
+        try { watch = JSON.parse(localStorage.getItem(WATCH_KEY) || 'null'); } catch (e) {}
+        if (!watch || watch.key !== key) {
+            localStorage.setItem(WATCH_KEY, JSON.stringify({ key, since: Date.now() }));
+            return;
+        }
+        const limit = q && kind === 'entry' ? STALL_MS.run : STALL_MS.page;
+        if (Date.now() - watch.since < limit) return;
+        if (q && isProcessing) return;      // a line is in hand; its own checks end it
+        localStorage.removeItem(WATCH_KEY);
+
+        // On the way back already: only the trip back failed, not this shipment.
+        if (w.awaitSearch) {
+            if (w.searchUrl) { log('Still not on the search page - going there again'); location.href = w.searchUrl; }
+            return;
+        }
+
+        const page = apexPageId() || '?';
+        const secs = Math.round(limit / 1000);
+        const reason = {
+            text: kind
+                ? `Niet geboekt: op pagina ${page} kwam het boeken ${secs} seconden niet verder — de rest van de factuur is doorgegaan`
+                : `Niet geboekt: pagina ${page} werd niet herkend — de rest van de factuur is doorgegaan`,
+            code: 'pageStuck', args: { page, known: !!kind, seconds: secs }
+        };
+        log(`Worklist stuck on page ${page} - giving up on this shipment and moving on`);
+
+        if (q) {
+            // The booking run of this shipment ends here; worklistLineFinished
+            // marks it and goes back to the search page.
+            q.failNote = reason;
+            isProcessing = false;
+            finishRun(q, 'error', reason.text);
+            return;
+        }
+        const item = w.items[w.index];
+        if (item) {
+            item.status = 'failed';
+            noteReason(item, reason);
+            w.index++;
+        }
+        w.attempts = 0; w.awaitSearch = true;
+        saveWorklist(w);
+        panelMessage(reason.text, 'error');
+        setTimeout(() => { if (w.searchUrl) location.href = w.searchUrl; else runWorklist(); }, 800);
+    }
+
     async function runWorklist() {
         const w = loadWorklist();
         if (!w || !w.running) return;
@@ -4050,7 +4226,9 @@
                 const regionRows = costRegionRows();
                 const expectedLeft = regionRows.filter(isExpectedCost).length;
                 if (expectedLeft && item.expectedOnShipment !== expectedLeft) { item.expectedOnShipment = expectedLeft; saveWorklist(w); }
-                const existing = matchExistingCosts(regionRows, item, w);
+                const read = readShipmentCosts(document);
+                if (read && read.partial) log(`${who}: the Costs list shows only part of its rows - the duplicate check sees those`);
+                const existing = matchExistingCosts(read ? read.lines : [], item, w);
                 if (existing && existing.partial) {
                     const { missing, present, total } = existing.partial;
                     log(`${who}: ${present} of ${total} lines already on the shipment - booking the other ${missing.length}`);
@@ -4099,7 +4277,7 @@
                 financials.click();
                 return;
             }
-            panelMessage('De knop "Create" in het blok Kosten is niet gevonden. Open de kostenregel handmatig; daarna gaat het vanzelf verder.', 'info');
+            panelMessage('De knop "Create" in het blok Kosten is niet gevonden. Open de kostenregel handmatig; daarna gaat het vanzelf verder. Gebeurt er niets, dan gaat de extensie na een halve minuut door met de volgende zending.', 'info');
             return;
         }
 
@@ -4151,7 +4329,8 @@
                    : w.items.find(i => i.container === state.container);
         if (done) {
             done.status = ok ? 'done' : 'failed';
-            if (!ok) noteReason(done, { text: state.failReason || 'Boeken afgebroken — controleer de zending', code: state.failReason ? '' : 'aborted' });
+            if (!ok) noteReason(done, state.failNote
+                || { text: state.failReason || 'Boeken afgebroken — controleer de zending', code: state.failReason ? '' : 'aborted' });
             /* The run's own word is not the last word: the list under the form
                was read back after the last line, line for line (see
                verifyBookedLines). Missing lines make the shipment incomplete,
@@ -8990,6 +9169,31 @@
         const pct = (state.currentIndex / state.items.length) * 100;
         if (!state.waitingForCreateNext && !state.lineStartedAt) state.lineStartedAt = Date.now();
 
+        /* Back on the shipment's cost list rather than on a form: a road
+           shipment can answer Create with Financials (3706). The page came
+           back, so the line was posted. Open the next one from the list -
+           never type a line into a page that has no form, which used to "book"
+           it into nothing and press the list's Create. When all are posted,
+           the check below reads the list itself. */
+        if ((state.mode || MODE) === 'cost' && pageKind() === 'shipment' && !sentOnThisPage('create')) {
+            if (state.waitingForCreateNext) {
+                state.waitingForCreateNext = false;
+                state.rowsBefore = null;
+                state.saveRetries = 0;
+                localStorage.setItem('fiton_automation_queue', JSON.stringify(state));
+            }
+            if (state.currentIndex < state.items.length) {
+                const create = findRegionCreateButton('cost');
+                if (create && !pressedJustNow('createCost')) {
+                    setStatus(`Regel ${state.currentIndex + 1} van ${state.items.length}: nieuwe kostenregel openen`, 'running', pct);
+                    noteSent('createCost');
+                    create.click();
+                }
+                isProcessing = false;
+                return;
+            }
+        }
+
         if (state.waitingForCreateNext) {
             setStatus(`Volgende regel openen (${state.currentIndex}/${state.items.length})`, 'running', pct);
 
@@ -9100,7 +9304,7 @@
                after Create, so there is no Create Next button to wait for - and
                waiting for one stalls the run. If a usable entry form is already
                open, just carry on. */
-            if (!getCreateNextButton() && getCreateButton() && !isEditForm()) {
+            if (!getCreateNextButton() && getCreateButton() && !isEditForm() && el('ledger')) {
                 log('Fresh entry form already open - no Create Next needed');
                 state.waitingForCreateNext = false;
                 state.createNextRetries = 0;
@@ -9194,6 +9398,16 @@
         if (state.rowTextsAtStart === undefined && state.currentIndex === 0) {
             state.rowTextsAtStart = listRowsOnPage().map(t => t.slice(0, 200)).slice(0, 200);
             localStorage.setItem('fiton_automation_queue', JSON.stringify(state));
+        }
+
+        /* Only into a form: without a ledger field there is nothing to type the
+           line into, and a Create found elsewhere on the page is not this
+           line's. Wait for the form; the worklist watchdog gives up on a page
+           that never becomes one. */
+        if (!(await waitFor(() => el('ledger'), tp.formWait, tp.fieldWait))) {
+            setStatus('Wachten op het invoerformulier…', 'running', pct);
+            isProcessing = false;
+            return;
         }
 
         const currentItem = state.items[state.currentIndex];
@@ -10237,6 +10451,7 @@
     let lastPageState = null;
 
     function tick() {
+        try { worklistWatchdog(); } catch (e) { log('Worklist watchdog failed: ' + e.message); }
         const onRevenue = isEntryPage();
         const queueData = localStorage.getItem('fiton_automation_queue');
         try { captureShipmentCosts(); } catch (e) { log('Reading the Costs region failed: ' + e.message); }
