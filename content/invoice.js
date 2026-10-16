@@ -429,7 +429,10 @@
         t2l:              { id: "4957", name: "T2L(F) (Common)" },
         exportDoc:        { id: "4941", name: "Export Document (Common)" },
         extraHsCodes:     { id: "5119", name: "Extra HS Codes (Common)" },
-        tolheffing:       { id: "5916", name: "Tolheffing (Common)" }
+        tolheffing:       { id: "5916", name: "Tolheffing (Common)" },
+        courier:          { id: "4940", name: "Courier Fee (Common)" },
+        telexRelease:     { id: "4958", name: "Telex Release Fee (Common)" },
+        cancellation:     { id: "5527", name: "Cancellation Fee (Common)" }
     };
 
     /* -------------------------------------------------------------------------
@@ -809,6 +812,238 @@
                 { ledger: LEDGER.extraStop, desc: 'Stop checkpoint',                                      qty: 1.000, price: 62.50, perCtr: true },
                 { ledger: LEDGER.handling,  desc: 'Handling fee per B/L (incl. 3 containers)',            qty: 1.000, price: 25.00 }
             ]
+        },
+
+        /* Offer 02-04-2026. Trucking to Breskens only; the Westerschelde tunnel
+           (approx. 50,00 per container) applies to that destination, so it
+           starts ticked. Fuel goes over the flat rate incl. the terminal
+           surcharges (Maasvlakte). No Gen-Set, plug-in, chassis or after-hours
+           rate in this offer. */
+        eightswisspeaks: {
+            name: 'Eight Swiss Peaks GmbH',
+            subtitle: 'S-chanf, Switzerland · offer 02-04-2026 · payment 21 days',
+            lang: 'en',
+            ggb:             { price: 40.00, desc: 'CHED / CVED' },
+            inspectionPoint: { price: 120.00, desc: 'Use of inspection point' },
+            copyChed:        { price: 20.00, desc: 'Copy CHED / CVED', defaultQty: 0 },
+            afterHours: null,
+            catchCerts: { catchDesc: 'Catch certificate + importers declaration, registration DG MARE',
+                          procDesc: 'Handling processing statement, registration DG MARE', catchPrice: 60.00, procPrice: 25.00 },
+            genset:  null,
+            plugin:  null,
+            chassis: null,
+            waiting: { price: 70.00, desc: 'Waiting hours terminal, inspection points, unloading and loading' },
+            dieselDefault: '22%',   // March 2026
+            dieselIncluded: 0,
+            fixedFuelBase: 0,
+            nvwaPerKgLine: false,
+            nvwaDesc: kg => `Net weight: ${kg} kg`,
+            options: [
+                { key: 't1nl',       ledger: LEDGER.transit,  desc: 'Transit document (T1) inside the Netherlands', price: 45.00 },
+                { key: 't1abroad',   ledger: LEDGER.transit,  desc: 'Transit document (T1) outside the Netherlands', price: 60.00 },
+                { key: 'maasvlakte', perCtr: true, ledger: LEDGER.trucking, desc: 'Surcharge Maasvlakte Terminals (incl. 1 hr free pick-up/delivery)', price: 85.00, fuelBase: true },
+                { key: 'multishop',  perCtr: true, ledger: LEDGER.extraStop, desc: 'Multishop checkpoint surcharge 1 hour free', price: 70.00 },
+                { key: 'westerschelde', perCtr: true, ledger: LEDGER.toll, desc: 'Surcharge Westerschelde tunnel (destination Breskens)', price: 50.00, defaultQty: 1 },
+                { key: 'noshowlineage', ledger: LEDGER.noShow, desc: 'Inspection point no show Lineage', price: 60.00 },
+                { key: 'noshowthermo',  ledger: LEDGER.noShow, desc: 'Inspection point no show Thermotraffic', price: 160.00 }
+            ],
+            debtorHints: ['Eight Swiss Peaks', 'EIGHT SWISS', 'EIGHTSWISS'],
+            extras: [],
+            base: [
+                { ledger: LEDGER.handling, desc: 'Administration fee for container handling',                   qty: 1.000, price: 20.00, perCtr: true },
+                { ledger: LEDGER.telexRelease, desc: 'Surrendering OBL / container release',                   qty: 1.000, price: 30.00, perCtr: true },
+                { ledger: LEDGER.vet,      desc: 'Inspection appointment',                                      qty: 1.000, price: 20.00, perCtr: true },
+                { ledger: LEDGER.vet,      desc: 'Inspection point surcharge for handling customs document(s)', qty: 1.000, price: 15.00 }
+            ]
+        },
+
+        /* Offer 24-04-2026. Trucking to Barneveld, Huissen or CTT; from CTT by
+           rail to Basel, the empty box back by rail and truck. The rail legs
+           are typed per shipment under Rail CTT – Basel (no fuel over them);
+           the empty-return truck legs are rides and carry fuel like any other.
+           Left out: what the offer quotes in CHF (plug-in Basel, Basel –
+           Moehlin, waiting hours in CH) - everything here is booked in EUR. */
+        khfoods: {
+            name: 'K+H Foods Handelsgesellschaft mbH',
+            subtitle: 'Germany · offer 24-04-2026 · payment 21 days',
+            lang: 'en',
+            ggb:             { price: 40.00, desc: 'CHED / CVED' },
+            inspectionPoint: { price: 110.00, desc: 'Use of inspection point' },
+            copyChed:        { price: 20.00, desc: 'Copy CHED / CVED (on request)', defaultQty: 0 },
+            afterHours:      { price: 16.50, desc: 'Extra charges inspection point after 17:00 hrs (15%)' },
+            catchCerts: false,
+            genset:  null,
+            plugin:  null,
+            chassis: null,
+            waiting: { price: 68.00, desc: 'Waiting hours terminal, inspection points, unloading and loading' },
+            dieselDefault: '23%',   // March 2026
+            dieselIncluded: 0,
+            fixedFuelBase: 0,
+            nvwaPerKgLine: false,
+            nvwaDesc: kg => `Net weight: ${kg} kg`,
+            options: [
+                { key: 't1checkpoint',  ledger: LEDGER.transit,   desc: 'Transit document from Terminal to Checkpoint (T1)', price: 45.00 },
+                { key: 't1destination', ledger: LEDGER.transit,   desc: 'Transit document from Checkpoint to Destination (T1)', price: 45.00 },
+                { key: 'importfiscal',  ledger: LEDGER.importDoc, desc: 'Import customs clearance under limited fiscal representation', price: 80.00 },
+                { key: 'importlicense', ledger: LEDGER.docs,      desc: 'Surcharge import license including validation', price: 25.00 },
+                { key: 'maasvlakte', perCtr: true, ledger: LEDGER.trucking, desc: 'Surcharge Maasvlakte Terminals (incl. 1 hr free pick-up/delivery)', price: 85.00, fuelBase: true },
+                { key: 'multishop',  perCtr: true, ledger: LEDGER.extraStop, desc: 'Multishop checkpoint surcharge 1 hour free', price: 68.00 },
+                { key: 'noshowlineage', ledger: LEDGER.noShow, desc: 'Inspection point no show Lineage', price: 60.00 },
+                { key: 'noshowthermo',  ledger: LEDGER.noShow, desc: 'Inspection point no show Thermotraffic', price: 160.00 }
+            ],
+            debtorHints: ['K+H Foods', 'KH Foods', 'K+H Handelsgesellschaft', 'KH Handelsgesellschaft'],
+            extras: [
+                { group: 'Rail CTT – Basel', key: 'rail_basel', ledger: LEDGER.trucking, desc: 'Railtransport from CTT Rotterdam to Basel/CH', price: 975.00, unit: 'ctr' },
+                { group: 'Rail CTT – Basel', key: 'rail_plugctt', ledger: LEDGER.plugIn, desc: 'Plug-in at CTT per container', price: 50.00, unit: 'dag' },
+                { group: 'Rail CTT – Basel', key: 'rail_heavy', ledger: LEDGER.misc, desc: 'Heavy weight surcharge (payload >= 25.000 kgs)', price: 80.00, unit: 'ctr' },
+                { group: 'Rail CTT – Basel', key: 'rail_infra', ledger: LEDGER.trucking, desc: 'Infrastructure surcharge', price: 8.00, unit: 'TEU' },
+                { group: 'Empty return', key: 'rail_empty', ledger: LEDGER.trucking, desc: 'Railtransport empty return Basel – CTT', price: 575.00, unit: 'ctr' },
+                { group: 'Empty return', key: 'rail_emptyinfra', ledger: LEDGER.trucking, desc: 'Infrastructure surcharge empty return', price: 8.00, unit: 'TEU' }
+            ],
+            base: [
+                { ledger: LEDGER.handling, desc: 'Handling fee',                                                 qty: 1.000, price: 27.00, perCtr: true },
+                { ledger: LEDGER.vet,      desc: 'Inspection appointment',                                       qty: 1.000, price: 30.00, perCtr: true },
+                { ledger: LEDGER.vet,      desc: 'Inspection point surcharge for handling customs document(s)',  qty: 1.000, price: 20.00 }
+            ]
+        },
+
+        /* Offerte 23-03-2026. De tarieven zijn inclusief 15% dieseltoeslag
+           over basistarief + Maasvlakte-toeslag + stop keurpunt; alleen het
+           meerdere wordt doorbelast. Maasvlakte en multistop horen bij de
+           gewone rit en staan dus aangevinkt. De energietoeslag van het
+           koel-vrieshuis is variabel en staat er niet in: die gaat per outlay. */
+        kegge: {
+            name: 'Kegge Garnalenhandel B.V.',
+            subtitle: 'Harlingen, Nederland · offerte 23-03-2026 · betaling 30 dagen',
+            lang: 'nl',
+            ggb:             { price: 35.00, desc: 'CHED / CVED' },
+            inspectionPoint: { price: 110.00, desc: 'Gebruik keurpunt' },
+            copyChed:        { price: 20.00, desc: 'Kopie GGB / CVED (bij opslag/overladen)', defaultQty: 0 },
+            afterHours:      { price: 15.75, desc: 'Toeslag keurpunt na 17:00 uur (15%)' },
+            catchCerts: { catchDesc: 'Vangstcertificaat + importeursdeclaratie, registratie DG MARE',
+                          procDesc: 'Handling process statement + Annex VI, registratie DG MARE', catchPrice: 60.00, procPrice: 25.00 },
+            genset:  null,
+            plugin:  { price: 67.00, desc: 'Aansluitkosten per container op terrein vervoerder, per dag', label: 'Aansluitdagen terrein vervoerder' },
+            chassis: null,
+            waiting: { price: 67.00, desc: 'Wachturen terminal, keurpunt, losadres' },
+            dieselDefault: '21%',   // maart 2026
+            dieselIncluded: 0.15,   // tarieven zijn inclusief 15% dieseltoeslag
+            fixedFuelBase: 0,
+            nvwaPerKgLine: false,
+            nvwaDesc: kg => `Netto gewicht: ${kg} kg`,
+            options: [
+                { key: 't1keurpunt',   ledger: LEDGER.transit,      desc: 'Transit document keurpunt (T1)', price: 45.00 },
+                { key: 't1bestemming', ledger: LEDGER.transit,      desc: 'Transit document bestemming (T1)', price: 45.00 },
+                { key: 'uitvoer',      ledger: LEDGER.exportDoc,    desc: 'Aangifte ten uitvoer directe vertegenwoordiging (incl. 3 artikelen)', price: 50.00 },
+                { key: 'extrahs',      ledger: LEDGER.extraHsCodes, desc: 'Extra HS codes / artikelen', price: 10.00 },
+                { key: 'maasvlakte', perCtr: true, ledger: LEDGER.trucking,  desc: 'Maasvlakte terminal toeslag (1 uur vrij opzetten / afzetten)', price: 82.00, fuelBase: true, defaultQty: 1 },
+                { key: 'multistop',  perCtr: true, ledger: LEDGER.extraStop, desc: 'Multistop keurpunt (1 uur vrij voor keuren)', price: 67.00, fuelBase: true, defaultQty: 1 },
+                { key: 'noshowlineage', ledger: LEDGER.noShow, desc: 'Kosten keurpunt bij no show Lineage', price: 60.00 },
+                { key: 'noshowthermo',  ledger: LEDGER.noShow, desc: 'Kosten keurpunt bij no show Thermotraffic', price: 160.00 }
+            ],
+            debtorHints: ['Kegge Garnalen', 'KEGGE'],
+            extras: [
+                { group: 'Frigocare', key: 'inuitslag', ledger: LEDGER.warehouseInOut, desc: 'In- en uitslag per pallet (ook indien los/los)', price: 13.10, unit: 'pallet' },
+                { group: 'Frigocare', key: 'losseCartons', ledger: LEDGER.warehouseInOut, desc: 'In- en uitslag toeslag losse cartons (bruto gewicht)', price: 32.50, unit: 'ton' },
+                { group: 'Frigocare', key: 'overladenLos', ledger: LEDGER.crossdock, desc: 'Overladen los (bruto gewicht)', price: 32.50, unit: 'ton' },
+                { group: 'Frigocare', key: 'overladenPallets', ledger: LEDGER.crossdock, desc: 'Overladen pallets - op pallets in de container (vaste prijs)', price: 331.00, unit: 'ctr' },
+                { group: 'Frigocare', key: 'sorteren25', ledger: LEDGER.warehouseInOut, desc: 'Sorteerkosten 2 t/m 5 soorten (bruto gewicht)', price: 9.15, unit: 'ton' },
+                { group: 'Frigocare', key: 'sorteren610', ledger: LEDGER.warehouseInOut, desc: 'Sorteerkosten 6 t/m 10 soorten (bruto gewicht)', price: 11.55, unit: 'ton' },
+                { group: 'Frigocare', key: 'folie', ledger: LEDGER.warehouseInOut, desc: 'Folien pallets', price: 5.25, unit: 'pallet' },
+                { group: 'Frigocare', key: 'opslag', ledger: LEDGER.warehouseStorage, desc: 'Opslag per kalenderweek of gedeeltelijk (excl. toeslag)', price: 4.70, unit: 'pallet/week' },
+                { group: 'Frigocare', key: 'shunting', ledger: LEDGER.containerHandling, desc: 'Container shunting van en aan het dok', price: 57.50, unit: 'ctr' },
+                { group: 'Frigocare', key: 'weging', ledger: LEDGER.misc, desc: 'Container / truck weging', price: 47.00, unit: 'unit' }
+            ],
+            base: [
+                { ledger: LEDGER.importDoc, desc: 'Aangifte ten invoer directe vertegenwoordiging',          qty: 1.000, price: 85.00 },
+                { ledger: LEDGER.handling,  desc: 'Handling fee, organiseren vrijstelling, indienen B/L',    qty: 1.000, price: 40.00, perCtr: true },
+                { ledger: LEDGER.vet,       desc: 'Aanmelden inspectie',                                     qty: 1.000, price: 42.00, perCtr: true },
+                { ledger: LEDGER.vet,       desc: 'Afwikkeling douanedocumentatie T1 / IMA',                 qty: 1.000, price: 18.00 }
+            ]
+        },
+
+        /* Offerte 08-04-2026. Zelfde opbouw als Kegge (inclusief 15% diesel
+           over basistarief + Maasvlakte + stop keurpunt), zonder koel-vrieshuis. */
+        unitedseafood: {
+            name: 'United Seafood Producers B.V.',
+            subtitle: 'Harlingen, Nederland · offerte 08-04-2026 · betaling 30 dagen',
+            lang: 'nl',
+            ggb:             { price: 36.00, desc: 'CHED / CVED' },
+            inspectionPoint: { price: 110.00, desc: 'Gebruik keurpunt' },
+            copyChed:        { price: 21.00, desc: 'Kopie GGB / CVED (op verzoek / standaard bij lab check)', defaultQty: 0 },
+            afterHours:      { price: 15.75, desc: 'Toeslag keurpunt na 17:00 uur (15%)' },
+            catchCerts: { catchDesc: 'Vangstcertificaat + importeursdeclaratie, registratie DG MARE',
+                          procDesc: 'Handling process statement + Annex VI, registratie DG MARE', catchPrice: 55.00, procPrice: 25.00 },
+            genset:  null,
+            plugin:  null,
+            chassis: null,
+            waiting: { price: 67.00, desc: 'Wachturen terminal, keurpunt, losadres' },
+            dieselDefault: '21%',   // maart 2026
+            dieselIncluded: 0.15,   // tarieven zijn inclusief 15% dieseltoeslag
+            fixedFuelBase: 0,
+            nvwaPerKgLine: false,
+            nvwaDesc: kg => `Netto gewicht: ${kg} kg`,
+            options: [
+                { key: 't1keurpunt',   ledger: LEDGER.transit, desc: 'Transit document keurpunt (T1)', price: 46.00 },
+                { key: 't1bestemming', ledger: LEDGER.transit, desc: 'Transit document bestemming (T1)', price: 46.00 },
+                { key: 'maasvlakte', perCtr: true, ledger: LEDGER.trucking,  desc: 'Maasvlakte terminal toeslag (1 uur vrij opzetten / afzetten)', price: 82.00, fuelBase: true, defaultQty: 1 },
+                { key: 'multistop',  perCtr: true, ledger: LEDGER.extraStop, desc: 'Multistop keurpunt (1 uur vrij voor keuren)', price: 67.00, fuelBase: true, defaultQty: 1 },
+                { key: 'noshowlineage', ledger: LEDGER.noShow, desc: 'Kosten keurpunt bij no show Lineage', price: 60.00 },
+                { key: 'noshowthermo',  ledger: LEDGER.noShow, desc: 'Kosten keurpunt bij no show Thermotraffic', price: 160.00 }
+            ],
+            debtorHints: ['United Seafood', 'UNITED SEAFOOD PRODUCERS'],
+            extras: [],
+            base: [
+                { ledger: LEDGER.importDoc, desc: 'Aangifte ten invoer directe vertegenwoordiging',          qty: 1.000, price: 87.00 },
+                { ledger: LEDGER.handling,  desc: 'Handling fee, organiseren vrijstelling, indienen B/L',    qty: 1.000, price: 41.00, perCtr: true },
+                { ledger: LEDGER.vet,       desc: 'Aanmelden inspectie',                                     qty: 1.000, price: 42.00, perCtr: true },
+                { ledger: LEDGER.vet,       desc: 'Afwikkeling douanedocumentatie T1 / IMA',                 qty: 1.000, price: 18.00 }
+            ]
+        },
+
+        /* Offer 24-03-2026, adjusted version. Rates are terminal - checkpoint -
+           destination - empty depot, incl. two hours free of unloading and one
+           at the vet check; handling per bill of lading. Maut to Ostbevern
+           (95,00) and Versmold (130,00) is in the ride's Maut field from the
+           start. Euromax / Delta / RWG: the standard ECT and RWG surcharges. */
+        vossko: {
+            name: 'Vossko GmbH & Co. KG',
+            subtitle: 'Ostbevern, Germany · offer 24-03-2026 (adjusted) · payment 30 days',
+            lang: 'en',
+            ggb:             { price: 35.00, desc: 'GGB / CHED' },
+            inspectionPoint: { price: 105.00, desc: 'Use of inspection point' },
+            copyChed:   null,
+            afterHours: null,
+            catchCerts: false,
+            genset:  null,
+            plugin:  null,
+            chassis: null,
+            waiting: { price: 75.00, desc: 'Waiting hours (after 2 hrs free of unloading / 1 hr free at the vet check)' },
+            dieselDefault: '20%',   // March 2026
+            dieselIncluded: 0,
+            fixedFuelBase: 0,
+            nvwaPerKgLine: false,
+            nvwaDesc: kg => `Net weight: ${kg} kg`,
+            options: [
+                { key: 't1',           ledger: LEDGER.transit,        desc: 'T1 document', price: 30.00 },
+                { key: 't1closure',    ledger: LEDGER.closureTransit, desc: 'T1 closure', price: 12.50 },
+                { key: 'extrahs',      ledger: LEDGER.extraHsCodes,   desc: 'Additional HS codes', price: 4.50 },
+                { key: 'courier',      ledger: LEDGER.courier,        desc: 'Couriers costs', price: 40.50 },
+                { key: 'intcustoms',   ledger: LEDGER.customsInsp,    desc: 'Intervention customs inspection', price: 32.50 },
+                { key: 'intnvwa',      ledger: LEDGER.vet,            desc: 'Intervention NVWA (block)', price: 35.00 },
+                { key: 'printdocs',    ledger: LEDGER.docs,           desc: 'Printing documents at the inspection point', price: 30.00 },
+                { key: 'license',      ledger: LEDGER.docs,           desc: 'License administration incl. SharePoint visibility', price: 5.50 },
+                { key: 'maasvlakte', perCtr: true, ledger: LEDGER.trucking,  desc: 'Terminal surcharge Maasvlakte', price: 65.00, fuelBase: true },
+                { key: 'extrastop',  perCtr: true, ledger: LEDGER.extraStop, desc: 'Extra stop checkpoint', price: 85.00 },
+                { key: 'nvwacancel',   ledger: LEDGER.cancellation,   desc: 'NVWA late cancellation fee', price: 105.00 },
+                { key: 'noshow',       ledger: LEDGER.noShow,         desc: 'Inspection point no show', price: 125.00 }
+            ],
+            debtorHints: ['Vossko'],
+            extras: [],
+            base: [
+                { ledger: LEDGER.importDoc, desc: 'Import direct representation (incl. 3 HS codes)', qty: 1.000, price: 55.00 },
+                { ledger: LEDGER.handling,  desc: 'Handling fee per bill of lading',                 qty: 1.000, price: 55.00 }
+            ]
         }
     };
 
@@ -889,6 +1124,35 @@
             // Excluding surcharges: the Maasvlakte surcharge is added on top and
             // the diesel surcharge is calculated over the base plus Maasvlakte.
             { id: 'VB_7', price: 254.00,  label: 'Rhenus → FLX hub',      desc: 'Rhenus – FLX hub (excl. toeslagen)', note: '+ Maasvlakte', requires: ['maasvlakte'] }
+        ],
+        eightswisspeaks: [
+            { id: 'ES_1', price: 560.00, label: 'Breskens', desc: 'Terminal Rotterdam – Breskens', checked: true }
+        ],
+        khfoods: [
+            { id: 'KF_1', price: 480.00, label: 'Barneveld (2 hrs free)', desc: 'Terminal Rotterdam – Barneveld (2 hours free of unloading)', checked: true },
+            { id: 'KF_2', price: 795.00, label: 'Huissen (2 hrs free)',   desc: 'Terminal Rotterdam – Huissen (2 hours free of unloading)' },
+            { id: 'KF_3', price: 275.00, label: 'CTT (rail to Basel)',    desc: 'Terminal Rotterdam – CTT' },
+            { id: 'KF_4', price: 155.00, label: 'Empty return CTT → Waalhaven / RST South / North / Uniport', desc: 'Empty return: trucking CTT to Waalhaven / RST South / North / Uniport' },
+            { id: 'KF_5', price: 190.00, label: 'Empty return CTT → Botlek', desc: 'Empty return: trucking CTT to Botlek' },
+            { id: 'KF_6', price: 225.00, label: 'Empty return CTT → RCT Kramer / Maasvlakte RTM', desc: 'Empty return: trucking CTT to RCT Kramer / Maasvlakte RTM' }
+        ],
+        kegge: [
+            { id: 'KG_1', price: 412.00, label: 'Lokaal RTM',             desc: 'Terminal Rotterdam – Lokaal RTM' },
+            { id: 'KG_2', price: 644.00, label: 'Harlingen (2 uur vrij)', desc: 'Terminal Rotterdam – Harlingen (2 uur vrij voor lossing)', checked: true }
+        ],
+        unitedseafood: [
+            { id: 'US_1', price: 412.00, label: 'Lokaal RTM',             desc: 'Terminal Rotterdam – Lokaal RTM' },
+            { id: 'US_2', price: 643.00, label: 'Harlingen (2 uur vrij)', desc: 'Terminal Rotterdam – Harlingen (2 uur vrij voor lossing)', checked: true },
+            { id: 'US_3', price: 540.00, label: 'Urk (2 uur vrij)',       desc: 'Terminal Rotterdam – Urk (2 uur vrij voor lossing)' }
+        ],
+        vossko: [
+            { id: 'VK_1', price: 545.00, label: 'Venlo',      desc: 'Pick up terminal – checkpoint – Venlo – empty depot' },
+            { id: 'VK_2', price: 545.00, label: 'Roermond',   desc: 'Pick up terminal – checkpoint – Roermond – empty depot' },
+            { id: 'VK_3', price: 225.00, label: 'Maasvlakte', desc: 'Pick up terminal – checkpoint – Maasvlakte – empty depot' },
+            { id: 'VK_4', price: 451.00, label: 'Barneveld',  desc: 'Pick up terminal – checkpoint – Barneveld – empty depot' },
+            { id: 'VK_5', price: 598.00, label: 'Lintelo',    desc: 'Pick up terminal – checkpoint – Lintelo – empty depot' },
+            { id: 'VK_6', price: 818.00, label: 'Ostbevern (D)', desc: 'Pick up terminal – checkpoint – Ostbevern – empty depot', foreign: true, maut: 95.00, checked: true },
+            { id: 'VK_7', price: 855.00, label: 'Versmold (D)',  desc: 'Pick up terminal – checkpoint – Versmold – empty depot', foreign: true, maut: 130.00 }
         ]
     };
 
@@ -1764,8 +2028,9 @@
 
         // 5. Catch certificates / processing statements
         if (cfg.catchCerts) {
-            if (o.catchCerts > 0) push(LEDGER.docs, cfg.catchCerts.catchDesc, o.catchCerts, 50.00, G.docs);
-            if (o.procStatements > 0) push(LEDGER.docs, cfg.catchCerts.procDesc, o.procStatements, 25.00, G.docs);
+            // 50,00 and 25,00 unless the client's offer names its own price
+            if (o.catchCerts > 0) push(LEDGER.docs, cfg.catchCerts.catchDesc, o.catchCerts, cfg.catchCerts.catchPrice || 50.00, G.docs);
+            if (o.procStatements > 0) push(LEDGER.docs, cfg.catchCerts.procDesc, o.procStatements, cfg.catchCerts.procPrice || 25.00, G.docs);
         }
 
         // 6. Optional charges, driven by each client's own options list. Each
@@ -2219,12 +2484,12 @@
                         <div class="fip-field">
                             <label>${t('Vangstcertificaten', 'Catch certificates')}</label>
                             <input type="number" id="modal-catch-certs" min="0" step="1" value="${pv('catchCerts', 1)}">
-                            <div class="fip-hint">${money(50)} ${t('per stuk', 'each')}</div>
+                            <div class="fip-hint">${money(cfg.catchCerts.catchPrice || 50)} ${t('per stuk', 'each')}</div>
                         </div>
                         <div class="fip-field">
                             <label>${t('Verwerkingsverklaringen', 'Processing statements')}</label>
                             <input type="number" id="modal-proc-statements" min="0" step="1" value="${pv('procStatements', 1)}">
-                            <div class="fip-hint">${money(25)} ${t('per stuk', 'each')}</div>
+                            <div class="fip-hint">${money(cfg.catchCerts.procPrice || 25)} ${t('per stuk', 'each')}</div>
                         </div>` : ''}
                     </div>
                 </div>
@@ -2473,7 +2738,9 @@
             });
             container.innerHTML = checked.map((cb, i) => {
                 const id = cb.value, name = cb.getAttribute('data-name');
-                const prev = existing[id] || { maut: '0.00', toll: '0.00', diesel: '' };
+                // A destination the offer quotes a fixed Maut or Tol for starts with it.
+                const dd = (DESTINATIONS[templateType] || []).find(x => x.id === id) || {};
+                const prev = existing[id] || { maut: (dd.maut || 0).toFixed(2), toll: (dd.toll || 0).toFixed(2), diesel: '' };
                 return `
                 <div class="fip-route" data-val="${id}" data-name="${esc(name)}">
                     <div class="fip-route-name" title="${esc(name)}">${i + 1}. ${esc(name)}</div>
