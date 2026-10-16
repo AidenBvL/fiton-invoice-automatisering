@@ -131,6 +131,12 @@ unless the extension is allowlisted by enterprise policy**. This route needs IT.
 2. Route A: upload the new zip. Route B: rebuild the CRX, upload it, and update
    the `version` and `codebase` in `updates.xml`
 
+Each version is also a GitHub release. `.github/workflows/release.yml` runs on
+every push that changes `manifest.json`: when the version there has no release
+yet, it builds the zip, publishes it as release `v<version>` (tagging that
+commit) with that version's part of `CHANGELOG.md` as the notes. Download the
+zip from the Releases page of the repository.
+
 Chrome checks roughly every 5 hours. The popup's **Controleer op updates** forces
 a check immediately, which is useful when you want everyone on a fix today.
 

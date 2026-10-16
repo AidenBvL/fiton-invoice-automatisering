@@ -1,5 +1,68 @@
 # Wat er veranderd is
 
+## 9.44.0
+
+**Vijf nieuwe klanten in de templates**, uit hun offertes:
+
+| Klant | Taal | Ritten | Diesel |
+|---|---|---|---|
+| Eight Swiss Peaks GmbH | Engels | Breskens | 22%, over rit + Maasvlakte |
+| K+H Foods Handelsgesellschaft mbH | Engels | Barneveld, Huissen, CTT + leeg retour vanaf CTT | 23% |
+| Kegge Garnalenhandel B.V. | Nederlands | Lokaal RTM, Harlingen | 21%, waarvan 15% in het tarief |
+| United Seafood Producers B.V. | Nederlands | Lokaal RTM, Harlingen, Urk | 21%, waarvan 15% in het tarief |
+| Vossko GmbH & Co. KG | Engels | Venlo, Roermond, Maasvlakte, Barneveld, Lintelo, Ostbevern, Versmold | 20% |
+
+- **Eight Swiss Peaks:** de toeslag Westerschelde-tunnel (circa €50 per
+  container) staat aangevinkt, want die geldt voor Breskens.
+- **K+H Foods:** het spoor CTT – Basel staat bij de extra's: railtransport,
+  plug-in CTT, heavy weight, infrastructuurtoeslag en leeg retour per spoor.
+  Daar gaat geen dieseltoeslag over. Wat de offerte in CHF noemt (plug-in
+  Basel, Basel – Moehlin, wachturen in Zwitserland) staat er niet in; alles
+  wordt in euro geboekt.
+- **Kegge en United Seafood:** de Maasvlakte-toeslag en de multistop keurpunt
+  staan aangevinkt en tellen mee in de dieselbasis, zoals de offerte het
+  rekent. Kegge heeft ook de Frigocare-activiteiten en de aansluitkosten per
+  dag. De energietoeslag van het koel-vrieshuis is variabel en gaat per
+  outlay.
+- **Vossko:** de Maut naar Ostbevern (€95) en Versmold (€130) staat al
+  ingevuld bij die rit. De handling fee is per B/L.
+
+Vangstcertificaten hebben nu per klant hun eigen prijs: €60 bij Eight Swiss
+Peaks en Kegge, €55 bij United Seafood. Bij de andere klanten blijft het
+€50. De ECT- en RWG-toeslag blijven, zoals afgesproken, het vaste tarief
+(€23,50 en €31,00) en niet de bedragen uit de offertes.
+
+## 9.43.0
+
+**COSCO-facturen met storage per periode.** Bij een COSCO-factuur als
+INV2610002094 werd maar één kostenregel gevonden, en dat was de verkeerde: de
+BTW-specificatie onderaan (*CCLN NL827630360B03 VAT CHARGED 684,00*). Elke
+kostenregel staat daar over twee regels:
+
+    STORAGE CHARGE at RTM                 10/08 - 10/13
+    Total charge = 432,00 EUR   OTPU6645728   6,00   72,00   NL  0,00%   432,00
+
+De regel met het bedrag begint met *Total charge*, en werd daarom als totaal
+overgeslagen. Wat de kosten zijn, staat op de regel erboven. Nu:
+
+- **Een regel die zijn eigen bedrag herhaalt is een kostenregel.** *Total
+  charge = 432,00 EUR* gevolgd door de container, het aantal en het tarief is
+  geen totaal. De omschrijving komt van de regel erboven: *STORAGE CHARGE at
+  RTM 10/08 - 10/13*. Aantal × tarief gaat mee (6 × 72,00).
+- **De BTW-specificatie is nooit een kostenregel.** Een regel met *VAT
+  CHARGED*, *VAT SUMMARY*, *Levied on* of een btw-nummer telt niet mee.
+
+De factuur leest nu als 3 regels op OTPU6645728, samen €684,00, op Storage
+Charges. Dat klopt met het totaal, zonder dat je de opmaak hoeft aan te
+wijzen.
+
+**Opmaak aanwijzen: omschrijving op de regel erboven.** Staat de omschrijving
+van een kostenregel op een eigen regel boven het bedrag, dan pakt een
+aangeleerde opmaak die nu ook op. Eerst werd de regel met het bedrag
+overgeslagen, en eindigde de tabel bij de eerste regel zonder bedrag. Dat
+was precies de omschrijving van de volgende kostenregel. Klik bij stap 3
+gewoon op de omschrijving, ook als die een regel hoger staat.
+
 ## 9.42.0
 
 **Onbekende pagina: binnen zes seconden door.** Een exportzending opent op
