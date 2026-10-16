@@ -1,5 +1,26 @@
 # Wat er veranderd is
 
+## 9.42.0
+
+**Onbekende pagina: binnen zes seconden door.** Een exportzending opent op
+pagina 620, en die kent de extensie nog niet. In 9.41 ging de run daar pas na
+een halve minuut verder, en op de pagina zag je niets gebeuren. Nu:
+
+- Een pagina die de extensie helemaal niet kent, wordt niet bekend door te
+  wachten. Na zes seconden gaat ze terug naar de zoekpagina en verder met de
+  volgende zending. Die zes seconden zijn er voor een doorverwijzing of een
+  blok dat laat laadt. Tijdens een boeking is het tien seconden.
+- Rechtsonder op de pagina staat wat er gebeurt: *Pagina 620 wordt niet
+  herkend. Deze zending wordt overgeslagen; over 4 s verder met de
+  volgende.*
+- Het rapport noemt het zendingnummer: *Niet geboekt: zending 1002001895
+  opent op pagina 620, die de extensie nog niet kent (bijvoorbeeld een
+  exportzending) — boek deze zelf*.
+
+Een pagina die de extensie wel kent maar waar het niet verder komt, zoals een
+zending zonder *Create* bij Kosten, krijgt nog steeds een halve minuut. Daar
+kun je de kostenregel ook zelf openen.
+
 ## 9.41.0
 
 **Dubbel boeken: per transport opgeteld.** De controle of kosten al op een
