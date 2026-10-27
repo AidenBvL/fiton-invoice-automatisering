@@ -5,7 +5,7 @@
    reports, and asks the shared project every few hours which version everyone
    should be on - see checkLatestVersion below. */
 
-importScripts('ui/supabase.js', 'ui/version.js');
+importScripts('ui/supabase.js', 'ui/version.js', 'ui/gemini.js');
 
 const SETTINGS_DEFAULTS = {
   maps: null,          // filled in by the content script's learn mode
@@ -107,7 +107,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
     return true;
   }
+  /* Gemini reads a document alongside the extension's own parser. The key
+     stays here and on the settings page; the page only gets the reading. */
+  if (msg && msg.type === 'geminiRead') {
+    geminiRead(msg.doc)
+      .then(data => sendResponse({ ok: true, data }))
+      .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
+    return true;
+  }
 });
+
+async function geminiRead(doc) {
+  const stored = await chrome.storage.local.get(FitonGemini.STORAGE_KEY);
+  const settings = stored[FitonGemini.STORAGE_KEY] || {};
+  if (!settings.enabled) throw new Error('Gemini staat uit');
+  const allowed = await chrome.permissions.contains({ origins: [FitonGemini.ORIGIN] });
+  if (!allowed) throw new Error('Geen toegang tot Gemini: sla de Gemini-instellingen opnieuw op en sta de toegang toe');
+  return FitonGemini.readDocument(settings, doc || {});
+}
 
 const QUEUE_KEY = 'reportQueue';
 const MAX_QUEUE = 50;
