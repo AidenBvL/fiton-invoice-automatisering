@@ -796,6 +796,7 @@
             chassis: null,
             waiting: { price: 62.50, desc: 'Wachturen keuring en lossen (1 uur vrij keuring, 2 uur vrij lossen)' },
             dieselDefault: '13%',   // januari 2026
+            terminalSurchargesNetNet: true,   // terminaltoeslagen gaan net net, as per outlay
             dieselIncluded: 0,
             fixedFuelBase: 0,
             nvwaPerKgLine: true,
@@ -2436,14 +2437,18 @@
         const costCard = (() => {
             if (!costPlan || !costPlan.notes.length) return '';
             const firstOther = carrierRows.length;
-            costPlan.unknown.forEach(l => carrierRows.push(Object.assign(carrierCostAsRevenue(l, nl), { from: l, other: true, carrier: l.creditor || '' })));
+            // in the card's own order, so every box sits beside its own line
+            const boxed = costPlan.notes.map(n => n.line).filter((l, i, all) => all.indexOf(l) === i
+                && (costPlan.unknown.includes(l) || costPlan.passOn.includes(l)));
+            boxed.forEach(l => carrierRows.push(Object.assign(carrierCostAsRevenue(l, nl), { from: l, other: true, carrier: l.creditor || '' })));
             const icon = { used: '✓', covered: '≈', skip: '–', unknown: '?' };
             let k = firstOther;
             const rows = costPlan.notes.map(n => {
                 const l = n.line;
                 const name = esc(chargeFromCostDesc(l.desc) || l.desc || l.ledgerText || '—');
-                const tick = n.kind === 'unknown' && costPlan.unknown.includes(l)
-                    ? `<label class="fip-cc-other"><input type="checkbox" class="cc-use cc-other" data-i="${k}"><input type="hidden" class="cc-price" data-i="${k}" value="${Number(carrierRows[k].price).toFixed(2)}"><input type="hidden" class="cc-desc" data-i="${k++}" value="${esc(carrierRows[k - 1].desc)}"> ${t('net net doorbelasten', 'pass on net net')}</label>` : '';
+                const passOn = costPlan.passOn.includes(l);
+                const tick = (n.kind === 'unknown' && costPlan.unknown.includes(l)) || passOn
+                    ? `<label class="fip-cc-other"><input type="checkbox" class="cc-use cc-other" data-i="${k}"${passOn ? ' checked' : ''}><input type="hidden" class="cc-price" data-i="${k}" value="${Number(carrierRows[k].price).toFixed(2)}"><input type="hidden" class="cc-desc" data-i="${k++}" value="${esc(carrierRows[k - 1].desc)}"> ${t('net net doorbelasten', 'pass on net net')}</label>` : '';
                 return `<div class="fip-costmap is-${n.kind}"><span class="fip-costmap-i">${icon[n.kind]}</span>
                     <span class="fip-costmap-src"><b>${esc(l.creditor || '')}</b> ${name}${l.amount ? ` <span class="fip-price">${money(l.amount)}</span>` : ''}</span>
                     <span class="fip-costmap-to">→ ${esc(n.what)}</span>${tick}</div>`;
@@ -4042,7 +4047,7 @@
     function costsToTemplate(templateType, src, nl, facts) {
         const cfg = CLIENTS[templateType];
         const t = (a, b) => (nl ? a : b);
-        const out = { preset: {}, routeSeed: {}, notes: [], unknown: [] };
+        const out = { preset: {}, routeSeed: {}, notes: [], unknown: [], passOn: [] };
         if (!cfg || !src || !(src.lines || []).length) return out;
         const dests = DESTINATIONS[templateType] || [];
         const findOpt = re => (cfg.options || []).find(o => re.test(o.key) || re.test(o.desc));
@@ -4087,7 +4092,7 @@
                 return note(l, 'used', t(`netto gewicht ${Math.round(kg)} kg`, `net weight ${Math.round(kg)} kg`));
             }
             if (/extra stop|multis[th]op|tweede stop|stop (keurpunt|checkpoint)|keuren te/i.test(text)) {
-                const opt = findOpt(/multis|extra ?stop|multistop|stop/i);
+                const opt = findOpt(/multis[th]op|extra ?stop|stop (keurpunt|checkpoint)/i);
                 if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
                 if (baseHas(/stop/i)) return note(l, 'covered', t('vaste regel in de template', 'fixed line of the template'));
                 return note(l, 'covered', t('zit in het transporttarief', 'included in the transport rate'));
@@ -4097,6 +4102,14 @@
             }
             const isRide = led === LEDGER.trucking.id;      // "ECT Delta NIJKERK Cetem" is the ride, not a surcharge
             if (isRide) sawRide = true;
+            /* An offer that passes the terminal surcharges on net net (Ter
+               Maten): the trucker's terminal lines go over at cost, ticked. */
+            const terminalLine = !isRide && (/\b(rwg|ect|delta|euromax|apm)\b/i.test(d) && /toeslag|surcharge|handling|piek|peak/i.test(d)
+                || /maasvlakte[\s-]*(terminal|toeslag|surcharge)|(toeslag|surcharge)[\s-]*maasvlakte/i.test(d));
+            if (terminalLine && cfg.terminalSurchargesNetNet) {
+                out.passOn.push(l);
+                return note(l, 'used', t('terminaltoeslag, net net volgens de offerte', 'terminal surcharge, net net as per the offer'));
+            }
             /* A trucker's terminal lines, as Lemm writes them:
                  "Delta handlingkosten"  - the box off or back at ECT Delta:
                                            the ECT (Terminal) surcharge, 23,50
@@ -4168,7 +4181,7 @@
            terminal surcharge applies: RWG 31,00, ECT Delta 23,50. Known, it
            decides, and what it does not name is switched off; unknown, the
            cost lines tick what they show and the rest stays as the template has it. */
-        const term = terminalsOf(facts);
+        const term = cfg.terminalSurchargesNetNet ? { names: [] } : terminalsOf(facts);
         if (term.rwg && !out.preset.includeRwg) {
             out.preset.includeRwg = true;
             out.notes.push({ line: { creditor: t('Zending', 'Shipment'), desc: `Terminal ${term.names.join(', ')}`, amount: 0 }, kind: 'used',

@@ -1,5 +1,28 @@
 # Wat er veranderd is
 
+## 9.49.0
+
+**Omzet uit de kosten: nagelopen voor alle klanten.** Dezelfde zending is door
+de template van elke klant gehaald. De regels gelden voor iedereen, elk met de
+eigen tarieven uit de offerte. Twee dingen zijn rechtgezet:
+
+- **Ter Maten:** volgens hun offerte gaan de terminaltoeslagen net net. Een
+  *Delta-toeslag* of *Delta handlingkosten* van de vervoerder gaat daar dus
+  tegen kostprijs door, al aangevinkt, en niet tegen de vaste ECT/RWG-tarieven.
+- **Extra stop keurpunt:** die werd bij Ter Maten aangezien voor het
+  *Geleidedocument per container / stop*. Nu telt alleen een echte tarief-optie
+  (multishop, multistop, extra stop); anders de vaste stopregel van de
+  template, anders zit hij in het transporttarief.
+
+Waar de Delta-toeslag (Surcharge Maasvlakte Terminals) per klant terechtkomt:
+
+| Klant | Delta-toeslag wordt |
+|---|---|
+| VB Food, Dutch Seafood, Eight Swiss Peaks, K+H, Kegge, United Seafood, Vossko | de Maasvlakte-toeslag uit hun offerte |
+| Eurofoodlink, Anduronda | al gefactureerd met hun vaste Maasvlakte-regel |
+| Kuhne + Heitz | zit in het transporttarief |
+| Ter Maten | net net, tegen kostprijs |
+
 ## 9.48.1
 
 **Kuhne + Heitz: Maasvlakte-toeslag zit in het transporttarief.** Een
