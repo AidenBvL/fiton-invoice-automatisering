@@ -101,22 +101,60 @@
       try { json = JSON.parse(body); } catch (e) { /* not JSON: said below */ }
       if (!res.ok) {
         const msg = (json && json.error && json.error.message) || body.slice(0, 200) || res.statusText;
-        throw new Error(`Gemini ${res.status}: ${msg}`);
+        const err = new Error(`Gemini ${res.status}: ${msg}`);
+        err.status = res.status;
+        throw err;
       }
       return json;
     } catch (e) {
-      if (e.name === 'AbortError') throw new Error(`Gemini gaf binnen ${TIMEOUT_MS / 1000} seconden geen antwoord`);
+      if (e.name === 'AbortError') {
+        const err = new Error(`Gemini gaf binnen ${TIMEOUT_MS / 1000} seconden geen antwoord`);
+        err.status = 'timeout';
+        throw err;
+      }
       throw e;
     } finally {
       clearTimeout(timer);
     }
   }
 
+  /* "This model is currently experiencing high demand" (503), a per-minute
+     limit (429), a hiccup on Google's side (500, 504): worth asking again
+     after a pause - and then, still nothing, the reserve model. A wrong key or
+     a document Gemini refuses is not. */
+  const RETRY_STATUS = [429, 500, 503, 504];
+  const RETRY_WAIT_MS = [3000, 8000];
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const modelName = m => String(m || '').replace(/^models\//, '').trim();
+
   /* One document: { base64, mimeType } for a PDF, or { text } for pasted text.
-     Returns the parsed JSON of the schema above. */
+     Returns the parsed JSON of the schema above, with _model: the model that
+     answered. settings.fallbackModel is tried when the main one stays busy. */
   async function readDocument(settings, doc) {
     if (!settings || !settings.apiKey) throw new Error('Geen Gemini API-sleutel ingesteld');
-    const model = String(settings.model || DEFAULT_MODEL).replace(/^models\//, '');
+    const models = [...new Set([modelName(settings.model) || DEFAULT_MODEL, modelName(settings.fallbackModel)].filter(Boolean))];
+    let last = null;
+    for (const model of models) {
+      for (let attempt = 0; attempt <= RETRY_WAIT_MS.length; attempt++) {
+        if (attempt) await sleep(RETRY_WAIT_MS[attempt - 1]);
+        try {
+          const answer = await readWith(model, settings.apiKey, doc);
+          answer._model = model;
+          return answer;
+        } catch (e) {
+          last = e;
+          const busy = RETRY_STATUS.includes(e.status);
+          if (!busy && e.status !== 'timeout') throw e;      // asking again will not help
+          if (e.status === 'timeout') break;                  // 90 s twice over is too long: next model
+        }
+      }
+    }
+    if (models.length > 1) last.message += ` (ook het reservemodel ${models[models.length - 1]} gaf geen antwoord)`;
+    else last.message += ' — stel onder Instellingen → Gemini een reservemodel in';
+    throw last;
+  }
+
+  async function readWith(model, apiKey, doc) {
     const parts = [];
     if (doc.base64) {
       if (doc.base64.length * 0.75 > MAX_INLINE_BYTES) throw new Error('Document te groot om aan Gemini te sturen');
@@ -129,7 +167,7 @@
     parts.push({ text: PROMPT });
     const json = await request(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': settings.apiKey },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         contents: [{ role: 'user', parts }],
         generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: SCHEMA }
