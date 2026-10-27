@@ -1,5 +1,39 @@
 # Wat er veranderd is
 
+## 9.47.0
+
+**Omzet ingevuld uit de kosten van de zending.** Open je de klanttemplate (Start
+template) op een zending waarvan de kosten zijn gelezen, dan vult de extensie
+het venster in aan de hand van die kosten, tegen de prijzen uit de offerte van
+de klant. De kosten zeggen alleen wát er gefactureerd wordt, nooit voor hoeveel.
+Bovenaan staat per kostenregel wat ervan geworden is:
+
+- **✓ ingevuld**:
+  - het keurpunt (*Checkpoint costs, 1st certificate*) → 1 GGB / CHED en
+    gebruik keurpunt;
+  - de NVWA-keuring (19,910 × 13,77) → netto gewicht 19.910 kg;
+  - de rit van de vervoerder → de bestemming, herkend aan de plaatsnaam
+    (*ECT Delta NIJKERK* → Barneveld/Nijkerk/Woudenberg/Hansweert);
+  - het dieselpercentage van de vervoerder bij die rit;
+  - tol en Maut, net net;
+  - de wachturen (opgeteld);
+  - de verzegeling;
+  - ECT/Delta-toeslag en -handling → de ECT-toeslag, één keer, tegen het
+    vaste tarief.
+- **≈ zit al in een tarief**:
+  - voormeldkosten en een extra stop bij het keurpunt zitten in het
+    transporttarief, tenzij de offerte er een eigen tarief voor heeft (zoals
+    de multishop van VB Food);
+  - printen/meegeven van documenten is de afwikkeling documentatie.
+- **– al op de omzet**: invoerrechten die al gefactureerd zijn, worden niet
+  nog eens aangeboden.
+- **? niet in de offerte**: staat onaangevinkt klaar om net net door te belasten.
+
+De kosten van rederijen gaan net net, zoals voorheen. Staan er regels van een
+vervoerder op de zending, dan volgen de ECT- en RWG-toeslag die regels in
+plaats van de standaard van de template. Alles staat in het venster voordat
+er iets geboekt wordt, en is aan te passen.
+
 ## 9.46.0
 
 **Gemini: opnieuw proberen, en een reservemodel.** *Gemini 503: This model is

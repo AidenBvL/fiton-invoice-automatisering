@@ -1841,6 +1841,15 @@
         .fip-spec-row:hover td { background: var(--fip-surface); }
         .fip-spec-row.is-chosen td { background: var(--fip-accent-soft); }
         .fip-cc-row { cursor: default; }
+        .fip-costmap { display: grid; grid-template-columns: 18px minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 8px; align-items: baseline;
+            padding: 5px 0; border-top: 1px solid var(--fip-border); font-size: 12px; }
+        .fip-costmap:first-of-type { border-top: 0; }
+        .fip-costmap-i { font-weight: 700; text-align: center; }
+        .fip-costmap.is-used .fip-costmap-i { color: var(--fip-ok-text, #15803d); }
+        .fip-costmap.is-unknown .fip-costmap-i { color: var(--fip-warn-text); }
+        .fip-costmap.is-covered, .fip-costmap.is-skip { color: var(--fip-muted); }
+        .fip-costmap-src .fip-price { margin-left: 4px; }
+        .fip-cc-other { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; cursor: pointer; }
         .fip-root .fip-cc-row input.cc-desc,
         .fip-root .fip-cc-row input.cc-price { padding: 5px 8px; font-size: 12px; min-width: 0; }
         .fip-root .fip-cc-row input.cc-desc { flex: 1 1 auto; width: auto; }
@@ -2352,8 +2361,25 @@
         const nl = cfg.lang === 'nl';
         const t = (nlText, enText) => (nl ? nlText : enText);
         const presets = loadPresets(templateType);
-        const preset = (presets[0] && presets[0].opts) || {};
+        const stored = (presets[0] && presets[0].opts) || {};
         const exp = expiredRates();
+
+        /* Carrier charges already on this shipment as cost lines, offered as
+           net net revenue lines. Ticked when it is certainly this shipment. */
+        const carrierSrc = carrierCostsForRevenue();
+        const carrierSure = carrierSrc.how === 'live' || carrierSrc.how === 'matched';
+        /* The other costs say what to bill (see REVENUE FROM THE COSTS ON THE
+           SHIPMENT) - only when they are certainly this shipment's. */
+        const costPlan = carrierSure ? costsToTemplate(templateType, carrierSrc, nl) : null;
+        const preset = Object.assign({}, stored);
+        if (costPlan) {
+            const { optionsFromCosts, ...fromCosts } = costPlan.preset;
+            Object.assign(preset, fromCosts);
+            if (optionsFromCosts) {
+                const base = stored.options || Object.fromEntries((cfg.options || []).filter(o => o.defaultQty).map(o => [o.key, o.defaultQty]));
+                preset.options = Object.assign({}, base, optionsFromCosts);
+            }
+        }
 
         const destList = (DESTINATIONS[templateType] || []).map(d => {
             const checked = preset.destIds ? preset.destIds.includes(d.id) : !!d.checked;
@@ -2369,9 +2395,6 @@
         const pv = (key, fallback) => (preset[key] !== undefined ? preset[key] : fallback);
         const ck = (key, fallback) => (pv(key, fallback) ? 'checked' : '');
 
-        /* Carrier charges already on this shipment as cost lines, offered as
-           net net revenue lines. Ticked when it is certainly this shipment. */
-        const carrierSrc = carrierCostsForRevenue();
         /* Expected THC stands in until the carrier's invoice is booked; once
            a real line of that carrier is there, its expected lines are left
            out, or the client pays the THC twice. */
@@ -2380,7 +2403,6 @@
         const carrierLines = carrierAll.filter(l => !isExpectedCost(l.desc) || !invoicedCarriers.has(l.carrier.name));
         const carrierOthers = (carrierSrc.lines || []).length - carrierAll.length;
         const carrierReplaced = carrierAll.length - carrierLines.length;
-        const carrierSure = carrierSrc.how === 'live' || carrierSrc.how === 'matched';
         const carrierRows = carrierLines.map(l => Object.assign(carrierCostAsRevenue(l, nl), { from: l }));
         const carrierAt = carrierSrc.at ? new Date(carrierSrc.at).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' }) : '';
         const carrierWho = carrierSrc.shipmentNo || (carrierSrc.seqs && carrierSrc.seqs[0]) || '';
@@ -2408,6 +2430,31 @@
                         : `<div class="fip-empty">${t('Geen kostenregels van een rederij op deze zending.', 'No cost lines from a carrier on this shipment.')}</div>`}
                         <div class="fip-hint">${t('Gelezen', 'Read')}${carrierWho ? ' ' + t('van zending', 'from shipment') + ' ' + esc(carrierWho) : ''}${carrierAt ? ' ' + t('om', 'at') + ' ' + carrierAt : ''} · ${t('tegen inkoopprijs, op het eigen grootboek', 'at cost, on their own ledger')}${carrierOthers > 0 ? ' · ' + carrierOthers + ' ' + t('andere kostenregel(s) zijn niet van een rederij en worden niet overgenomen', 'other cost line(s) are not from a carrier and are not taken over') : ''}${carrierReplaced > 0 ? ' · ' + carrierReplaced + ' ' + t('regel(s) verwachte kosten overgeslagen: de factuur van die rederij staat er al', 'expected-cost line(s) left out: that carrier has invoiced') : ''}</div>`}
                     </div>`;
+
+        const costCard = (() => {
+            if (!costPlan || !costPlan.notes.length) return '';
+            const firstOther = carrierRows.length;
+            costPlan.unknown.forEach(l => carrierRows.push(Object.assign(carrierCostAsRevenue(l, nl), { from: l, other: true, carrier: l.creditor || '' })));
+            const icon = { used: '✓', covered: '≈', skip: '–', unknown: '?' };
+            let k = firstOther;
+            const rows = costPlan.notes.map(n => {
+                const l = n.line;
+                const name = esc(chargeFromCostDesc(l.desc) || l.desc || l.ledgerText || '—');
+                const tick = n.kind === 'unknown' && costPlan.unknown.includes(l)
+                    ? `<label class="fip-cc-other"><input type="checkbox" class="cc-use cc-other" data-i="${k}"><input type="hidden" class="cc-price" data-i="${k}" value="${Number(carrierRows[k].price).toFixed(2)}"><input type="hidden" class="cc-desc" data-i="${k++}" value="${esc(carrierRows[k - 1].desc)}"> ${t('net net doorbelasten', 'pass on net net')}</label>` : '';
+                return `<div class="fip-costmap is-${n.kind}"><span class="fip-costmap-i">${icon[n.kind]}</span>
+                    <span class="fip-costmap-src"><b>${esc(l.creditor || '')}</b> ${name} <span class="fip-price">${money(l.amount)}</span></span>
+                    <span class="fip-costmap-to">→ ${esc(n.what)}</span>${tick}</div>`;
+            }).join('');
+            return `
+                <div class="fip-card" id="cost-plan">
+                    <div class="fip-card-title">${t('Ingevuld uit de kosten van deze zending', 'Filled in from this shipment\'s costs')}</div>
+                    <div class="fip-hint" style="margin:0 0 8px;">${t('Tegen de prijzen uit de offerte; de kosten zeggen alleen wát er gefactureerd wordt. Controleer en pas aan waar nodig.',
+                        'At the offer prices; the costs only say what is billed. Check and change where needed.')}</div>
+                    ${rows}
+                    <div class="fip-hint">${t('✓ ingevuld · ≈ zit al in een tarief · – al op de omzet · ? niet in de offerte', '✓ filled in · ≈ covered by a rate · – already on the revenue side · ? not in the offer')}</div>
+                </div>`;
+        })();
 
         const optionalDocs = (cfg.options && cfg.options.length) ? `
             <div class="fip-card">
@@ -2440,6 +2487,7 @@
 
             <div class="fip-modal-body">
                 ${exp.transport ? `<div class="fip-banner"><span>⚠</span><div><b>${t('Let op: tariefgeldigheid verlopen.', 'Note: rate validity expired.')}</b> ${t(`Transporttarieven waren geldig t/m ${VALIDITY.transport}.`, `Transport rates were valid until ${VALIDITY.transport}.`)}</div></div>` : ''}
+                ${costCard}
 
                 <div class="fip-card">
                     <div class="fip-card-title">${t('Zending', 'Shipment')}</div>
@@ -2710,7 +2758,7 @@
                     .filter(i => parseFloat(i.value) > 0).length;
             }
             const carrierEl = $('carrier-count');
-            const carrierUsed = document.querySelectorAll('.cc-use:checked').length;
+            const carrierUsed = document.querySelectorAll('.cc-use:checked:not(.cc-other)').length;
             if (carrierEl) carrierEl.textContent = carrierUsed;
             const outlayEl = $('outlay-count');
             if (outlayEl) {
@@ -2740,7 +2788,8 @@
                 const id = cb.value, name = cb.getAttribute('data-name');
                 // A destination the offer quotes a fixed Maut or Tol for starts with it.
                 const dd = (DESTINATIONS[templateType] || []).find(x => x.id === id) || {};
-                const prev = existing[id] || { maut: (dd.maut || 0).toFixed(2), toll: (dd.toll || 0).toFixed(2), diesel: '' };
+                const seed = (costPlan && costPlan.routeSeed[id]) || {};
+                const prev = existing[id] || { maut: (seed.maut || dd.maut || 0).toFixed(2), toll: (seed.toll || dd.toll || 0).toFixed(2), diesel: seed.diesel || '' };
                 return `
                 <div class="fip-route" data-val="${id}" data-name="${esc(name)}">
                     <div class="fip-route-name" title="${esc(name)}">${i + 1}. ${esc(name)}</div>
@@ -3847,7 +3896,16 @@
         // "row(s) 1 - 15 of 22": the rest is on another page of the region
         const count = /(\d+)\s*[-–]\s*(\d+)\s*of\s*(\d+)/i.exec(regionText);
         const partial = !!count && parseInt(count[3], 10) > trs.length;
-        return { lines, partial, columns: Object.keys(colOf) };
+        /* What is on the revenue side already, so a cost that has been
+           invoiced to the client (the duty, often) is not offered again. */
+        const revRegion = [...doc.querySelectorAll('.t-Region')].find(r => {
+            const title = r.querySelector('.t-Region-title');
+            return title && /^(revenues?|omzet|opbrengsten)\b/i.test((title.textContent || '').trim());
+        });
+        const revenueRows = revRegion ? [...revRegion.querySelectorAll('tbody tr')]
+            .map(tr => cellText(tr)).filter(t => moneyIn(t).length && !/^sum\s*:/i.test(t))
+            .map(t => ({ text: t.slice(0, 200), amounts: moneyIn(t) })) : [];
+        return { lines, partial, columns: Object.keys(colOf), revenueRows };
     }
 
     function loadShipmentCosts() {
@@ -3940,6 +3998,164 @@
             : (nl ? 'Extra toeslagen rederij' : 'Extra carrier surcharges'));
         return { ledgerId: ledger.id, ledgerName: ledger.name, desc, qty: line.qty || 1, price: line.price,
                  carrier: line.carrier ? line.carrier.name : '', guessedLedger: !line.ledger };
+    }
+
+    /* =========================================================================
+       REVENUE FROM THE COSTS ON THE SHIPMENT
+       -------------------------------------------------------------------------
+       The costs a shipment carries say most of what the client is billed for:
+       a checkpoint certificate is a CHED and the use of the inspection point,
+       the veterinary inspection gives the net weight, the trucker's line names
+       where the box went, his diesel line the percentage of the month. So the
+       template window starts from them - at the client's own offer prices,
+       never at the cost price; the costs only say WHAT to bill.
+         - a carrier's lines go net net, as before (Rederijkosten uit de inkoop)
+         - what the offer prices: filled in (GGB, NVWA weight, destination,
+           diesel, toll, ECT/RWG, waiting hours, seal, extra stop...)
+         - what the offer's transport rate already covers: left out, and said
+           (extra stop at the checkpoint where the offer has no rate for it,
+           pre-announcement costs, the Delta surcharge and handling beyond the
+           standard ECT surcharge)
+         - what the revenue side already has (the duty, invoiced): left out
+         - anything else: listed, unticked, to pass on net net if wanted
+       Nothing is booked before the window has been seen.
+       ========================================================================= */
+    const COST_STOP_WORDS = new Set(['terminal', 'rotterdam', 'trucking', 'transport', 'naar', 'via', 'keurpunt',
+        'checkpoint', 'empty', 'depot', 'pick', 'hours', 'free', 'vrij', 'lossing', 'unloading', 'uithalen', 'leeg',
+        'retour', 'lokaal', 'delta', 'euromax', 'maasvlakte', 'container', 'kosten', 'costs', 'charges', 'incl', 'excl',
+        'toeslagen', 'surcharges', 'from', 'with', 'hrs', 'uur', 'and', 'the']);
+    const placeWords = text => (normalise(text).match(/[a-zà-ÿ]{4,}/g) || []).filter(w => !COST_STOP_WORDS.has(w));
+
+    function costsToTemplate(templateType, src, nl) {
+        const cfg = CLIENTS[templateType];
+        const t = (a, b) => (nl ? a : b);
+        const out = { preset: {}, routeSeed: {}, notes: [], unknown: [] };
+        if (!cfg || !src || !(src.lines || []).length) return out;
+        const dests = DESTINATIONS[templateType] || [];
+        const findOpt = re => (cfg.options || []).find(o => re.test(o.key) || re.test(o.desc));
+        const baseHas = re => (cfg.base || []).some(b => re.test(b.desc));
+        const options = {};
+        const setOpt = (opt, n) => { options[opt.key] = Math.max(options[opt.key] || 0, n || 1); };
+        const note = (line, kind, what) => out.notes.push({ line, kind, what });
+        let ggb = 0, nettKg = 0, waiting = 0, fuelPct = '', destId = '', toll = 0, maut = 0, sawRide = false;
+        const revAmounts = (src.revenueRows || []).flatMap(r => r.amounts || []);
+        const invoiced = v => revAmounts.some(a => Math.abs(a - v) < 0.005);
+
+        // an expected cost only counts while its creditor has not invoiced
+        const lines = src.lines.filter(l => !l.carrier);
+        const invoicedBy = new Set(lines.filter(l => !isExpectedCost(l.desc)).map(l => creditorKey(l.creditor)));
+        const usable = lines.filter(l => !isExpectedCost(l.desc) || !invoicedBy.has(creditorKey(l.creditor)));
+
+        usable.forEach(l => {
+            const d = chargeFromCostDesc(l.desc) || l.desc || '';
+            const text = `${d} ${l.ledgerText || ''}`;
+            const led = l.ledger ? l.ledger.id : '';
+            const qty = Number(l.qty) || 1, amount = Number(l.amount) || 0;
+            if (led === LEDGER.duty.id || /\b(duty|invoerrecht)/i.test(text)) {
+                if (invoiced(amount)) return note(l, 'skip', t('staat al op de omzet', 'already on the revenue side'));
+                out.preset.outlays = Object.assign(out.preset.outlays || {}, { importDuties: round2(((out.preset.outlays || {}).importDuties || 0) + amount) });
+                return note(l, 'used', t('Invoerrechten, net net', 'Import duties, net net'));
+            }
+            if (led === LEDGER.vat.id) {
+                if (invoiced(amount)) return note(l, 'skip', t('staat al op de omzet', 'already on the revenue side'));
+                out.preset.outlays = Object.assign(out.preset.outlays || {}, { importVat: round2(((out.preset.outlays || {}).importVat || 0) + amount) });
+                return note(l, 'used', t('BTW bij invoer, net net', 'Import VAT, net net'));
+            }
+            if (/certificate|certificaat|checkpoint costs|keurpuntkosten|gebruik keurpunt|use of inspection point/i.test(text)) {
+                const n = Math.max(1, Math.round(qty));
+                ggb += n;
+                return note(l, 'used', t(`${n} GGB / CHED en gebruik keurpunt`, `${n} CHED and use of inspection point`));
+            }
+            if (led === LEDGER.nvwa.id || /veterinary inspection|nvwa|keurloon/i.test(text)) {
+                const price = Number(l.price) || 0;
+                const kg = Math.abs(price - NVWA.rate * 1000) < 0.05 ? qty * 1000
+                         : Math.abs(price - NVWA.rate) < 0.0005 ? qty : amount / NVWA.rate;
+                nettKg += Math.round(kg);
+                return note(l, 'used', t(`netto gewicht ${Math.round(kg)} kg`, `net weight ${Math.round(kg)} kg`));
+            }
+            if (/extra stop|multis[th]op|tweede stop|stop (keurpunt|checkpoint)|keuren te/i.test(text)) {
+                const opt = findOpt(/multis|extra ?stop|multistop|stop/i);
+                if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
+                if (baseHas(/stop/i)) return note(l, 'covered', t('vaste regel in de template', 'fixed line of the template'));
+                return note(l, 'covered', t('zit in het transporttarief', 'included in the transport rate'));
+            }
+            if (/voormeld|pre-?announc|aanmeldkosten/i.test(text)) {
+                return note(l, 'covered', t('zit in het transporttarief', 'included in the transport rate'));
+            }
+            const isRide = led === LEDGER.trucking.id;      // "ECT Delta NIJKERK Cetem" is the ride, not a surcharge
+            if (isRide) sawRide = true;
+            if (!isRide && /\b(ect|delta|euromax)\b/i.test(text)) {
+                out.preset.includeEct = true;
+                return note(l, 'used', t('ECT (Terminal) toeslag, vast tarief', 'ECT (Terminal) surcharge, standard rate'));
+            }
+            if (!isRide && /\brwg\b/i.test(text)) {
+                out.preset.includeRwg = true;
+                return note(l, 'used', t('RWG (Terminal) toeslag, vast tarief', 'RWG (Terminal) surcharge, standard rate'));
+            }
+            if (/maasvlakte/i.test(text) && /toeslag|surcharge/i.test(text)) {
+                const opt = findOpt(/maasvlakte/i);
+                if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
+                return note(l, 'covered', t('zit in het transporttarief', 'included in the transport rate'));
+            }
+            if (led === LEDGER.fuel.id || /diesel|fuel|brandstof/i.test(text)) {
+                const m = /(\d{1,2}(?:[.,]\d+)?)\s*%/.exec(text);
+                if (m) { fuelPct = m[1].replace(',', '.') + '%'; return note(l, 'used', t(`dieseltoeslag ${fuelPct}`, `fuel surcharge ${fuelPct}`)); }
+                return note(l, 'covered', t('dieseltoeslag volgens de template', 'fuel surcharge as in the template'));
+            }
+            if (led === LEDGER.toll.id || /\btol\b|toll|maut/i.test(text)) {
+                // the line's own word decides, not the ledger "Toll/Maut Surcharge"
+                const isMaut = /maut/i.test(d) && !/\btol\b|toll/i.test(d);
+                if (isMaut) maut = round2(maut + amount); else toll = round2(toll + amount);
+                return note(l, 'used', `${isMaut ? 'Maut (DE)' : t('Tol (NL)', 'Toll (NL)')} ${money(amount)}, net net`);
+            }
+            if (led === LEDGER.waiting.id || /wacht|waiting/i.test(text)) {
+                waiting = round2(waiting + qty);
+                return note(l, 'used', t(`${String(qty).replace('.', ',')} wachturen`, `${qty} waiting hours`));
+            }
+            if (/\bseal\b|zegel|verzegel/i.test(text)) {
+                const opt = findOpt(/zegel|seal/i);
+                if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
+            }
+            if (/printing|handing over documents|documents to driver|afwikkeling|customs document/i.test(text)) {
+                const opt = findOpt(/print/i);
+                if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
+                if (baseHas(/afwikkeling|customs document|documentatie/i)) return note(l, 'covered', t('afwikkeling documentatie, vaste regel', 'handling of documents, fixed line'));
+            }
+            if (/gen-?set/i.test(text) && cfg.genset) {
+                out.preset.includeGenset = true;
+                return note(l, 'used', cfg.genset.desc);
+            }
+            if (led === LEDGER.trucking.id || /trucking|transport|vracht|\brit\b/i.test(text)) {
+                const words = placeWords(text);
+                const scored = dests.map(x => ({ x, n: placeWords(`${x.label} ${x.desc}`).filter(w => words.includes(w)).length }))
+                    .filter(s => s.n > 0).sort((a, b) => b.n - a.n);
+                if (scored.length && (scored.length === 1 || scored[0].n > scored[1].n)) {
+                    destId = scored[0].x.id;
+                    return note(l, 'used', `${t('bestemming', 'destination')} ${scored[0].x.label} (${money(scored[0].x.price)})`);
+                }
+                return note(l, 'unknown', t('bestemming niet herkend — kies hem hieronder', 'destination not recognised — pick it below'));
+            }
+            out.unknown.push(l);
+            note(l, 'unknown', t('niet in de offerte', 'not in the offer'));
+        });
+
+        /* A trucker's lines say which terminal the box came off: then the ECT
+           and RWG surcharges follow them, not the template's habit. */
+        if (sawRide) {
+            if (!out.preset.includeEct) out.preset.includeEct = false;
+            if (!out.preset.includeRwg) out.preset.includeRwg = false;
+        }
+        if (ggb) out.preset.ggbEntries = ggb;
+        if (nettKg) out.preset.nettKg = nettKg;
+        if (waiting) out.preset.waitingHours = waiting;
+        if (destId) {
+            out.preset.destIds = [destId];
+            out.routeSeed[destId] = { toll, maut, diesel: fuelPct };
+        } else if (fuelPct) {
+            out.preset.dieselInput = fuelPct;
+        }
+        if (Object.keys(options).length) out.preset.optionsFromCosts = options;
+        return out;
     }
 
     /* =========================================================================
