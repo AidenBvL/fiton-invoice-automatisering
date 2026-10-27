@@ -2370,7 +2370,8 @@
         const carrierSure = carrierSrc.how === 'live' || carrierSrc.how === 'matched';
         /* The other costs say what to bill (see REVENUE FROM THE COSTS ON THE
            SHIPMENT) - only when they are certainly this shipment's. */
-        const costPlan = carrierSure ? costsToTemplate(templateType, carrierSrc, nl) : null;
+        const factsHere = shipmentFactsHere();
+        const costPlan = carrierSure ? costsToTemplate(templateType, carrierSrc, nl, factsHere && factsHere.how === 'matched' ? factsHere : null) : null;
         const preset = Object.assign({}, stored);
         if (costPlan) {
             const { optionsFromCosts, ...fromCosts } = costPlan.preset;
@@ -2443,7 +2444,7 @@
                 const tick = n.kind === 'unknown' && costPlan.unknown.includes(l)
                     ? `<label class="fip-cc-other"><input type="checkbox" class="cc-use cc-other" data-i="${k}"><input type="hidden" class="cc-price" data-i="${k}" value="${Number(carrierRows[k].price).toFixed(2)}"><input type="hidden" class="cc-desc" data-i="${k++}" value="${esc(carrierRows[k - 1].desc)}"> ${t('net net doorbelasten', 'pass on net net')}</label>` : '';
                 return `<div class="fip-costmap is-${n.kind}"><span class="fip-costmap-i">${icon[n.kind]}</span>
-                    <span class="fip-costmap-src"><b>${esc(l.creditor || '')}</b> ${name} <span class="fip-price">${money(l.amount)}</span></span>
+                    <span class="fip-costmap-src"><b>${esc(l.creditor || '')}</b> ${name}${l.amount ? ` <span class="fip-price">${money(l.amount)}</span>` : ''}</span>
                     <span class="fip-costmap-to">→ ${esc(n.what)}</span>${tick}</div>`;
             }).join('');
             return `
@@ -4026,7 +4027,18 @@
         'toeslagen', 'surcharges', 'from', 'with', 'hrs', 'uur', 'and', 'the']);
     const placeWords = text => (normalise(text).match(/[a-zà-ÿ]{4,}/g) || []).filter(w => !COST_STOP_WORDS.has(w));
 
-    function costsToTemplate(templateType, src, nl) {
+    /* The terminal the box came off or went back to, from the container page
+       (Terminal: RWG). Only for the shipment this page belongs to. */
+    function terminalsOf(facts) {
+        const names = ((facts && facts.containers) || []).map(c => String(c.terminal || '')).filter(Boolean);
+        return {
+            names,
+            rwg: names.some(n => /\brwg\b|world gateway/i.test(n)),
+            ect: names.some(n => /\bect\b|delta|euromax/i.test(n))
+        };
+    }
+
+    function costsToTemplate(templateType, src, nl, facts) {
         const cfg = CLIENTS[templateType];
         const t = (a, b) => (nl ? a : b);
         const out = { preset: {}, routeSeed: {}, notes: [], unknown: [] };
@@ -4084,18 +4096,28 @@
             }
             const isRide = led === LEDGER.trucking.id;      // "ECT Delta NIJKERK Cetem" is the ride, not a surcharge
             if (isRide) sawRide = true;
-            if (!isRide && /\b(ect|delta|euromax)\b/i.test(text)) {
-                out.preset.includeEct = true;
-                return note(l, 'used', t('ECT (Terminal) toeslag, vast tarief', 'ECT (Terminal) surcharge, standard rate'));
-            }
-            if (!isRide && /\brwg\b/i.test(text)) {
+            /* A trucker's terminal lines, as Lemm writes them:
+                 "Delta handlingkosten"  - the box off or back at ECT Delta:
+                                           the ECT (Terminal) surcharge, 23,50
+                 "Delta-toeslag"         - a Maasvlakte terminal: the offer's
+                                           Surcharge Maasvlakte Terminals
+                 "RWG toeslag"           - the RWG (Terminal) surcharge, 31,00 */
+            if (!isRide && /\brwg\b/i.test(d)) {
                 out.preset.includeRwg = true;
                 return note(l, 'used', t('RWG (Terminal) toeslag, vast tarief', 'RWG (Terminal) surcharge, standard rate'));
             }
-            if (/maasvlakte/i.test(text) && /toeslag|surcharge/i.test(text)) {
+            if (!isRide && (/\b(ect|delta|euromax)\b/i.test(d) && /handling/i.test(d) || /\bect\b/i.test(d))) {
+                out.preset.includeEct = true;
+                return note(l, 'used', t('ECT Delta (Terminal) toeslag, vast tarief', 'ECT Delta (Terminal) surcharge, standard rate'));
+            }
+            if (!isRide && (/\b(delta|euromax|apm|maasvlakte)\b[\s-]*(toeslag|surcharge)|(toeslag|surcharge)[\s-]*maasvlakte|maasvlakte[\s-]*terminal/i.test(d))) {
                 const opt = findOpt(/maasvlakte/i);
                 if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
-                return note(l, 'covered', t('zit in het transporttarief', 'included in the transport rate'));
+                const fixed = (cfg.base || []).find(b => /maasvlakte/i.test(b.desc));
+                if (fixed) return note(l, 'covered', `${fixed.desc}, ${t('vaste regel', 'fixed line')}`);
+                out.unknown.push(l);
+                return note(l, 'unknown', t('Surcharge Maasvlakte Terminals — deze template heeft er nog geen tarief voor',
+                    'Surcharge Maasvlakte Terminals — this template has no rate for it yet'));
             }
             if (led === LEDGER.fuel.id || /diesel|fuel|brandstof/i.test(text)) {
                 const m = /(\d{1,2}(?:[.,]\d+)?)\s*%/.exec(text);
@@ -4139,9 +4161,22 @@
             note(l, 'unknown', t('niet in de offerte', 'not in the offer'));
         });
 
-        /* A trucker's lines say which terminal the box came off: then the ECT
-           and RWG surcharges follow them, not the template's habit. */
-        if (sawRide) {
+        /* The terminal on the shipment (the container page) says which
+           terminal surcharge applies: RWG 31,00, ECT Delta 23,50. Known, it
+           decides, and what it does not name is switched off; unknown, the
+           cost lines tick what they show and the rest stays as the template has it. */
+        const term = terminalsOf(facts);
+        if (term.rwg && !out.preset.includeRwg) {
+            out.preset.includeRwg = true;
+            out.notes.push({ line: { creditor: t('Zending', 'Shipment'), desc: `Terminal ${term.names.join(', ')}`, amount: 0 }, kind: 'used',
+                what: t('RWG (Terminal) toeslag, vast tarief', 'RWG (Terminal) surcharge, standard rate') });
+        }
+        if (term.ect && !out.preset.includeEct) {
+            out.preset.includeEct = true;
+            out.notes.push({ line: { creditor: t('Zending', 'Shipment'), desc: `Terminal ${term.names.join(', ')}`, amount: 0 }, kind: 'used',
+                what: t('ECT Delta (Terminal) toeslag, vast tarief', 'ECT Delta (Terminal) surcharge, standard rate') });
+        }
+        if (term.names.length && sawRide) {
             if (!out.preset.includeEct) out.preset.includeEct = false;
             if (!out.preset.includeRwg) out.preset.includeRwg = false;
         }

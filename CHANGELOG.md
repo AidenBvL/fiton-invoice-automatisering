@@ -1,5 +1,24 @@
 # Wat er veranderd is
 
+## 9.48.0
+
+**Terminaltoeslagen bij omzet uit de kosten, zoals ze bedoeld zijn.**
+
+| Op de kosten / de zending | Wordt in de omzet |
+|---|---|
+| *Delta handlingkosten* (de container is bij ECT Delta opgehaald of teruggebracht), of *ECT … toeslag* | ECT Delta (Terminal) toeslag €23,50 |
+| Terminal RWG op de zending (containerpagina), of een kostenregel *RWG toeslag* | RWG (Terminal) toeslag €31,00 |
+| *Delta-toeslag* (Maasvlakte-terminal) | de **Surcharge Maasvlakte Terminals** uit de offerte van de klant, tegen het offertetarief, en mee in de dieselbasis van de rit |
+
+- **Terminal bekend:** staat de terminal op de zending (open daarvoor de
+  containerpagina), dan bepaalt die welke terminaltoeslag geldt, en staat de
+  andere uit. De kaart in het venster noemt de terminal.
+- **Terminal onbekend:** dan vinken de kostenregels aan wat ze laten zien,
+  en blijft de rest zoals de template het heeft.
+- **Geen Maasvlakte-tarief:** heeft de template van een klant geen tarief
+  voor de Surcharge Maasvlakte Terminals, dan staat de Delta-toeslag als *?*
+  op de kaart, met die uitleg.
+
 ## 9.47.0
 
 **Omzet ingevuld uit de kosten van de zending.** Open je de klanttemplate (Start
