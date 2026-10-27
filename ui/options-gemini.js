@@ -6,7 +6,8 @@
 
   const $ = id => document.getElementById(id);
   const G = FitonGemini;
-  let current = { enabled: false, apiKey: '', model: G.DEFAULT_MODEL };
+  let current = { enabled: false, apiKey: '', model: G.DEFAULT_MODEL, fallbackModel: '' };
+  let known = [];
 
   function say(text, tone) {
     const el = $('gem-result');
@@ -22,19 +23,28 @@
     badge.classList.toggle('warn', !!current.enabled && !current.apiKey);
   }
 
+  // Preview and experimental models are the first to be "experiencing high demand".
+  const isPreview = name => /preview|exp/i.test(name);
+  const optionLabel = m => (m.label && m.label !== m.name ? `${m.label} (${m.name})` : m.name)
+    + (isPreview(m.name) ? ' · preview' : /latest/i.test(m.name) ? ' · gaat mee naar het nieuwste' : '');
   function fillModels(models) {
-    const sel = $('gemModel');
+    if (models && models.length) known = models.slice();
+    const list = known.slice();
     const want = current.model || G.DEFAULT_MODEL;
-    const list = models && models.length ? models.slice() : [];
-    if (!list.some(m => m.name === want)) list.unshift({ name: want, label: want });
-    sel.innerHTML = list.map(m => `<option value="${m.name}">${m.label && m.label !== m.name ? `${m.label} (${m.name})` : m.name}</option>`).join('');
-    sel.value = want;
+    const reserve = current.fallbackModel || '';
+    [want, reserve].filter(Boolean).forEach(n => { if (!list.some(m => m.name === n)) list.unshift({ name: n, label: n }); });
+    const options = list.map(m => `<option value="${m.name}">${optionLabel(m)}</option>`).join('');
+    $('gemModel').innerHTML = options;
+    $('gemModel').value = want;
+    $('gemFallback').innerHTML = '<option value="">— geen —</option>' + options;
+    $('gemFallback').value = reserve;
   }
 
   const form = () => ({
     enabled: $('gemEnabled').checked,
     apiKey: $('gemKey').value.trim(),
-    model: $('gemModel').value || G.DEFAULT_MODEL
+    model: $('gemModel').value || G.DEFAULT_MODEL,
+    fallbackModel: $('gemFallback').value || ''
   });
 
   // Access to the Gemini address is asked for when it is first needed, not at install.
@@ -62,6 +72,7 @@
     try {
       const list = await G.listModels(key);
       current.model = $('gemModel').value || current.model;
+      current.fallbackModel = $('gemFallback').value || current.fallbackModel;
       fillModels(list);
       say(`${list.length} modellen beschikbaar voor deze sleutel. Kies er een en klik Opslaan.`, 'ok');
     } catch (e) {
@@ -89,7 +100,7 @@
       const sum = (r.transports || []).reduce((a, t) => a + (t.lines || []).reduce((b, l) => b + (Number(l.amount) || 0), 0), 0);
       const ok = lines === 2 && Math.abs(sum - 415) < 0.01;
       say(`${ok ? 'Werkt' : 'Antwoord ontvangen, maar niet zoals verwacht'}: ${lines} regel(s), samen ${sum.toFixed(2).replace('.', ',')}, `
-        + `factuur ${r.invoiceNumber || '?'} · ${s.model} · ${((Date.now() - t0) / 1000).toFixed(1)} s`, ok ? 'ok' : 'err');
+        + `factuur ${r.invoiceNumber || '?'} · ${r._model || s.model}${r._model && r._model !== s.model ? ' (reservemodel)' : ''} · ${((Date.now() - t0) / 1000).toFixed(1)} s`, ok ? 'ok' : 'err');
     } catch (e) {
       say(e.message, 'err');
     }

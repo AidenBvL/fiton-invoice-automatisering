@@ -466,7 +466,14 @@
           <div class="row">
             <label for="gemModel">Model</label>
             <select id="gemModel"></select>
-            <div class="hint">"Modellen ophalen" toont wat deze sleutel mag gebruiken. Een Flash-model is snel en goedkoop.</div>
+            <div class="hint">"Modellen ophalen" toont wat deze sleutel mag gebruiken. Kies een vast Flash-model, geen preview:
+              die zijn het eerst overbelast.</div>
+          </div>
+          <div class="row">
+            <label for="gemFallback">Reservemodel</label>
+            <select id="gemFallback"></select>
+            <div class="hint">Is het model druk ("high demand"), dan probeert de extensie het twee keer opnieuw en daarna dit
+              model. Een Flash-Lite-model is een goede reserve.</div>
           </div>
         </div>
         <div class="bar">

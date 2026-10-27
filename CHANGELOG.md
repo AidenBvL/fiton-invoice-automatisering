@@ -1,5 +1,22 @@
 # Wat er veranderd is
 
+## 9.46.0
+
+**Gemini: opnieuw proberen, en een reservemodel.** *Gemini 503: This model is
+currently experiencing high demand* betekent dat Google op dat moment te weinig
+capaciteit heeft voor dat model; aan de sleutel of de extensie ligt het niet.
+Nu:
+
+- Bij een overbelast model (503), een limiet per minuut (429) of een storing
+  bij Google (500, 504) vraagt de extensie het na 3 en na 8 seconden nog eens.
+- Lukt dat niet, dan gaat ze naar het **reservemodel**, in te stellen onder
+  Instellingen → Gemini. Een Flash-Lite-model is een goede reserve.
+- Een verkeerde sleutel of een document dat Gemini weigert, wordt niet
+  opnieuw geprobeerd.
+
+In de modellenlijst staan previewmodellen nu gemarkeerd: die zijn het eerst
+overbelast. Kies als hoofdmodel een vast Flash-model.
+
 ## 9.45.0
 
 **Gemini leest mee.** Onder Instellingen → **Gemini** zet je het aan, met een
