@@ -636,6 +636,7 @@
             waiting: { price: 69.00, desc: 'Wachturen lossen' },
             dieselDefault: '32%',
             dieselIncluded: 0.15,   // tarieven zijn inclusief 15% dieseltoeslag
+            maasvlakteIncluded: true,   // de Surcharge Maasvlakte Terminals zit in het transporttarief
             fixedFuelBase: 0,
             nvwaPerKgLine: true,    // factuurregel als aantal kg x 0,01377
             nvwaDesc: kg => `NVWA keurloon, netto gewicht: ${kg} kg`,
@@ -4115,6 +4116,8 @@
                 if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
                 const fixed = (cfg.base || []).find(b => /maasvlakte/i.test(b.desc));
                 if (fixed) return note(l, 'covered', `${fixed.desc}, ${t('vaste regel', 'fixed line')}`);
+                if (cfg.maasvlakteIncluded) return note(l, 'covered', t('Surcharge Maasvlakte Terminals zit in het transporttarief',
+                    'Surcharge Maasvlakte Terminals is included in the transport rate'));
                 out.unknown.push(l);
                 return note(l, 'unknown', t('Surcharge Maasvlakte Terminals — deze template heeft er nog geen tarief voor',
                     'Surcharge Maasvlakte Terminals — this template has no rate for it yet'));

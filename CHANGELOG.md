@@ -1,5 +1,12 @@
 # Wat er veranderd is
 
+## 9.48.1
+
+**Kuhne + Heitz: Maasvlakte-toeslag zit in het transporttarief.** Een
+*Delta-toeslag* van de vervoerder (de Surcharge Maasvlakte Terminals) wordt bij
+Kuhne + Heitz niet apart gefactureerd: hun transporttarieven zijn er inclusief.
+Op de kaart staat hij als *≈ zit in het transporttarief*.
+
 ## 9.48.0
 
 **Terminaltoeslagen bij omzet uit de kosten, zoals ze bedoeld zijn.**
