@@ -48,6 +48,25 @@ and a row covering three of them would be findable under none. Every row carries
 the id of the batch it was read in with, and the dashboard folds them back into
 **one dossier per batch**, with the invoices inside it.
 
+### Gemini leest mee (optional)
+
+Settings → **Gemini**: switch it on, paste an API key from Google AI Studio and
+pick a model ("Modellen ophalen" lists what the key may use). Every PDF read in
+then also goes to Gemini, from the service worker, which holds the key
+(`ui/gemini.js`). The import window compares both readings per shipment:
+
+- **the same** → our own reading stays, *Gemini leest hetzelfde ✓*
+- **different, and Gemini's reading holds** (its lines add up to the total, and
+  that total, every amount and every container is printed on the document) →
+  Gemini's reading is used and the differences are listed
+- **different, and it does not hold** → our own reading stays, with the reason
+
+A scanned PDF without text is read by Gemini alone. Either reading can be chosen
+by hand, and booking waits until Gemini has answered. Pasted text is not sent.
+
+Use a key from a Google project **with billing**: on a free key Google may use
+what is sent to improve its products.
+
 ---
 
 ## 3. Cost lines

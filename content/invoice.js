@@ -7759,6 +7759,174 @@
         };
     }
 
+    /* =========================================================================
+       GEMINI READS ALONG
+       -------------------------------------------------------------------------
+       With Gemini switched on (Instellingen > Gemini), every document read in
+       also goes to Gemini, through the service worker, which holds the key.
+       Its answer is put in the same shape as our own reading, checked the same
+       way, and compared with it per transport:
+         - the same          -> our reading stays, "Gemini leest hetzelfde"
+         - different, and Gemini's reading holds (adds up to the total that is
+           printed, every amount and every container on the document)
+                             -> Gemini's reading is used, the differences shown
+         - different, and it does not hold -> our reading stays, and why
+       A scanned PDF, without text for our parser, is read by Gemini alone and
+       can only be checked for adding up. Either reading can be chosen by hand.
+       ========================================================================= */
+    let GEMINI_ON = false;
+    function watchGeminiSetting() {
+        const apply = g => { GEMINI_ON = !!(g && g.enabled && g.apiKey); };
+        try {
+            chrome.storage.local.get('gemini', d => apply(d && d.gemini));
+            chrome.storage.onChanged.addListener((changes, area) => {
+                if (area === 'local' && changes.gemini) apply(changes.gemini.newValue);
+            });
+        } catch (e) { log('Gemini setting unavailable', String(e.message || e)); }
+    }
+
+    function geminiAsk(doc) {
+        return new Promise((resolve, reject) => {
+            try {
+                chrome.runtime.sendMessage({ type: 'geminiRead', doc }, res => {
+                    const err = chrome.runtime.lastError;
+                    if (err) return reject(new Error(err.message));
+                    if (!res || !res.ok) return reject(new Error((res && res.error) || 'geen antwoord'));
+                    resolve(res.data);
+                });
+            } catch (e) { reject(e); }
+        });
+    }
+
+    const aiNumber = v => (v === null || v === undefined || v === '' || !isFinite(Number(v))) ? null : Number(v);
+    const squashId = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+    /* Gemini's answer in the shape of parseInvoiceRows' result. base is our
+       own reading of the same document, for what Gemini does not give: the
+       marks the sender is recognised by, and the creditor found. */
+    function fromGemini(ai, text, base) {
+        const docModality = modalityFromWords(text || '');
+        const groups = [];
+        (ai && ai.transports || []).forEach(t => {
+            const cn = squashId(t.containerNumber);
+            const unitC = cn ? (unitIn(cn) || (isContainerNo(cn) ? { kind: 'container', value: cn, text: cn } : null)) : null;
+            const bl = squashId(t.billOfLading);
+            const unit = unitC || (bl ? { kind: 'bl', value: bl, text: bl } : null);
+            const ref = (String(t.shipmentNumber || '').match(/[123]002\d{6}/) || [])[0] || '';
+            const lines = (t.lines || []).map(l => {
+                const amount = round2(aiNumber(l.amount) || 0);
+                let qty = aiNumber(l.quantity), price = aiNumber(l.unitPrice);
+                if (!(qty && price !== null && Math.abs(qty * price - amount) < 0.02)) { qty = 1; price = amount; }
+                return { desc: String(l.description || '').replace(/\s+/g, ' ').trim() || 'Kosten volgens factuur',
+                         qty: round3(qty), unitPrice: round2(price), amount, row: '', sheet: 0, isTransportRow: false, fromGemini: true };
+            }).filter(l => l.amount);
+            if (!lines.length) return;
+            const g = { container: unit && unit.kind === 'container' ? unit.value : '', unit, ref, heading: '', lines, containers: [] };
+            const key = unitKey(g) || g.ref;
+            const same = key && groups.find(x => (unitKey(x) || x.ref) === key);
+            if (same) same.lines.push(...lines); else groups.push(g);
+        });
+        groups.forEach(g => {
+            g.total = round2(g.lines.reduce((sum, l) => sum + l.amount, 0));
+            g.subtotal = null;
+            g.modality = modalityOf(g, docModality);
+        });
+        const supplier = (ai && ai.supplier) || {};
+        let result = {
+            transports: groups,
+            calcTotal: round2(groups.reduce((sum, g) => sum + g.total, 0)),
+            statedTotal: aiNumber(ai && ai.totalExclVat) !== null ? round2(aiNumber(ai.totalExclVat)) : null,
+            invoiceNo: String((ai && ai.invoiceNumber) || '').trim(),
+            isCredit: false, skippedVat: round2(aiNumber(ai && ai.vatAmount) || 0),
+            marks: (base && base.marks) || [],
+            creditor: (base && base.creditor)
+                || detectCreditor([supplier.name, supplier.vatNumber, supplier.iban].filter(Boolean).join('\n')) || null,
+            currency: String((ai && ai.currency) || '').toUpperCase().trim(),
+            supplierName: String(supplier.name || ''),
+            viaGemini: true
+        };
+        if (ai && ai.isCreditNote) {
+            result = asCreditNote(result);
+            result.isCredit = true;
+            // printed as a negative total, or as a positive one on a credit note
+            if (result.calcTotal < 0 && result.statedTotal > 0) result.statedTotal = -result.statedTotal;
+        } else {
+            result.isCredit = groups.length > 0 && groups.every(g => g.lines.every(l => l.amount < 0));
+        }
+        const st = result.statedTotal;
+        result.confidence = !groups.length ? 'none' : st === null ? 'unverified'
+            : Math.abs(result.calcTotal - st) < 0.02 ? 'exact' : 'mismatch';
+        result.note = result.confidence === 'mismatch'
+            ? `Gemini's regels tellen op tot ${money(result.calcTotal)}, het totaal is ${money(st)}.` : '';
+        return result;
+    }
+
+    /* What makes Gemini's reading not good enough to take over. A language
+       model can invent a line or misread a digit; with the document's text to
+       hand, every amount it names must be printed there, and every container. */
+    function checkGemini(p, text, own) {
+        const problems = [];
+        const raw = String(text || '');
+        const hasText = /\d[.,]\d{2}\b/.test(raw);
+        if (!p.transports.length) problems.push('Gemini vond geen kostenregels');
+        if (p.currency && p.currency !== 'EUR') problems.push(`bedragen in ${p.currency}, niet in EUR`);
+        if (p.statedTotal === null) problems.push('Gemini noemt geen factuurtotaal');
+        else if (p.confidence !== 'exact') problems.push(`de regels tellen op tot ${money(p.calcTotal)}, het totaal is ${money(p.statedTotal)}`);
+        if (hasText) {
+            const printed = new Set((raw.match(/\d[\d.,]*/g) || []).map(t => parseAmount(t))
+                .filter(v => isFinite(v)).map(v => Math.abs(v).toFixed(2)));
+            const onPage = v => printed.has(Math.abs(v).toFixed(2));
+            if (p.statedTotal !== null && !onPage(p.statedTotal)) problems.push(`het totaal ${money(p.statedTotal)} staat niet op het document`);
+            const missing = p.transports.flatMap(t => t.lines).filter(l => !onPage(l.amount));
+            if (missing.length) problems.push(`${missing.length === 1 ? 'een bedrag staat' : missing.length + ' bedragen staan'} niet op het document (${missing.slice(0, 3).map(l => money(l.amount)).join(', ')})`);
+            /* On the document: in one piece, or found there by our own parser,
+               or - a container wrapped over two lines, Hurkens' "/ MSGU" and
+               "917592/6" - its letters and its digits each. */
+            const flat = squashId(raw);
+            const ownIds = new Set(((own && own.transports) || []).flatMap(t => [t.container, t.ref]).filter(Boolean).map(squashId));
+            const printedId = id => {
+                const v = squashId(id);
+                if (flat.includes(v) || ownIds.has(v)) return true;
+                const m = /^([A-Z]{4})(\d{7})$/.exec(v);
+                return !!m && flat.includes(m[1]) && raw.replace(/\D/g, ' ').replace(/\s+/g, '').includes(m[2]);
+            };
+            p.transports.forEach(t => {
+                [t.container, t.ref].filter(Boolean).forEach(id => {
+                    if (!printedId(id)) problems.push(`${id} staat niet op het document`);
+                });
+            });
+        } else {
+            // a scan: the check digit is the only proof the container was read right
+            p.transports.forEach(t => {
+                if (t.container && !containerCheckDigitOk(t.container)) problems.push(`containernummer ${t.container} klopt niet (controlecijfer)`);
+            });
+        }
+        return problems;
+    }
+
+    /* Where the two readings part, per transport. Two transports are the same
+       when they share a container, unit or shipment number. */
+    function compareReadings(own, ai) {
+        const diffs = [];
+        const ids = t => [t.container, t.unit && t.unit.value, t.ref].filter(Boolean).map(squashId);
+        const label = t => transportName(t) || t.ref || 'zonder container of zending';
+        const amounts = t => t.lines.map(l => round2(l.amount).toFixed(2)).sort().join('|');
+        const left = (own.transports || []).slice();
+        (ai.transports || []).forEach(t => {
+            const mine = ids(t);
+            let k = left.findIndex(o => { const theirs = ids(o); return mine.length ? mine.some(x => theirs.includes(x)) : !theirs.length; });
+            if (k < 0) { diffs.push(`${label(t)} (${money(t.total)}) staat alleen in Gemini's lezing`); return; }
+            const o = left.splice(k, 1)[0];
+            if (Math.abs(o.total - t.total) >= 0.02) diffs.push(`${label(t)}: eigen lezing ${money(o.total)}, Gemini ${money(t.total)}`);
+            else if (amounts(o) !== amounts(t)) diffs.push(`${label(t)}: zelfde totaal, andere regels (${o.lines.length} tegen ${t.lines.length})`);
+        });
+        left.forEach(o => diffs.push(`${label(o)} (${money(o.total)}) staat alleen in de eigen lezing`));
+        if (own.invoiceNo && ai.invoiceNo && squashId(own.invoiceNo) !== squashId(ai.invoiceNo)) {
+            diffs.push(`factuurnummer: eigen lezing ${own.invoiceNo}, Gemini ${ai.invoiceNo}`);
+        }
+        return diffs;
+    }
+
     function parseServiceSpec(text) {
         return parseInvoiceRows(rowsFromText(text));
     }
@@ -8012,9 +8180,13 @@
                         ? { name: file.name, base64: bytesToBase64(read.bytes) } : null;
                     // the rows stay with the document: to read again, or to teach its layout
                     const extra = { size: file.size, rows: read.rows, imageHashes: read.imageHashes || [] };
+                    const geminiDoc = read.bytes ? { base64: (keep && keep.base64) || bytesToBase64(read.bytes), mimeType: 'application/pdf' }
+                                                 : { text: read.text };
                     if (!parsed.transports.length) {
-                        docs.push(Object.assign(makeDoc(file.name, 'file', parsed, keep), extra,
-                            { error: 'Geen kostenregels herkend in dit document. Wijs de opmaak aan, dan leert de extensie deze afzender.' }));
+                        const doc = Object.assign(makeDoc(file.name, 'file', parsed, keep), extra,
+                            { error: 'Geen kostenregels herkend in dit document. Wijs de opmaak aan, dan leert de extensie deze afzender.' });
+                        docs.push(doc);
+                        startGemini(doc, geminiDoc, read.text);
                         failed++;
                     } else {
                         const doc = Object.assign(makeDoc(file.name, 'file', parsed, keep), extra);
@@ -8029,11 +8201,19 @@
                             parsed.transports.forEach(tr => { tr.pick = false; });
                         }
                         docs.push(doc);
+                        startGemini(doc, geminiDoc, read.text);
                     }
                 } catch (err) {
                     log('PDF read failed', { file: file.name, error: err.message });
-                    docs.push(Object.assign(makeDoc(file.name, 'file', { transports: [] }, null),
-                        { size: file.size, error: 'Lezen mislukt: ' + err.message }));
+                    /* A scan has no text for our parser, but Gemini reads the
+                       page itself. */
+                    let bytes = null;
+                    if (GEMINI_ON && /\.pdf$/i.test(file.name)) { try { bytes = await file.arrayBuffer(); } catch (e) { bytes = null; } }
+                    const keep = bytes && bytes.byteLength <= MAX_REPORT_DOC_BYTES ? { name: file.name, base64: bytesToBase64(bytes) } : null;
+                    const doc = Object.assign(makeDoc(file.name, 'file', { transports: [] }, keep),
+                        { size: file.size, error: 'Lezen mislukt: ' + err.message });
+                    docs.push(doc);
+                    if (bytes) startGemini(doc, { base64: (keep && keep.base64) || bytesToBase64(bytes), mimeType: 'application/pdf' }, '');
                     failed++;
                 }
                 renderDocs();
@@ -8102,6 +8282,7 @@
             if (d.parsed.isCredit) bits.push(d.parsed.creditByTitle ? 'creditnota — bedragen als negatief geboekt' : 'creditnota');
             if (d.parsed.skippedVat) bits.push(`btw ${money(d.parsed.skippedVat)} niet geboekt`);
             if (d.parsed.edited) bits.push('handmatig aangepast');
+            if (d.parsed.viaGemini) bits.push('gelezen door Gemini');
             if (d.duplicateOf) bits.push('dubbel ingelezen');
             if (guessed) bits.push(`${guessed} regel(s) zonder zeker grootboek`);
             return esc(bits.join(' · ')) + (d.parsed.confidence === 'exact'
@@ -8120,6 +8301,7 @@
                         <button type="button" class="fip-doc-del" data-del="${d.id}" title="Verwijderen">&times;</button>
                     </div>
                     ${d.error ? `<div class="fip-hint">${esc(d.error)}</div>` : ''}
+                    ${geminiHint(d)}
                     ${d.parsed.viaLayout ? `<div class="fip-hint">Gelezen met de aangeleerde opmaak van deze crediteur.</div>` : ''}
                     ${d.parsed.invoiceNoLearned ? `<div class="fip-hint">Factuurnummer gelezen op de plek die deze crediteur eerder liet zien.</div>` : ''}
                     ${!d.error && !d.invoiceNo ? `<div class="fip-hint" style="color:var(--fip-warn-text)">Geen factuurnummer gevonden. Typ het in: bij het boeken onthoudt de extensie waar het stond.</div>` : ''}
@@ -8151,16 +8333,118 @@
             });
         }
 
+        /* ---------- Gemini reads along (see GEMINI READS ALONG) ----------
+           A few documents at a time: a stack of thirty would otherwise hit
+           the per-minute limit of a key all at once. */
+        let geminiBusy = 0;
+        const geminiLine = [];
+        const geminiNext = () => {
+            while (geminiBusy < 3 && geminiLine.length) {
+                const job = geminiLine.shift();
+                geminiBusy++;
+                job().finally(() => { geminiBusy--; geminiNext(); });
+            }
+        };
+        function startGemini(d, payload, text) {
+            if (!GEMINI_ON || !payload) return;
+            d.ai = { status: 'pending' };
+            d.aiText = String(text || '');
+            geminiLine.push(async () => {
+                try {
+                    settleGemini(d, await geminiAsk(payload));
+                } catch (e) {
+                    log('Gemini read failed', { file: d.name, error: String(e.message || e) });
+                    d.ai = { status: 'error', error: String(e.message || e) };
+                }
+                if (!docs.includes(d) || !overlay.isConnected) return;
+                renderDocs(); renderResults(); renderStatus();
+            });
+            geminiNext();
+        }
+        function settleGemini(d, answer) {
+            const own = d.parsed;
+            d.ownParsed = own;
+            d.ownError = d.error || null;
+            d.ownInvoiceNo = d.invoiceNo;
+            const ai = fromGemini(answer, d.aiText, own);
+            const problems = checkGemini(ai, d.aiText, own);
+            const diffs = compareReadings(own, ai);
+            d.aiParsed = ai;
+            const ownHas = (own.transports || []).length > 0;
+            if (ownHas && !diffs.length) { d.ai = { status: 'agree' }; return; }
+            if (!problems.length) {
+                d.ai = { status: ownHas ? 'replaced' : 'only', diffs, ownExact: own.confidence === 'exact', scan: !/\d[.,]\d{2}\b/.test(d.aiText) };
+                useReading(d, 'ai');
+                return;
+            }
+            d.ai = { status: ownHas ? 'kept' : 'failed', diffs, problems };
+        }
+        /* Either reading, chosen by the comparison or by hand. */
+        function useReading(d, which) {
+            const p = which === 'ai' ? d.aiParsed : d.ownParsed;
+            if (!p) return;
+            d.parsed = p;
+            d.reading = which;
+            d.error = p.transports.length ? null : (which === 'ai' ? 'Gemini vond geen kostenregels' : d.ownError);
+            if (which === 'ai') {
+                const printed = !d.aiText || squashId(d.aiText).includes(squashId(p.invoiceNo));
+                if (p.invoiceNo && (!d.invoiceNo || printed)) d.invoiceNo = p.invoiceNo;
+                if (!d.creditorSeq && p.creditor) {
+                    d.creditorSeq = p.creditor.seq || '';
+                    d.creditorName = p.creditor.name || '';
+                    d.creditorHint = `Herkend via Gemini: ${p.creditor.name}`;
+                }
+            } else if (d.ownInvoiceNo !== undefined) {
+                d.invoiceNo = d.ownInvoiceNo;
+            }
+            const onThisPage = tr => [tr.ref, transportName(tr)].some(v => v && pageText.includes(v));
+            const anyOnPage = p.transports.some(onThisPage);
+            p.transports.forEach(tr => {
+                tr.onPage = onThisPage(tr);
+                tr.pick = d.duplicateOf ? false : (anyOnPage ? tr.onPage : true);
+            });
+            applyLearnedLedgers(d);
+        }
+        function geminiHint(d) {
+            const a = d.ai;
+            if (!a) return '';
+            const list = xs => xs && xs.length ? ' ' + xs.slice(0, 4).map(esc).join('; ') + (xs.length > 4 ? ` (en nog ${xs.length - 4})` : '') + '.' : '';
+            const btn = (which, label) => ` <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-reading="${d.id}|${which}">${label}</button>`;
+            const line = (tone, html) => `<div class="fip-hint fip-gemini"${tone ? ` style="color:var(--fip-${tone}-text)"` : ''}>✧ ${html}</div>`;
+            const manual = d.reading && d.readingByHand ? ' (zelf gekozen)' : '';
+            switch (a.status) {
+                case 'pending': return line('', 'Gemini leest mee…');
+                case 'agree':   return line('', 'Gemini leest hetzelfde ✓');
+                case 'error':   return line('warn', `Gemini kon niet meelezen: ${esc(a.error)}. De eigen lezing staat.`);
+                case 'only':    return line('warn', (a.scan ? 'Gescande PDF: gelezen door Gemini. ' : 'Alleen Gemini vond kostenregels. ')
+                    + 'De regels tellen op tot het totaal. ' + (a.scan ? 'Zonder tekst kon niet worden nagekeken of elk bedrag op de factuur staat — controleer de regels.' : ''));
+                case 'replaced': return d.reading === 'ai'
+                    ? line('warn', `Gemini las het anders en dat klopt met de factuur: Gemini's lezing staat${manual}.${list(a.diffs)}`
+                        + (a.ownExact ? ' Ook de eigen lezing klopte met een totaal — kijk na welke juist is.' : '') + btn('own', 'Eigen lezing gebruiken'))
+                    : line('warn', `Eigen lezing staat${manual}; Gemini las het anders.${list(a.diffs)}` + btn('ai', "Gemini's lezing gebruiken"));
+                case 'kept': return d.reading === 'ai'
+                    ? line('warn', `Gemini's lezing staat${manual}, al klopt die niet:${list(a.problems)}` + btn('own', 'Eigen lezing gebruiken'))
+                    : line('', `Gemini las het anders, maar die lezing klopt niet:${list(a.problems)} De eigen lezing staat.` + btn('ai', "Gemini's lezing gebruiken"));
+                case 'failed': return d.reading === 'ai'
+                    ? line('warn', `Gemini's lezing staat${manual}, al klopt die niet:${list(a.problems)}` + btn('own', 'Eigen lezing gebruiken'))
+                    : line('warn', `Ook Gemini kwam er niet uit:${list(a.problems)}` + (d.aiParsed && d.aiParsed.transports.length ? btn('ai', "Gemini's lezing toch gebruiken") : ''));
+                default: return '';
+            }
+        }
+
         /* ---------- reading again for another creditor ----------
            A creditor picked by hand may have a taught layout; then the
            document is read with it, as it would have been had the sender been
            recognised. */
-        function reReadForCreditor(d) {
+        function reReadForCreditor(d, taught) {
             if (!d.rows) return;
             const seq = String(d.creditorSeq || '');
             const tpl = seq && LAYOUT_TEMPLATES[seq];
-            if (!tpl && !d.parsed.viaLayout && !INVOICE_SPOTS[seq]) return;
+            if (!tpl && !(d.ownParsed || d.parsed).viaLayout && !INVOICE_SPOTS[seq]) return;
             const parsed = parseInvoiceRows(d.rows, d.imageHashes || [], { creditorSeq: seq });
+            // Gemini's reading in use stays in use; a layout just taught is the person's own choice
+            if (d.reading === 'ai' && !taught) { d.ownParsed = parsed; return; }
+            if (d.reading === 'ai') { d.reading = 'own'; d.ownParsed = parsed; }
             if (parsed.invoiceNoLearned) d.invoiceNo = parsed.invoiceNo;
             parsed.transports.forEach(tr => { tr.pick = !d.duplicateOf; });
             d.parsed = parsed;
@@ -8324,7 +8608,7 @@
                 d.creditorSeq = seq;
                 d.creditorName = name;
                 d.creditorHint = `Gekozen: ${name} · gelezen met de aangeleerde opmaak`;
-                reReadForCreditor(d);
+                reReadForCreditor(d, true);
                 log('Layout taught', { seq, tpl: LAYOUT_TEMPLATES[seq] });
                 done();
                 renderDocs(); renderResults(); renderStatus();
@@ -8535,8 +8819,10 @@
                 ? `Boek ${chosen.length} zending${chosen.length === 1 ? '' : 'en'}`
                 : 'Boek selectie';
             const blocked = unverified().length && !($('spec-override') && $('spec-override').checked);
-            $('spec-submit').disabled = !chosen.length || !!blocked;
+            const waiting = docs.some(d => d.ai && d.ai.status === 'pending');
+            $('spec-submit').disabled = !chosen.length || !!blocked || waiting;
             if (blocked && chosen.length) $('spec-submit').textContent = 'Controle vereist';
+            if (waiting) $('spec-submit').textContent = 'Wachten op Gemini…';
         }
 
         function paintConfidence() {
@@ -8617,6 +8903,13 @@
             if (del) { removeDoc(del); return; }
             const teach = e.target.getAttribute && e.target.getAttribute('data-teach');
             if (teach) { const d = docs.find(x => x.id === teach); if (d) teachLayout(d); return; }
+            const reading = e.target.getAttribute && e.target.getAttribute('data-reading');
+            if (reading) {
+                const [id, which] = reading.split('|');
+                const d = docs.find(x => x.id === id);
+                if (d) { useReading(d, which); d.readingByHand = true; renderDocs(); renderResults(); renderStatus(); }
+                return;
+            }
             if (e.target.id === 'spec-override') { refreshFooter(); return; }
             if (e.target.id === 'spec-all-check') {
                 const on = e.target.checked;
@@ -8751,7 +9044,9 @@
                     docId: d.id, docName: d.name, invoiceNo: d.invoiceNo,
                     creditorSeq: d.creditorSeq, creditorName: d.creditorName,
                     amount: d.parsed.calcTotal, statedTotal: d.parsed.statedTotal != null ? d.parsed.statedTotal : null,
-                    confidence: d.parsed.confidence || ''
+                    confidence: d.parsed.confidence || '',
+                    readBy: d.parsed.viaGemini ? 'gemini' : 'parser',
+                    gemini: d.ai ? d.ai.status : ''
                 })),
                 items: pairs.map(({ doc, tr }) => Object.assign({}, tr, {
                     status: 'pending',
@@ -10867,6 +11162,7 @@
     try { localStorage.removeItem('fiton_hide_automap'); } catch (e) {}   // no longer used
     log(`FitOn invoice automation v${VERSION} loading`);
     installDebugApi();
+    watchGeminiSetting();
 
     // Settings live in chrome.storage.sync so they follow the user between
     // machines. Paint with the built-in defaults, then repaint once they arrive.

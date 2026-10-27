@@ -1,5 +1,39 @@
 # Wat er veranderd is
 
+## 9.45.0
+
+**Gemini leest mee.** Onder Instellingen → **Gemini** zet je het aan, met een
+API-sleutel uit Google AI Studio en een model naar keuze. "Modellen ophalen"
+toont welke modellen de sleutel mag gebruiken. Daarna leest Gemini elke
+ingelezen PDF naast de eigen lezing van de extensie, en vergelijkt het
+inleesvenster de twee per zending (bedragen, totalen en factuurnummer):
+
+- **Hetzelfde** → de eigen lezing blijft staan: *Gemini leest hetzelfde ✓*.
+- **Anders, en Gemini's lezing klopt** → Gemini neemt het over, en je ziet
+  wat er anders was: *MRSU4553206: eigen lezing €388,89, Gemini €370,89*.
+  "Klopt" betekent:
+  - de regels tellen op tot het totaal;
+  - dat totaal staat op de factuur;
+  - elk bedrag en elke container staat ook op de factuur.
+- **Anders, maar Gemini's lezing klopt niet** → de eigen lezing blijft staan,
+  met de reden: *2 bedragen staan niet op het document (€433,00, €107,00)*.
+  Zo kan een verzonnen of verkeerd gelezen bedrag nooit stilletjes worden
+  geboekt.
+- **Gescande PDF** → zonder tekst kan de extensie zelf niets lezen; dan leest
+  Gemini hem alleen. Er kan dan alleen worden nagekeken of de regels optellen
+  tot het totaal, en dat staat erbij.
+
+Met een knop kies je zelf de andere lezing. **Boek selectie** wacht tot Gemini
+heeft geantwoord. Kan Gemini niet meelezen (geen verbinding, limiet bereikt),
+dan staat de eigen lezing, met de melding waarom. Gemini leest drie documenten
+tegelijk, zodat een stapel facturen de limiet van een sleutel niet in één keer
+raakt.
+
+De sleutel staat alleen in je eigen browser en wordt alleen door de
+achtergrond van de extensie gebruikt, niet door de FitOn-pagina. Gebruik een
+sleutel van een Google-project **met facturering**: op een gratis sleutel mag
+Google wat je stuurt gebruiken om zijn producten te verbeteren.
+
 ## 9.44.0
 
 **Vijf nieuwe klanten in de templates**, uit hun offertes:

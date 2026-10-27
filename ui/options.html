@@ -70,7 +70,7 @@
 
   /* ---- fields ---- */
   label { display:block; font-size:12px; color:var(--muted); margin-bottom:5px; font-weight:500; }
-  input[type=text], input[type=number], select, textarea {
+  input[type=text], input[type=password], input[type=number], select, textarea {
     width:100%; padding:8px 10px; border:1px solid var(--border-strong); border-radius:8px;
     font:inherit; font-size:13px; background:var(--surface); color:var(--text);
     transition:border-color .12s, box-shadow .12s;
@@ -220,6 +220,7 @@
     <a href="#learned" data-page="learned"><span class="ico">✦</span>Geleerd <span class="badge" id="learn-state">–</span></a>
     <div class="group">Koppelingen</div>
     <a href="#dashboard" data-page="dashboard"><span class="ico">◫</span>Dashboard <span class="badge warn" id="dash-state">niet gekoppeld</span></a>
+    <a href="#gemini" data-page="gemini"><span class="ico">✧</span>Gemini <span class="badge" id="gem-state">uit</span></a>
     <a href="#updates" data-page="updates"><span class="ico">↻</span>Updates <span class="badge" id="ver-state">–</span></a>
     <div class="group">Beheer</div>
     <a href="#advanced" data-page="advanced"><span class="ico">⚙</span>Geavanceerd</a>
@@ -441,6 +442,49 @@
       </details>
     </section>
 
+    <!-- ================= GEMINI ================= -->
+    <section class="page" id="page-gemini" data-page="gemini">
+      <div class="page-head">
+        <h2>Gemini leest mee</h2>
+        <p>Elke factuur wordt gelezen door de extensie zelf. Staat Gemini aan, dan leest Gemini dezelfde PDF ernaast en
+          vergelijkt de extensie de twee lezingen per zending: bedragen, totalen en factuurnummer. Komen ze overeen, dan
+          blijft de eigen lezing staan. Wijken ze af en klopt Gemini's lezing wél met het totaal op de factuur, dan neemt
+          Gemini het over en zie je wat er anders was. Een gescande PDF zonder tekst leest Gemini alleen. Er wordt nooit
+          iets geboekt voordat je het in het inleesvenster hebt gezien.</p>
+      </div>
+      <div class="card">
+        <div class="row">
+          <label class="check"><input type="checkbox" id="gemEnabled"> Gemini laten meelezen bij het inlezen van facturen</label>
+        </div>
+        <div class="grid" style="margin-top:12px;">
+          <div class="row">
+            <label for="gemKey">API-sleutel</label>
+            <input type="password" id="gemKey" placeholder="AIza…" autocomplete="off">
+            <div class="hint">Aan te maken in <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.
+              Staat alleen in deze browser.</div>
+          </div>
+          <div class="row">
+            <label for="gemModel">Model</label>
+            <select id="gemModel"></select>
+            <div class="hint">"Modellen ophalen" toont wat deze sleutel mag gebruiken. Een Flash-model is snel en goedkoop.</div>
+          </div>
+        </div>
+        <div class="bar">
+          <button class="primary" id="gem-save" type="button">Opslaan</button>
+          <button class="ghost" id="gem-models" type="button">Modellen ophalen</button>
+          <button class="ghost" id="gem-test" type="button">Verbinding testen</button>
+        </div>
+        <div class="status" id="gem-result" style="margin-top:10px;"></div>
+      </div>
+      <div class="card">
+        <h3>Wat er met de facturen gebeurt</h3>
+        <p class="lead">De PDF gaat naar Google om gelezen te worden. Op een <b>gratis</b> sleutel mag Google wat je stuurt
+          gebruiken om zijn producten te verbeteren; voor facturen van klanten en leveranciers is dat niet de bedoeling.
+          Gebruik een sleutel van een project <b>met facturering</b> (betaald): dan gebruikt Google de facturen daar niet
+          voor. Een factuur kost met een Flash-model doorgaans minder dan een cent tot enkele centen.</p>
+      </div>
+    </section>
+
     <!-- ================= UPDATES ================= -->
     <section class="page" id="page-updates" data-page="updates">
       <div class="page-head">
@@ -541,5 +585,7 @@
 <script src="options-nav.js"></script>
 <script src="options-expected.js"></script>
 <script src="options-learned.js"></script>
+<script src="gemini.js"></script>
+<script src="options-gemini.js"></script>
 </body>
 </html>
