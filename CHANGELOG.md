@@ -1,5 +1,25 @@
 # Wat er veranderd is
 
+## 9.49.1
+
+**OOCL: factuurnummer aanwijzen en lezen.** Bij *Opmaak aanwijzen* kon je het
+factuurnummer van OOCL niet aanklikken. Er waren twee oorzaken:
+
+- **Label op dezelfde regel.** OOCL zet *INVOICE NO.* anderhalve punt lager
+  dan het nummer. Op het papier is dat dezelfde regel, maar voor de extensie
+  een andere. Ze zocht het label alleen links of boven het nummer. Nu kijkt
+  ze ook op de regels die op dezelfde hoogte staan, bij het aanwijzen én bij
+  het lezen van de volgende factuur.
+- **Nummer met een spatie.** OOCL drukt *513 26425LK* voor 51326425LK. De
+  stukken met cijfers worden nu aan elkaar gezet; een woord ervoor, zoals
+  *Nr. 5047969*, hoort er niet bij.
+
+De gewone lezing vindt het OOCL-nummer nu ook zelf, zonder aanwijzen.
+
+**Aangeleerde opmaak: een regel met alleen cijfers sluit de tabel niet af.**
+OOCL zet tussen twee kostenregels een regel met alleen *0.00* (het btw-%).
+Een aangeleerde opmaak stopte daar, waardoor de tweede kostenregel ontbrak.
+
 ## 9.49.0
 
 **Omzet uit de kosten: nagelopen voor alle klanten.** Dezelfde zending is door

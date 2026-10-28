@@ -7428,7 +7428,10 @@
                     if (/[A-Za-z]{3}/.test(t) && !/:/.test(t) && t.length <= 80 && !isTotalDesc(t)) nameAbove = t;
                     return;
                 }
-                // the first row without an amount after a charge ends the table, unless taught otherwise
+                /* the first row without an amount after a charge ends the table, unless taught
+                   otherwise - a row of figures only (OOCL's "0.00", the VAT % on its own
+                   baseline between two charges) is not the end of anything */
+                if (!/[a-z]{3}/i.test(t)) return;
                 if (!tpl.endKey && seenCharge) close();
                 nameAbove = '';
                 return;
@@ -7520,10 +7523,34 @@
     const hasDigits = t => /\d{3}/.test(String(t || ''));
 
     // The label beside or above the cell holding the number, as a spot.
+    /* An invoice number as printed, put together: OOCL prints "513 26425LK"
+       for 51326425LK. The pieces at the end that carry a digit belong to the
+       number; a word in front ("Nr. 5047969") does not. */
+    function invoiceValue(text) {
+        const tokens = String(text || '').trim().replace(/^[:#.\s]+/, '').split(/\s+/).filter(Boolean);
+        const out = [];
+        for (let i = tokens.length - 1; i >= 0 && out.length < 3; i--) {
+            if (!/^[A-Z0-9][A-Z0-9\/-]*$/i.test(tokens[i]) || !/\d/.test(tokens[i])) break;
+            out.unshift(tokens[i]);
+        }
+        return out.length ? out.join('') : (tokens.pop() || '');
+    }
+
+    /* Rows that stand on the same line of the page as row ri: OOCL and Cosco
+       print "INVOICE NO." a point and a half below its number, which makes it
+       another row to us. Pasted text has no positions, so there only ri. */
+    function sameLineRows(rows, ri) {
+        const out = [rows[ri]];
+        for (let k = ri - 2; k <= ri + 2; k++) {
+            if (k === ri || !rows[k] || !rows[ri].y || !rows[k].y) continue;
+            if (Math.abs(rows[k].y - rows[ri].y) <= 2.5) out.push(rows[k]);
+        }
+        return out;
+    }
+
     function spotOfCell(rows, ri, cell) {
-        const row = rows[ri];
         const wordy = c => /[a-zà-ÿ]{2}/i.test(c.text) && layoutKey(c.text);
-        const left = row.cells.filter(c => c.x < cell.x - 1 && wordy(c)).sort((a, b) => b.x - a.x)[0];
+        const left = sameLineRows(rows, ri).flatMap(r => r.cells).filter(c => c.x < cell.x - 1 && wordy(c)).sort((a, b) => b.x - a.x)[0];
         if (left) return { key: layoutKey(left.text), dir: 'right', x: left.x };
         for (let k = 1; k <= 2; k++) {
             const up = rows[ri - k];
@@ -7558,7 +7585,7 @@
     function readSpot(rows, spot) {
         if (!spot || !spot.key) return '';
         const isLabel = c => layoutKey(c.text) === spot.key;
-        const clean = t => String(t || '').trim().replace(/^[:#.\s]+/, '').split(/\s+/).pop();
+        const clean = invoiceValue;
         for (let ri = 0; ri < rows.length; ri++) {
             const label = rows[ri].cells.filter(isLabel).sort((a, b) => Math.abs(a.x - spot.x) - Math.abs(b.x - spot.x))[0];
             if (!label) continue;
@@ -7566,7 +7593,9 @@
                 const inCell = /([A-Z0-9][A-Z0-9\/-]{3,})\s*$/i.exec(label.text.trim());
                 if (inCell && hasDigits(inCell[1])) return inCell[1];
             } else if (spot.dir === 'right') {
-                const next = rows[ri].cells.filter(c => c.x > label.x + 1 && hasDigits(c.text)).sort((a, b) => a.x - b.x)[0];
+                // on its own row first, then on the rows of the same line
+                const next = rows[ri].cells.filter(c => c.x > label.x + 1 && hasDigits(c.text)).sort((a, b) => a.x - b.x)[0]
+                    || sameLineRows(rows, ri).slice(1).flatMap(r => r.cells).filter(c => c.x > label.x + 1 && hasDigits(c.text)).sort((a, b) => a.x - b.x)[0];
                 if (next) return clean(next.text);
                 // "Factuurnr.: 5047969" in one cell
                 const inCell = /[:\s]\s*([A-Z0-9][A-Z0-9\/-]{3,})\s*$/i.exec(label.text);
@@ -7868,7 +7897,8 @@
                 }
                 // Yang Ming sets "Invoice No.   :   1420429B" with the colon in a cell of its own
                 const next = beside.sort((a, b) => a.x - b.x).find(c => !/^[:\-–.]+$/.test(c.text.trim()));
-                if (next && valueRe.test(next.text.trim())) return next.text.trim();
+                const value = next ? invoiceValue(next.text) : '';
+                if (value && valueRe.test(value)) return value;
             }
             return '';
         };
@@ -8854,7 +8884,7 @@
                     const spot = spotOfCell(rows, +rowEl.getAttribute('data-r'), cell);
                     if (!spot) return fipTell('Naast of boven dit nummer staat geen label om het aan te herkennen. Overslaan kan ook.');
                     invoiceSpot = spot;
-                    d.invoiceNo = readSpot(rows, spot) || cell.text.trim();
+                    d.invoiceNo = readSpot(rows, spot) || invoiceValue(cell.text);
                 }
                 step++;
                 paint();
