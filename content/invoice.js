@@ -8218,9 +8218,7 @@
             else if (amounts(o) !== amounts(t)) diffs.push(`${label(t)}: zelfde totaal, andere regels (${o.lines.length} tegen ${t.lines.length})`);
         });
         left.forEach(o => diffs.push(`${label(o)} (${money(o.total)}) staat alleen in de eigen lezing`));
-        if (own.invoiceNo && ai.invoiceNo && squashId(own.invoiceNo) !== squashId(ai.invoiceNo)) {
-            diffs.push(`factuurnummer: eigen lezing ${own.invoiceNo}, Gemini ${ai.invoiceNo}`);
-        }
+        // the invoice number is offered on its own, for approval (see settleGemini)
         return diffs;
     }
 
@@ -8667,6 +8665,12 @@
             const problems = checkGemini(ai, d.aiText, own);
             const diffs = compareReadings(own, ai);
             d.aiParsed = ai;
+            /* The invoice number Gemini read, where ours is missing or differs:
+               offered with a button, never put in by itself. Only a number that
+               is printed on the document (spaces aside), unless it is a scan. */
+            const aiNo = String(ai.invoiceNo || '').trim();
+            const printed = !/\d[.,]\d{2}\b/.test(d.aiText) || squashId(d.aiText).includes(squashId(aiNo));
+            d.aiInvoice = aiNo && printed && squashId(aiNo).length >= 4 && squashId(aiNo) !== squashId(d.invoiceNo) ? aiNo : '';
             const ownHas = (own.transports || []).length > 0;
             if (ownHas && !diffs.length) { d.ai = { status: 'agree' }; return; }
             if (!problems.length) {
@@ -8684,15 +8688,11 @@
             d.reading = which;
             d.error = p.transports.length ? null : (which === 'ai' ? 'Gemini vond geen kostenregels' : d.ownError);
             if (which === 'ai') {
-                const printed = !d.aiText || squashId(d.aiText).includes(squashId(p.invoiceNo));
-                if (p.invoiceNo && (!d.invoiceNo || printed)) d.invoiceNo = p.invoiceNo;
                 if (!d.creditorSeq && p.creditor) {
                     d.creditorSeq = p.creditor.seq || '';
                     d.creditorName = p.creditor.name || '';
                     d.creditorHint = `Herkend via Gemini: ${p.creditor.name}`;
                 }
-            } else if (d.ownInvoiceNo !== undefined) {
-                d.invoiceNo = d.ownInvoiceNo;
             }
             const onThisPage = tr => [tr.ref, transportName(tr)].some(v => v && pageText.includes(v));
             const anyOnPage = p.transports.some(onThisPage);
@@ -8709,6 +8709,15 @@
             const btn = (which, label) => ` <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-reading="${d.id}|${which}">${label}</button>`;
             const line = (tone, html) => `<div class="fip-hint fip-gemini"${tone ? ` style="color:var(--fip-${tone}-text)"` : ''}>✧ ${html}</div>`;
             const manual = d.reading && d.readingByHand ? ' (zelf gekozen)' : '';
+            const invoiceLine = d.aiInvoice && squashId(d.aiInvoice) !== squashId(d.invoiceNo)
+                ? line('warn', d.invoiceNo
+                    ? `Gemini leest factuurnummer <b>${esc(d.aiInvoice)}</b>, de eigen lezing ${esc(d.invoiceNo)}.`
+                      + ` <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-aiinv="${d.id}">Nummer van Gemini gebruiken</button>`
+                    : `Gemini vond factuurnummer <b>${esc(d.aiInvoice)}</b>.`
+                      + ` <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-aiinv="${d.id}">Overnemen</button>`)
+                : d.aiInvoiceTaken ? line('', `Factuurnummer van Gemini overgenomen; bij het boeken onthoudt de extensie waar het staat.`) : '';
+            return statusLine() + invoiceLine;
+            function statusLine() {
             switch (a.status) {
                 case 'pending': return line('', 'Gemini leest mee…');
                 case 'agree':   return line('', 'Gemini leest hetzelfde ✓');
@@ -8726,6 +8735,7 @@
                     ? line('warn', `Gemini's lezing staat${manual}, al klopt die niet:${list(a.problems)}` + btn('own', 'Eigen lezing gebruiken'))
                     : line('warn', `Ook Gemini kwam er niet uit:${list(a.problems)}` + (d.aiParsed && d.aiParsed.transports.length ? btn('ai', "Gemini's lezing toch gebruiken") : ''));
                 default: return '';
+            }
             }
         }
 
@@ -9200,6 +9210,12 @@
             if (del) { removeDoc(del); return; }
             const teach = e.target.getAttribute && e.target.getAttribute('data-teach');
             if (teach) { const d = docs.find(x => x.id === teach); if (d) teachLayout(d); return; }
+            const aiInv = e.target.getAttribute && e.target.getAttribute('data-aiinv');
+            if (aiInv) {
+                const d = docs.find(x => x.id === aiInv);
+                if (d && d.aiInvoice) { d.invoiceNo = d.aiInvoice; d.aiInvoice = ''; d.aiInvoiceTaken = true; renderDocs(); renderResults(); }
+                return;
+            }
             const reading = e.target.getAttribute && e.target.getAttribute('data-reading');
             if (reading) {
                 const [id, which] = reading.split('|');
@@ -9288,7 +9304,7 @@
             used.forEach(learnLedgers);
             // an invoice number typed by hand: remember where it stood
             used.forEach(d => {
-                if (!d.rows || !d.creditorSeq || !d.invoiceNo || d.invoiceNo === d.parsed.invoiceNo) return;
+                if (!d.rows || !d.creditorSeq || !d.invoiceNo || d.invoiceNo === (d.ownParsed || d.parsed).invoiceNo) return;
                 const spot = spotOfValue(d.rows, d.invoiceNo);
                 if (spot) saveInvoiceSpot(d.creditorSeq, spot, d.creditorName);
             });

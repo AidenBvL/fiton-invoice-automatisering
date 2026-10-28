@@ -1,5 +1,25 @@
 # Wat er veranderd is
 
+## 9.50.0
+
+**Gemini stelt het factuurnummer voor; jij keurt het goed.** Gemini vergeleek
+alleen het factuurnummer als beide lezingen er een hadden. Vond de extensie
+zelf geen nummer, dan werd dat van Gemini genegeerd, en stond er toch *Gemini
+leest hetzelfde ✓*. Nu:
+
+- **Geen eigen nummer, Gemini vond er wel een** → *Gemini vond factuurnummer
+  51326425LK* met een knop **Overnemen**.
+- **Ander nummer dan de eigen lezing** → *Gemini leest factuurnummer X, de
+  eigen lezing Y* met een knop **Nummer van Gemini gebruiken**.
+- Alleen een nummer dat ook echt op de factuur staat, wordt voorgesteld
+  (spaties tellen niet mee); een verzonnen of verkeerd gelezen nummer niet.
+  Bij een scan kan dat niet worden nagekeken.
+- Overgenomen en geboekt? Dan onthoudt de extensie voor die crediteur waar
+  het nummer staat, en leest ze het de volgende keer zelf.
+
+Het nummer wordt nooit zonder jouw klik aangepast, ook niet als Gemini's
+lezing van de kostenregels het overneemt.
+
 ## 9.49.1
 
 **OOCL: factuurnummer aanwijzen en lezen.** Bij *Opmaak aanwijzen* kon je het
