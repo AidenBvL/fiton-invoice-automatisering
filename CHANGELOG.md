@@ -1,5 +1,28 @@
 # Wat er veranderd is
 
+## 9.51.3
+
+**Verkoop-template stopte na de eerste regel.** *"Gestopt: teller stond op
+regel 1 maar er zijn -20 regel(s) geboekt."* Na elke Create controleert de
+extensie of de lijst met regels gegroeid is. Die telling las de eerste
+regelteller op de hele pagina, en het formulier toont inmiddels meer lijsten
+dan alleen de eigen regels: FitOn's *"Additional Surcharges Road"* naast het
+formulier (altijd *"No data found"*), en soms de kosten van de zending. Op
+het lege formulier telde hij zo die andere lijst (bijvoorbeeld 20 kosten), op
+de opgeslagen regel de omzetlijst. Een opgeslagen regel leek daardoor niet
+opgeslagen, en de veiligheidsstop greep in voordat dezelfde regel nog eens
+geboekt werd. Nu:
+
+- telt hij alleen de lijst van de eigen regels: *Revenues* bij omzet, *Costs*
+  bij kosten. Heeft die lijst geen titel, dan telt hij de pagina zonder de
+  andere lijst en zonder *Additional Surcharges*;
+- geldt het tonen van de opgeslagen regel (Apply Changes, Create Next) als
+  bewijs dat hij is opgeslagen;
+- staan er na Create minder regels dan ervoor, dan is dat niet de goede lijst.
+  Hij boekt de regel dan niet opnieuw en gebruikt de telling voor de rest van
+  de run niet meer;
+- leest de eindcontrole de omzetlijst bij omzet, niet de kostenlijst.
+
 ## 9.51.2
 
 **"Grootboeken verversen": de grootboeklijst is een lijst, geen tabel.** De

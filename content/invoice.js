@@ -1320,8 +1320,32 @@
 
     /* The only honest proof that a line was booked is the revenue list growing.
        Returns null when the count cannot be read. */
+    /* The count is read from the list of this run's own lines. The page holds
+       more than that: FitOn's "Additional Surcharges Road" beside the form says
+       "No data found" on every form, and a form can show the shipment's Costs
+       while revenue is being entered. Read off the whole page, the first count
+       found was another list's - 20 costs on the fresh form, the revenue list
+       on the saved one - and a line that had been saved looked unsaved. */
+    const LIST_TITLES = { cost: /^(costs?|kosten)\b/i, revenue: /^(revenues?|omzet|opbrengst(en)?)\b/i };
+    const NOT_THIS_LIST = /surcharge|toeslag/i;
+    const regionTitle = r => {
+        const t = r.querySelector('.t-Region-title');
+        return t ? (t.textContent || '').trim() : '';
+    };
     function getSavedRowCount() {
-        const text = (document.body && document.body.innerText) || '';
+        const own = MODE === 'revenue' ? 'revenue' : 'cost';
+        const regions = [...document.querySelectorAll('.t-Region')];
+        for (const r of regions.filter(r => LIST_TITLES[own].test(regionTitle(r)) && !NOT_THIS_LIST.test(regionTitle(r)))) {
+            const c = rowCountIn(r.innerText || '');
+            if (c !== null) return c;
+        }
+        // no region of its own: the whole page, less the lists that are plainly not this one
+        let text = (document.body && document.body.innerText) || '';
+        regions.filter(r => NOT_THIS_LIST.test(regionTitle(r)) || LIST_TITLES[own === 'cost' ? 'revenue' : 'cost'].test(regionTitle(r)))
+            .forEach(r => { const t = r.innerText || ''; if (t.trim()) text = text.split(t).join('\n'); });
+        return rowCountIn(text);
+    }
+    function rowCountIn(text) {
         const m = text.match(/row\(s\)\s*\d+\s*[-–]\s*\d+\s*of\s*(\d+)/i);
         if (m) return parseInt(m[1], 10);
         if (/\b1\s*row\(s\)\b/i.test(text)) return 1;
@@ -3698,10 +3722,17 @@
 
     /* The list under the entry form: every saved line of this shipment, the
        same list the "row(s) 1 - 3 of 3" counter belongs to. */
+    /* This run's own list: the Revenues region for revenue, Costs for cost -
+       never the other one, nor "Additional Surcharges Road" (see getSavedRowCount). */
     function listRowsOnPage() {
-        const region = costRegionRows();
-        if (region.length) return region;
+        const own = MODE === 'revenue' ? 'revenue' : 'cost';
+        const regions = [...document.querySelectorAll('.t-Region')];
+        const rowsOf = list => [...new Set(list.flatMap(r => [...r.querySelectorAll('tbody tr')]))];
+        const mine = rowsOf(regions.filter(r => LIST_TITLES[own].test(regionTitle(r)) && !NOT_THIS_LIST.test(regionTitle(r))));
+        if (mine.length) return mine.map(tr => tr.innerText || tr.textContent || '');
+        const skip = regions.filter(r => NOT_THIS_LIST.test(regionTitle(r)) || LIST_TITLES[own === 'cost' ? 'revenue' : 'cost'].test(regionTitle(r)));
         return Array.from(document.querySelectorAll('table tbody tr'))
+            .filter(tr => !skip.some(r => r.contains(tr)))
             .map(tr => (tr.innerText || tr.textContent || '').replace(/\s+/g, ' ').trim())
             .filter(t => moneyIn(t).length);
     }
@@ -10491,7 +10522,17 @@
                 }, tp.saveWait, 120);
 
                 if (!saved && pageIsLeaving()) { isProcessing = false; return; }
-                if (!saved && getSavedRowCount() !== null) {
+                /* FitOn answering Create with the saved record (Apply Changes,
+                   Create Next) has saved it, whatever a count says. And a list
+                   that holds fewer rows after Create than before is not this
+                   run's list: booking the line again on its word would book it
+                   twice. From here on the count is not trusted. */
+                const countNow = getSavedRowCount();
+                const onSavedRecord = !getCreateButton() && !!getCreateNextButton() && isEditForm();
+                if (!saved && (onSavedRecord || (countNow !== null && countNow < state.rowsBefore))) {
+                    log(`Count did not rise (${state.rowsBefore} -> ${countNow}) but ${onSavedRecord ? 'the saved record is shown' : 'the count went down'} - taken as saved, count no longer used`);
+                    state.countUnsure = true;
+                } else if (!saved && countNow !== null) {
                     state.saveRetries = (state.saveRetries || 0) + 1;
                     log(`Line did not save (list still at ${getSavedRowCount()} rows) - retrying`);
 
@@ -10523,10 +10564,15 @@
             }
 
             // --- drift guard: the queue must never run ahead of the list ---
-            const rowsNow = getSavedRowCount();
+            const rowsNow = state.countUnsure ? null : getSavedRowCount();
             if (rowsNow !== null && state.rowsAtStart !== null && state.rowsAtStart !== undefined) {
                 const booked = rowsNow - state.rowsAtStart;
-                if (state.currentIndex - booked > 1) {
+                if (booked < 0) {
+                    // fewer rows than at the start: this count is some other list's
+                    log(`Row count below the start (${rowsNow} < ${state.rowsAtStart}) - count no longer used`);
+                    state.countUnsure = true;
+                    localStorage.setItem('fiton_automation_queue', JSON.stringify(state));
+                } else if (state.currentIndex - booked > 1) {
                     isProcessing = false;
                     setStatus('Gestopt: teller liep vooruit op de lijst', 'error', pct);
                     finishRun(state, 'error',
@@ -10592,7 +10638,7 @@
 
         // --- run complete: verify against the list before declaring success ---
         if (state.currentIndex >= state.items.length) {
-            const rowsNow = getSavedRowCount();
+            const rowsNow = state.countUnsure ? null : getSavedRowCount();
             const booked = (rowsNow !== null && state.rowsAtStart !== null && state.rowsAtStart !== undefined)
                 ? rowsNow - state.rowsAtStart : null;
             /* Beyond the counter: which lines are there. A line FitOn refused
@@ -10688,7 +10734,7 @@
             return;
         }
 
-        const rowsBefore = getSavedRowCount();
+        const rowsBefore = state.countUnsure ? null : getSavedRowCount();
         state.currentIndex++;
         state.waitingForCreateNext = true;
         state.createNextRetries = 0;
