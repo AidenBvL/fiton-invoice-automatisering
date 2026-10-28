@@ -1,5 +1,20 @@
 # Wat er veranderd is
 
+## 9.51.2
+
+**"Grootboeken verversen": de grootboeklijst is een lijst, geen tabel.** De
+dropdown van het grootboekveld toont één kolom, als lijst onder een zoekveld
+(*"-"*, *"Admin Fee Destination (Common)"*, …). De extensie zocht een tabel
+en vond dus niets. Nu:
+
+- vindt hij de dropdown via het veld zelf (`aria-controls` van
+  P673_LEDGER_SEQ);
+- leest hij lijstregels net zo goed als tabelrijen;
+- wacht hij tot er echte namen in de lijst staan, niet alleen de lege keuze
+  *"-"*;
+- laat hij, als het toch niet lukt, in de melding zien wat hij aantrof, zodat
+  het zonder giswerk op te lossen is.
+
 ## 9.51.1
 
 **"Grootboeken verversen" werkt met de dropdown van FitOn.** Het

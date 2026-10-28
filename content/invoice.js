@@ -5242,14 +5242,19 @@
 
     function creditorPopup() {
         const all = [...document.querySelectorAll('.ui-dialog, .a-PopupLOV-dialog')]
-            .filter(d => shown(d) && d.querySelector('table'));
+            .filter(d => shown(d) && d.querySelector('table, [role="option"], li[data-id]'));
         return all[all.length - 1] || null;
     }
     /* Each creditor row carries its seq as data-id (the same thing the manual
        console script read). Fall back to any body row if that ever changes. */
     const popupRows = dlg => {
         const withId = [...dlg.querySelectorAll('tr[data-id]')].filter(tr => tr.querySelector('td'));
-        return withId.length ? withId : [...dlg.querySelectorAll('tbody tr')].filter(tr => tr.querySelector('td') && !tr.querySelector('th'));
+        if (withId.length) return withId;
+        const body = [...dlg.querySelectorAll('tbody tr')].filter(tr => tr.querySelector('td') && !tr.querySelector('th'));
+        if (body.length) return body;
+        // a popup with one column (the ledgers) is a list, not a table: one item per row
+        return [...dlg.querySelectorAll('[role="option"], li[data-id], li[data-return]')]
+            .filter((li, i, all) => !all.some(o => o !== li && o.contains(li)));
     };
     const popupShowMore = dlg => {
         const btn = dlg.querySelector('.a-GV-loadMoreButton, .a-GV-loadMore button');
@@ -5281,7 +5286,7 @@
     }
 
     const cellText = c => (c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim().replace(/^-$/, '');
-    const dataCells = tr => [...tr.children].filter(c => c.tagName === 'TD' && !isSelectorCell(c));
+    const dataCells = tr => (tr.tagName === 'TR' ? [...tr.children].filter(c => c.tagName === 'TD' && !isSelectorCell(c)) : [tr]);
 
     /* The APEX grid draws its heading twice - a visible header table and a
        hidden copy that sizes the columns - so the dialog holds 20 headings for
@@ -5496,7 +5501,8 @@
             const cells = dataCells(tr).map(cellText);
             if (headers.length && cells.length !== headers.length) { misaligned++; return; }
             const get = key => (map[key] !== undefined ? cells[map[key]] || '' : '');
-            const id = [tr.getAttribute('data-return'), tr.getAttribute('data-value'), tr.getAttribute('data-id'), get('id')]
+            const inner = tr.querySelector('[data-return], [data-value], [data-id]');
+            const id = [tr, inner].filter(Boolean).flatMap(e => ['data-return', 'data-value', 'data-id'].map(a => e.getAttribute(a))).concat(get('id'))
                 .map(v => String(v || '').trim()).find(v => /^\d{3,6}$/.test(v));
             const name = ledgerDisplayName(get('name') || cells.find(c => /[A-Za-z]{3}/.test(c)) || '', get('group'));
             if (id && name && !list.some(x => x.id === id)) list.push({ id, name });
@@ -5559,6 +5565,12 @@
         const oy = getComputedStyle(e).overflowY;
         return oy === 'auto' || oy === 'scroll';
     }) || null;
+    // the field names its popup: aria-controls="PopupLov_673_P673_LEDGER_SEQ_dlg"
+    function popupOfField(input) {
+        const el = document.getElementById(input.getAttribute('aria-controls') || '');
+        const dlg = el && (el.closest('.ui-dialog') || el);
+        return dlg && shown(dlg) && popupRows(dlg).length ? dlg : null;
+    }
     async function openFieldPopup(input) {
         await sleep(300);
         const opener = document.getElementById(input.id + '_lov_btn')
@@ -5566,7 +5578,9 @@
             || input;
         opener.click();
         let dlg = null;
-        const opened = await waitFor(() => { dlg = creditorPopup(); return dlg && popupRows(dlg).length; }, 10000, 200);
+        // the empty choice ("-") is there before the rows have come in
+        const named = d => popupRows(d).some(r => /[A-Za-z]{3}/.test(cellText(r)));
+        const opened = await waitFor(() => { dlg = popupOfField(input) || creditorPopup(); return dlg && named(dlg); }, 10000, 200);
         return opened ? dlg : null;
     }
     function closeFieldPopup(dlg) {
@@ -5585,7 +5599,12 @@
         if (creditorPopup()) throw new Error('Er staat al een venster open. Sluit dat eerst.');
         progress('grootboekvenster openen…');
         let dlg = await openFieldPopup(input);
-        if (!dlg) throw new Error('Het grootboekvenster ging niet open of bleef leeg.');
+        if (!dlg) {
+            const el = document.getElementById(input.getAttribute('aria-controls') || '');
+            const seen = `aria-expanded=${input.getAttribute('aria-expanded')}, venster ${el ? `#${el.id} gevonden (${el.querySelectorAll('*').length} elementen): ${el.outerHTML.replace(/\s+/g, ' ').slice(0, 400)}` : 'niet gevonden'}`;
+            log('Ledger popup not found', seen);
+            throw new Error(`Het grootboekvenster ging niet open of bleef leeg.\n\nGezien: ${seen}`);
+        }
 
         const byId = new Map();
         let read = null, reopened = 0, partial = false;
@@ -5634,7 +5653,9 @@
         const check = checkLedgerIds(read.list);
         const result = { headers: read.headers, map: read.map, rows: read.list.length, misaligned: read.misaligned, sample: read.sample, check, partial };
         if (!read.list.length) {
-            result.error = 'Geen grootboeken kunnen lezen (geen nummer of naam per rij gevonden).';
+            const first = popupRows(dlg)[1] || popupRows(dlg)[0];
+            result.error = 'Geen grootboeken kunnen lezen (geen nummer of naam per rij gevonden).'
+                + (first ? `\n\nEen rij: ${first.outerHTML.replace(/\s+/g, ' ').slice(0, 400)}` : '');
             return result;
         }
         if (!check.ok) {
