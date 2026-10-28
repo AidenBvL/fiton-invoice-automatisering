@@ -3193,16 +3193,17 @@
         wagon: 'wagon number', trailer: 'trailer number', plate: 'licence plate', cmr: 'CMR number' };
 
     const REASON_EN = {
-        invoiceOnShipment: a => `Invoice ${a.invoice} is already on this shipment`
-            + (a.count ? ` (${a.count} line${a.count === 1 ? '' : 's'}, together ${money(a.sum)})` : '')
-            + (a.quote ? `: "${a.quote}"` : ''),
-        amountOnShipment: a => `Possibly booked already: a cost line of ${a.amount != null ? money(a.amount) : ''} is already on this shipment`
-            + (a.quote ? ` — "${a.quote}"` : ''),
-        transportTotalOnShipment: a => `Possibly booked already: ${a.by === 'unit' ? `the costs of ${a.unit || 'this transport'}` : `costs of ${a.creditor || 'this creditor'}`} are on this shipment already — `
-            + `${a.count} line${a.count === 1 ? '' : 's'}, together ${money(a.sum)}; ${a.unit || 'this transport'} comes to ${money(a.total)}`,
+        invoiceOnShipment: a => `Skipped: invoice ${a.invoice} is already on this shipment`
+            + (a.count ? ` — ${a.count} cost line${a.count === 1 ? '' : 's'} with this invoice number, together ${money(a.sum)}` : '')
+            + (a.quote ? `. ${a.count === 1 ? 'That line' : 'For example'}: ${a.quote}.` : '.'),
+        amountOnShipment: a => `Skipped, possibly booked already: ${a.unit || 'this transport'} comes to ${a.amount != null ? money(a.amount) : ''} on this invoice, `
+            + `and the shipment already has one cost line of exactly that amount` + (a.quote ? `: ${a.quote}.` : '.'),
+        transportTotalOnShipment: a => `Skipped, possibly booked already: ${a.unit || 'this transport'} comes to ${money(a.total)} on this invoice, and the shipment already has `
+            + `${a.count} cost line${a.count === 1 ? '' : 's'} ${a.by === 'unit' ? `naming ${a.unit || 'it'}` : `from ${a.creditor || 'this creditor'}`} together ${money(a.sum)}`
+            + (a.quote ? `: ${a.quote}.` : '.'),
         amountsOnShipment: a => a.count > 1
-            ? `Possibly booked already: all ${a.count} amounts of this invoice are already on this shipment`
-            : `Possibly booked already: the amount ${a.amount != null ? money(a.amount) : ''} of this invoice is already on this shipment`,
+            ? `Skipped, possibly booked already: all ${a.count} amounts of ${a.unit || 'this transport'} on this invoice${a.amounts ? ` (${a.amounts})` : ''} are already cost lines on this shipment.`
+            : `Skipped, possibly booked already: the amount ${a.amount != null ? money(a.amount) : ''} of ${a.unit || 'this transport'} is already a cost line on this shipment.`,
         pageStuck: a => a.known
             ? `Not booked: on page ${a.page} booking made no progress for ${a.seconds || 30} seconds — the rest of the invoice went ahead`
             : `Not booked: ${a.shipment ? `shipment ${a.shipment}` : 'this shipment'} opens on page ${a.page}, which the extension does not know yet (an export shipment, for instance) — book it by hand; the rest of the invoice went ahead`,
@@ -3429,6 +3430,9 @@
                         <tbody>${rows}</tbody>
                     </table>
                 </div>
+                ${groupsOf[1].n ? `<div class="fip-hint" style="margin:8px 0 0;"><b>Overgeslagen terwijl het wél geboekt moet worden?</b>
+                    Lees de factuur opnieuw in en zet onder Boeken <i>Ook boeken als dezelfde bedragen al op de zending staan</i> aan;
+                    vink dan alleen die zending aan.</div>` : ''}
                 <div class="fip-ask-actions">
                     <span class="fip-hint" style="margin-right:auto;">Kopiëren geeft een uitgeschreven rapport,
                         klaar om door te sturen.</span>
@@ -3542,8 +3546,12 @@
     /* The same company, however FitOn and the creditor list spell it:
        "HURKENS TRANSPORT BV" is "Hurkens Transport B.V.". Its own words count,
        not the legal form, and the first of them has to be there. */
+    /* Nor the place or the trade: "Lineage Rotterdam Cool Port" and "Lineage
+       Rotterdam Maasvlakte" are two creditors, and "Rotterdam" made them one. */
     const LEGAL_WORDS = new Set(['bv', 'b v', 'nv', 'vof', 'gmbh', 'co', 'kg', 'ltd', 'limited', 'llc', 'inc',
-        'sa', 'sas', 'srl', 'spa', 'ag', 'the', 'and', 'en', 'van', 'de', 'der', 'den', 'het', 'cv']);
+        'sa', 'sas', 'srl', 'spa', 'ag', 'the', 'and', 'en', 'van', 'de', 'der', 'den', 'het', 'cv',
+        'rotterdam', 'amsterdam', 'antwerpen', 'antwerp', 'hamburg', 'nederland', 'netherlands', 'holland', 'benelux',
+        'europe', 'international', 'int', 'group', 'holding']);
     function creditorWords(name) {
         return creditorKey(String(name || '').replace(/\bb\.\s?v\.?/ig, ' ')).split(' ')
             .filter(x => x.length >= 3 && !LEGAL_WORDS.has(x));
@@ -3560,10 +3568,19 @@
         const clean = t => String(t || '').replace(/\s+/g, ' ').trim();
         const all = (costLines || []).map(l => {
             const text = clean(l.text || [l.ledgerText, l.desc, l.creditor].filter(Boolean).join(' '));
-            return { text, amount: round2(Number(l.amount) || 0), amounts: moneyIn(text), creditor: clean(l.creditor) };
+            return { text, amount: round2(Number(l.amount) || 0), amounts: moneyIn(text), creditor: clean(l.creditor),
+                     ledger: clean(l.ledgerText).replace(/\s*\((common|duty\/vat)\)\s*$/i, ''), desc: clean(l.desc), byColumn: !!l.byColumn };
         }).filter(r => r.amount && !isExpectedCost(r.text));
         if (!all.length) return null;
-        const quote = r => `"${r.text.slice(0, 90)}"`;
+        /* A cost row as a person reads it - who, which ledger, what it says,
+           how much - not the row's cells run together ("MANUAL Lineage ...
+           Veterinarian Inspection Fee (Common) EXP 1.000 Lu"). */
+        const quote = r => {
+            if (!r.creditor && !r.ledger && !r.desc) return `"${r.text.slice(0, 90)}"`;
+            const desc = r.desc && r.desc !== '-' ? `"${r.desc.length > 70 ? r.desc.slice(0, 67) + '…' : r.desc}"` : '(zonder omschrijving)';
+            return [r.creditor, r.ledger, desc, money(r.amount)].filter(Boolean).join(' · ');
+        };
+        const quotes = (group, n) => group.slice(0, n || 3).map(quote).join('; ') + (group.length > (n || 3) ? `; en nog ${group.length - (n || 3)}` : '');
         const near = (a, b) => Math.abs(a - b) < 0.005;
         const sum = rows => round2(rows.reduce((a, r) => a + r.amount, 0));
 
@@ -3615,8 +3632,9 @@
                     return { partial: { missing, present: lines.length - missing.length, total: lines.length } };
                 }
                 const hit = hits[0];
-                return { text: `Factuur ${invoice} staat al op deze zending (${hits.length} regel${hits.length === 1 ? '' : 's'}, samen ${money(sum(hits))}): ${quote(hit)}`,
-                         code: 'invoiceOnShipment', args: { invoice, quote: hit.text.slice(0, 90), count: hits.length, sum: sum(hits) } };
+                return { text: `Overgeslagen: factuur ${invoice} staat al op deze zending — ${hits.length} kostenregel${hits.length === 1 ? '' : 's'} met dit factuurnummer, samen ${money(sum(hits))}. `
+                             + `${hits.length === 1 ? 'Die regel' : 'Bijvoorbeeld'}: ${quote(hit)}.`,
+                         code: 'invoiceOnShipment', args: { invoice, quote: quote(hit), count: hits.length, sum: sum(hits) } };
             }
         }
         if (!total) return null;
@@ -3624,10 +3642,11 @@
         // 2. This transport's lines added up.
         const similar = v => Math.abs(v - total) <= SIMILAR(total);
         const totalReason = (group, how, by) => ({
-            text: `Mogelijk al geboekt: ${how} ${group.length === 1 ? 'staat' : 'staan'} al op deze zending — `
-                + `${group.length} regel${group.length === 1 ? '' : 's'}, samen ${money(sum(group))}; ${who} komt op ${money(total)}`,
+            text: `Overgeslagen, mogelijk al geboekt: ${who} komt op deze factuur op ${money(total)}, en op de zending staan al `
+                + `${group.length} kostenregel${group.length === 1 ? '' : 's'} ${by === 'unit' ? `met ${who} in de omschrijving` : `van ${creditor}`} `
+                + `die samen ${money(sum(group))} ${group.length === 1 ? 'is' : 'zijn'}: ${quotes(group)}.`,
             code: 'transportTotalOnShipment',
-            args: { unit: transportName(item), creditor, count: group.length, sum: sum(group), total, by }
+            args: { unit: transportName(item), creditor, count: group.length, sum: sum(group), total, by, quote: quotes(group) }
         });
         const creditor = ctx.creditorName;
         const ours = rows.filter(namesUs);
@@ -3650,12 +3669,13 @@
         }
 
         // 3. The total on one row, or every amount of it there.
-        const has = (r, v) => near(r.amount, v) || r.amounts.some(a => near(a, v));
+        // the Amount column when FitOn shows one; Price, Expected or Real are not the line's amount
+        const has = (r, v) => near(r.amount, v) || (!r.byColumn && r.amounts.some(a => near(a, v)));
         const several = lines.length >= 2;
         const asOne = rows.find(r => has(r, total) && (several || fromCreditor(r)));
         if (asOne) {
-            return { text: `Mogelijk al geboekt: er staat al een kostenregel van ${money(total)} op deze zending — ${quote(asOne)}`,
-                     code: 'amountOnShipment', args: { amount: total, quote: asOne.text.slice(0, 90) } };
+            return { text: `Overgeslagen, mogelijk al geboekt: ${who} komt op deze factuur op ${money(total)}, en op de zending staat al één kostenregel van precies dat bedrag: ${quote(asOne)}.`,
+                     code: 'amountOnShipment', args: { amount: total, quote: quote(asOne), unit: transportName(item) } };
         }
         if (lines.length) {
             const pool = rows.slice();
@@ -3666,8 +3686,11 @@
                 return true;
             });
             if (found) {
-                return { text: `Mogelijk al geboekt: ${several ? `alle ${lines.length} bedragen` : `het bedrag ${money(lines[0].amount)}`} van deze factuur staan al op deze zending`,
-                         code: 'amountsOnShipment', args: { count: lines.length, amount: lines[0].amount } };
+                const amounts = lines.slice(0, 6).map(l => money(l.amount)).join(', ') + (lines.length > 6 ? ', …' : '');
+                return { text: several
+                            ? `Overgeslagen, mogelijk al geboekt: alle ${lines.length} bedragen van ${who} op deze factuur (${amounts}) staan al als kostenregels op deze zending.`
+                            : `Overgeslagen, mogelijk al geboekt: het bedrag ${money(lines[0].amount)} van ${who} staat al als kostenregel van ${creditor} op deze zending.`,
+                         code: 'amountsOnShipment', args: { count: lines.length, amount: lines[0].amount, unit: transportName(item), amounts } };
             }
         }
         return null;
@@ -3801,9 +3824,11 @@
             if (byId) return byId;
         }
         const hay = ' ' + ledgerKey(s) + ' ';
-        return LEDGER_LIST
-            .filter(l => ledgerKey(l.name) && hay.includes(' ' + ledgerKey(l.name) + ' '))
-            .sort((a, b) => b.name.length - a.name.length)[0] || null;
+        // its FitOn name, and the name it had before FitOn renamed it (GGB Entry, now CHED Document)
+        const hit = l => [l.name, ...(l.aliases || [])].filter(n => ledgerKey(n) && hay.includes(' ' + ledgerKey(n) + ' '))
+            .sort((a, b) => b.length - a.length)[0] || '';
+        return LEDGER_LIST.map(l => ({ l, n: hit(l) })).filter(x => x.n)
+            .sort((a, b) => b.n.length - a.n.length).map(x => x.l)[0] || null;
     }
 
     /* Is this creditor a shipping line? With the creditor column read on its
@@ -3882,6 +3907,7 @@
             const qty = num(pick(tds, 'qty'));
             const price = num(pick(tds, 'price'));
             let amount = num(pick(tds, 'amount'));
+            const byColumn = amount !== null;
             if (amount === null && qty !== null && price !== null) amount = round2(qty * price);
             if (amount === null) amount = amounts.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
             if (!amount) return;
@@ -3896,6 +3922,7 @@
                 qty: split ? round3(qty) : 1,
                 price: split ? round2(price) : round2(amount),
                 amount: round2(amount),
+                byColumn,                           // the Amount column, not a figure found somewhere in the row
                 text: text.slice(0, 240)            // the duplicate check reads invoice and container in it
             });
         });
@@ -5426,6 +5453,182 @@
             setStatus('Crediteuren niet ververst', 'error', 100);
             setSubStatus('');
             await fipTell(e.message, 'Crediteuren verversen');
+        }
+    }
+
+    /* =========================================================================
+       LEDGERS FROM FITON
+       -------------------------------------------------------------------------
+       The ledger names in this script are FitOn's as they were. FitOn renames
+       them now and then - 4962 VET Check is "Veterinarian Inspection Fee" now,
+       4961 GGB Entry "CHED Document" - and a cost row under the new name was
+       no longer recognised. "Grootboeken verversen" reads the ledger popup of
+       an entry form, the same way "Crediteuren verversen" reads the creditor
+       one: popup open, Show More until the end, rows read by their headings,
+       popup shut. Nothing on the line itself is touched. Known numbers keep
+       their place and take FitOn's name (the old one is still recognised);
+       ledgers the script did not know join the list to choose from.
+       ========================================================================= */
+    const ledgerFieldId = () => F().ledger || 'P673_LEDGER_SEQ';
+    const LEDGER_POPUP_COLUMNS = [
+        ['id',    /^(seq|id|nr\.?|number|nummer|ledger\s*(seq|id|nr|no|code)|code)$/i],
+        ['group', /group|groep|category|categorie|soort/i],
+        ['name',  /ledger|grootboek|name|naam|omschrijving|description/i]
+    ];
+    // "Common - Trucking Costs" and "Trucking Costs (Common)" are one ledger; the cost list writes the latter
+    function ledgerDisplayName(name, group) {
+        const n = String(name || '').replace(/\s+/g, ' ').trim();
+        const m = /^(common|duty\s*\/\s*vat)\s*-\s*(.+)$/i.exec(n);
+        if (m) return `${m[2].trim()} (${/common/i.test(m[1]) ? 'Common' : 'DUTY/VAT'})`;
+        if (group && !/\(.+\)\s*$/.test(n)) return `${n} (${/duty|vat/i.test(group) ? 'DUTY/VAT' : group.trim()})`;
+        return n;
+    }
+    function readLedgerPopup(dlg) {
+        const rows = popupRows(dlg);
+        const width = rows.length ? dataCells(rows[0]).length : 0;
+        const headers = popupHeaders(dlg, width);
+        const map = {}, used = new Set();
+        headers.forEach((h, i) => {
+            const hit = LEDGER_POPUP_COLUMNS.find(([key, re]) => !used.has(key) && re.test(h));
+            if (hit) { map[hit[0]] = i; used.add(hit[0]); }
+        });
+        const sample = rows.slice(0, 3).map(tr => ({
+            attrs: ['data-return', 'data-value', 'data-id'].map(a => `${a}=${tr.getAttribute(a) || ''}`).join(' '),
+            cells: dataCells(tr).map(cellText)
+        }));
+        const list = [];
+        let misaligned = 0;
+        rows.forEach(tr => {
+            const cells = dataCells(tr).map(cellText);
+            if (headers.length && cells.length !== headers.length) { misaligned++; return; }
+            const get = key => (map[key] !== undefined ? cells[map[key]] || '' : '');
+            const id = [tr.getAttribute('data-return'), tr.getAttribute('data-value'), tr.getAttribute('data-id'), get('id')]
+                .map(v => String(v || '').trim()).find(v => /^\d{3,6}$/.test(v));
+            const name = ledgerDisplayName(get('name') || cells.find(c => /[A-Za-z]{3}/.test(c)) || '', get('group'));
+            if (id && name && !list.some(x => x.id === id)) list.push({ id, name });
+        });
+        return { headers, map, list, misaligned, sample };
+    }
+    /* A number read from the wrong attribute would put every line on a wrong
+       ledger. Most of the ledgers this script knows must be there under their
+       own number, and most of those still sharing a word with the name known. */
+    function checkLedgerIds(list) {
+        const words = n => (ledgerKey(n).match(/[a-z]{4,}/g) || []);
+        const known = LEDGER_LIST.filter((l, i, all) => all.findIndex(x => x.id === l.id) === i);
+        const present = known.filter(k => list.some(x => x.id === k.id));
+        const renamed = [], agree = [];
+        present.forEach(k => {
+            const fresh = list.find(x => x.id === k.id);
+            if (ledgerKey(fresh.name) === ledgerKey(k.name)) { agree.push(k); return; }
+            if (words(fresh.name).some(w => words(k.name).includes(w))) agree.push(k);
+            renamed.push({ id: k.id, from: k.name, to: fresh.name });
+        });
+        const ok = present.length >= known.length * 0.5 && agree.length >= present.length * 0.5;
+        return { ok, known: known.length, present: present.length, agree: agree.length, renamed };
+    }
+    function applyFitonLedgers(list) {
+        if (!Array.isArray(list)) return;
+        list.forEach(f => {
+            if (!f || !f.id || !f.name) return;
+            const same = Object.values(LEDGER).concat(LEDGER_LIST).filter(l => l.id === f.id);
+            if (!same.length) { LEDGER_LIST.push({ id: f.id, name: f.name, fromFitOn: true }); return; }
+            same.forEach(l => {
+                if (l.name === f.name) return;
+                l.aliases = [...new Set([...(l.aliases || []), l.name])];
+                l.name = f.name;
+            });
+        });
+    }
+    function loadFitonLedgers() {
+        return new Promise(resolve => {
+            try {
+                chrome.storage.local.get(['fitonLedgers'], d => {
+                    if (d && Array.isArray(d.fitonLedgers) && d.fitonLedgers.length) {
+                        applyFitonLedgers(d.fitonLedgers);
+                        log(`Ledgers from FitOn: ${d.fitonLedgers.length}`);
+                    }
+                    resolve();
+                });
+            } catch (e) { resolve(); }
+        });
+    }
+
+    async function refreshLedgersFromFitOn(onProgress) {
+        const progress = onProgress || (() => {});
+        const input = document.getElementById(ledgerFieldId());
+        if (!input) throw new Error('Geen grootboekveld op deze pagina. Open een kosten- of omzetregel en probeer het daar.');
+        const before = input.value;
+        if (creditorPopup()) throw new Error('Er staat al een venster open. Sluit dat eerst.');
+        const opener = document.getElementById(input.id + '_lov_btn')
+            || (input.parentElement && input.parentElement.querySelector('button'))
+            || input;
+        progress('grootboekvenster openen…');
+        opener.click();
+        let dlg = null;
+        const opened = await waitFor(() => { dlg = creditorPopup(); return dlg && popupRows(dlg).length; }, 10000, 200);
+        if (!opened) throw new Error('Het grootboekvenster ging niet open of bleef leeg.');
+        let partial = false;
+        for (let round = 0; round < 200; round++) {
+            const more = popupShowMore(dlg);
+            if (!more) break;
+            const count = popupRows(dlg).length;
+            progress(`${count} grootboeken geladen…`);
+            more.click();
+            const grew = await waitFor(() => popupRows(dlg).length > count || !popupShowMore(dlg), 15000, 250);
+            if (!grew) { partial = true; break; }
+            await sleep(150);
+        }
+        if (popupShowMore(dlg)) partial = true;
+        progress('grootboeken uitlezen…');
+        const read = readLedgerPopup(dlg);
+        const closeBtn = (dlg.closest('.ui-dialog') || dlg).querySelector('.ui-dialog-titlebar-close');
+        if (closeBtn) closeBtn.click();
+        else dlg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+        await waitFor(() => !creditorPopup(), 3000, 100);
+        if (input.value !== before) log('WARNING: ledger field changed while reading the list', { before, after: input.value });
+
+        const check = checkLedgerIds(read.list);
+        const result = { headers: read.headers, map: read.map, rows: read.list.length, misaligned: read.misaligned, sample: read.sample, check, partial };
+        if (!read.list.length) {
+            result.error = 'Geen grootboeken kunnen lezen (geen nummer of naam per rij gevonden).';
+            return result;
+        }
+        if (!check.ok) {
+            result.error = `De gelezen nummers kloppen niet met de bekende grootboeken (${check.present} van ${check.known} gevonden), dus er is niets opgeslagen.`;
+            return result;
+        }
+        const added = read.list.filter(f => !LEDGER_LIST.some(l => l.id === f.id)).length;
+        await new Promise(res => chrome.storage.local.set({ fitonLedgers: read.list,
+            fitonLedgersMeta: { at: Date.now(), read: read.list.length, renamed: check.renamed.length, added, partial } }, res));
+        applyFitonLedgers(read.list);
+        result.meta = { read: read.list.length, added, renamed: check.renamed };
+        log('Ledgers refreshed from FitOn', result.meta);
+        return result;
+    }
+
+    async function runLedgerRefresh() {
+        setStatus('Grootboeken verversen', 'running', 10);
+        try {
+            const r = await refreshLedgersFromFitOn(t => setSubStatus(t));
+            setSubStatus('');
+            if (r.error) {
+                setStatus('Grootboeken niet ververst', 'error', 100);
+                log('Ledger refresh refused', r);
+                await fipTell(`${r.error}\n\nKolommen: ${r.headers.join(' | ') || '(geen)'}\n\nDraai fiton.refreshLedgers() in de console en stuur de uitvoer door.`, 'Grootboeken verversen');
+                return;
+            }
+            const m = r.meta;
+            setStatus(`${m.read} grootboeken opgeslagen`, 'done', 100);
+            const renamed = m.renamed.slice(0, 8).map(x => `${x.id}: ${x.from} → ${x.to}`).join('\n');
+            await fipTell(`${m.read} grootboeken gelezen uit FitOn: ${m.added} nieuw voor de extensie, ${m.renamed.length} met een nieuwe naam.`
+                + (renamed ? `\n\n${renamed}${m.renamed.length > 8 ? `\n… en nog ${m.renamed.length - 8}` : ''}` : '')
+                + '\n\nDe oude namen worden ook nog herkend.'
+                + (r.partial ? '\n\nLet op: "Show More" bleef hangen, dus mogelijk is niet alles gelezen. Probeer het nog een keer.' : ''),
+                'Grootboeken verversen');
+        } catch (e) {
+            setStatus('Grootboeken niet ververst', 'error', 100);
+            setSubStatus('');
+            await fipTell(e.message, 'Grootboeken verversen');
         }
     }
 
@@ -8944,7 +9147,7 @@
             const tr = d && d.parsed.transports[parseInt(i, 10)];
             return tr ? { d, i: parseInt(i, 10), j: parseInt(j, 10), tr, line: tr.lines[parseInt(j, 10)] } : null;
         };
-        const LEDGER_CHOICES = [...new Map(Object.values(LEDGER).map(l => [l.id, l])).values()]
+        const LEDGER_CHOICES = [...new Map(LEDGER_LIST.map(l => [l.id, l])).values()]
             .sort((a, b) => a.name.localeCompare(b.name, 'nl'));
         const ledgerOptions = chosen => LEDGER_CHOICES.map(l =>
             `<option value="${l.id}" ${l.id === chosen ? 'selected' : ''}>${esc(l.id)} · ${esc(l.name)}</option>`).join('');
@@ -10537,6 +10740,7 @@
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="spec-import-btn" style="margin-top:6px; display:none;">Facturen inlezen</button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="report-btn" style="margin-top:6px; display:none;">Laatste rapport</button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="cred-refresh-btn" style="margin-top:6px; display:none;">Crediteuren verversen</button>
+                <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="ledger-refresh-btn" style="margin-top:6px; display:none;">Grootboeken verversen</button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="learn-fields-btn" style="margin-top:6px;">Velden leren</button>
                 <div class="fip-message" id="fip-message" style="display:none;"></div>
                 <div class="fip-status">
@@ -10801,6 +11005,9 @@
             // Only where the creditor popup is: a cost line.
             const credBtn = document.getElementById('cred-refresh-btn');
             if (credBtn) credBtn.style.display = document.getElementById(creditorFieldId()) ? 'block' : 'none';
+            // wherever the ledger popup is: a cost or a revenue line
+            const ledgerBtn = document.getElementById('ledger-refresh-btn');
+            if (ledgerBtn) ledgerBtn.style.display = document.getElementById(ledgerFieldId()) ? 'block' : 'none';
             refreshReportButton();
 
             const stopBtn = document.getElementById('stop-template-btn');
@@ -10884,6 +11091,13 @@
             if (credBtnEl.disabled) return;
             credBtnEl.disabled = true;
             try { await runCreditorRefresh(); } finally { credBtnEl.disabled = false; }
+        });
+
+        const ledgerBtnEl = document.getElementById('ledger-refresh-btn');
+        if (ledgerBtnEl) ledgerBtnEl.addEventListener('click', async () => {
+            if (ledgerBtnEl.disabled) return;
+            ledgerBtnEl.disabled = true;
+            try { await runLedgerRefresh(); } finally { ledgerBtnEl.disabled = false; }
         });
 
         const reportBtnEl = document.getElementById('report-btn');
@@ -11058,6 +11272,7 @@
                     '  fiton.capture(true)   POST-verzoeken opnemen (overleeft de refresh van APEX)',
                     '  fiton.requests()      opgenomen verzoeken tonen; ("clear") wist ze',
                     '  fiton.refreshCreditors()  crediteuren opnieuw uit FitOn lezen (op een kostenregel)',
+                    '  fiton.refreshLedgers()    grootboeken opnieuw uit FitOn lezen (op een kosten- of omzetregel)',
                     '  fiton.ledger("Tol")   welk grootboek een omschrijving krijgt',
                     '  fiton.state()         lopende boekrun en werklijst',
                     '  fiton.timing()        hoe lang elke regel duurde in de laatste run',
@@ -11161,6 +11376,17 @@
             },
 
             parsed: () => (lastParsed ? describe(lastParsed) : (() => { const r = out(); r.logs.push('Nog niets gelezen.'); return r; })()),
+
+            refreshLedgers: async () => {
+                const r = out();
+                const res = await refreshLedgersFromFitOn(t => r.logs.push(t));
+                r.logs.push(res.error ? `NIET opgeslagen: ${res.error}` : `${res.meta.read} gelezen, ${res.meta.added} nieuw, ${res.meta.renamed.length} hernoemd`);
+                r.tables.push({ title: 'kolommen', rows: res.headers.map((h, i) => ({ kolom: h, veld: Object.keys(res.map).find(k => res.map[k] === i) || '-' })) });
+                r.tables.push({ title: 'eerste rijen zoals gelezen', rows: res.sample });
+                r.tables.push({ title: 'hernoemd', rows: res.check.renamed });
+                r.value = res.meta ? res.meta.read : 0;
+                return r;
+            },
 
             refreshCreditors: async () => {
                 const r = out();
@@ -11480,7 +11706,7 @@
     // Settings live in chrome.storage.sync so they follow the user between
     // machines. Paint with the built-in defaults, then repaint once they arrive.
     tick();
-    loadSettings().then(loadCreditors).then(loadCreditorMarks).then(loadRemoteRates).then(() => {
+    loadSettings().then(loadCreditors).then(loadCreditorMarks).then(loadFitonLedgers).then(loadRemoteRates).then(() => {
         log('Settings loaded', { cost: mapIsConfigured('cost') ? 'mapped' : 'not mapped yet' });
         const panel = document.getElementById('fiton-invoice-helper');
         if (panel) panel.remove();     // rebuild with the stored maps applied

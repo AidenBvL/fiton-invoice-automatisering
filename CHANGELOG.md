@@ -1,5 +1,45 @@
 # Wat er veranderd is
 
+## 9.51.0
+
+**Eindrapport: waarom iets is overgeslagen, in gewone taal.** De reden
+citeerde een tabelregel van FitOn zoals hij in de pagina staat, met de cellen
+aan elkaar en afgekapt: *"MANUAL Lineage Rotterdam Maasvlakte B.V.
+Veterinarian Inspection Fee (Common) EXP 1.000 Lu"*. Nu zegt het rapport
+**wat** er al op de zending staat en **waarom** dat als dubbel telt:
+
+- *Overgeslagen, mogelijk al geboekt: IKSU2526199 komt op deze factuur op
+  €1.320,25, en op de zending staat al één kostenregel van precies dat
+  bedrag: HURKENS TRANSPORT BV · Trucking Costs · "Transport Hurkens" ·
+  €1.320,25.*
+- *Overgeslagen: factuur 5047969 staat al op deze zending — 4 kostenregels
+  met dit factuurnummer, samen €416,39. Bijvoorbeeld: …*
+
+Onder de tabel staat, als er iets is overgeslagen, hoe je het toch boekt.
+Het Engelse rapport zegt hetzelfde.
+
+**Twee correcties in de controle op dubbel boeken:**
+
+- **Alleen de kolom Amount.** Een kostenregel telt alleen nog mee met zijn
+  bedrag in die kolom, niet met de kolommen Price, Expected of Real. Een regel
+  die bij het matchen op een ander bedrag is gezet, maakte een factuur anders
+  ten onrechte "al geboekt".
+- **Andere vestigingen.** *Lineage Rotterdam Cool Port* en *Lineage Rotterdam
+  Maasvlakte* zijn twee crediteuren. Plaats- en verzamelwoorden zoals
+  Rotterdam, Nederland of International maken twee namen niet meer gelijk.
+
+**Grootboeken verversen.** Op een kosten- of omzetregel staat een nieuwe knop
+**Grootboeken verversen**. Die leest het grootboekvenster van FitOn helemaal
+uit, net als *Crediteuren verversen*, en controleert de nummers tegen de
+bekende grootboeken voordat er iets wordt opgeslagen.
+
+- FitOn heeft grootboeken hernoemd: 4962 *VET Check* heet nu *Veterinarian
+  Inspection Fee*, 4961 *GGB Entry* heet *CHED Document*. Kostenregels onder
+  de nieuwe naam worden nu herkend; de oude namen ook nog.
+- Grootboeken die de extensie nog niet kende, staan daarna in de keuzelijst
+  bij het inlezen.
+- In de console: `fiton.refreshLedgers()`.
+
 ## 9.50.0
 
 **Gemini stelt het factuurnummer voor; jij keurt het goed.** Gemini vergeleek

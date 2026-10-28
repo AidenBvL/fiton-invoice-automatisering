@@ -186,6 +186,7 @@
     creditors: () => call('creditors').then(show),
     // pressing "Show More" for a few hundred creditors takes a while
     refreshCreditors: () => call('refreshCreditors', [], 300000).then(show),
+    refreshLedgers: () => call('refreshLedgers', [], 300000).then(show),
     ledger: desc => call('ledger', [desc]).then(show),
     state: () => call('state').then(show),
     timing: () => call('timing').then(show),
