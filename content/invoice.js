@@ -5378,15 +5378,9 @@
         const before = input.value;
 
         if (creditorPopup()) throw new Error('Er staat al een venster open. Sluit dat eerst.');
-        const opener = document.getElementById(input.id + '_lov_btn')
-            || (input.parentElement && input.parentElement.querySelector('button'))
-            || input;
         progress('crediteurvenster openen…');
-        opener.click();
-
-        let dlg = null;
-        const opened = await waitFor(() => { dlg = creditorPopup(); return dlg && popupRows(dlg).length; }, 10000, 200);
-        if (!opened) throw new Error('Het crediteurvenster ging niet open of bleef leeg.');
+        const dlg = await openFieldPopup(input);
+        if (!dlg) throw new Error('Het crediteurvenster ging niet open of bleef leeg.');
 
         let partial = false;
         for (let round = 0; round < 400; round++) {
@@ -5553,38 +5547,88 @@
         });
     }
 
+    /* FitOn draws the ledger list as a dropdown under the field, not as a
+       dialog: any click or focus outside it shuts it. So it is opened only once
+       the click on our own button has finished (opened during that click, the
+       same click reaches the page next and counts as a click outside), more
+       rows come by Show More or by scrolling to the bottom, and should it shut
+       anyway, it is opened again and the reading goes on - rows already read
+       are kept. */
+    const popupScroller = dlg => [dlg, ...dlg.querySelectorAll('*')].find(e => {
+        if (e.scrollHeight <= e.clientHeight + 4) return false;
+        const oy = getComputedStyle(e).overflowY;
+        return oy === 'auto' || oy === 'scroll';
+    }) || null;
+    async function openFieldPopup(input) {
+        await sleep(300);
+        const opener = document.getElementById(input.id + '_lov_btn')
+            || (input.parentElement && input.parentElement.querySelector('button'))
+            || input;
+        opener.click();
+        let dlg = null;
+        const opened = await waitFor(() => { dlg = creditorPopup(); return dlg && popupRows(dlg).length; }, 10000, 200);
+        return opened ? dlg : null;
+    }
+    function closeFieldPopup(dlg) {
+        const closeBtn = (dlg.closest('.ui-dialog') || dlg).querySelector('.ui-dialog-titlebar-close');
+        if (closeBtn && shown(closeBtn)) { closeBtn.click(); return; }
+        const esc = target => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+        if (document.activeElement && dlg.contains(document.activeElement)) esc(document.activeElement);
+        if (dlg.isConnected && shown(dlg)) esc(dlg);
+    }
+
     async function refreshLedgersFromFitOn(onProgress) {
         const progress = onProgress || (() => {});
         const input = document.getElementById(ledgerFieldId());
         if (!input) throw new Error('Geen grootboekveld op deze pagina. Open een kosten- of omzetregel en probeer het daar.');
         const before = input.value;
         if (creditorPopup()) throw new Error('Er staat al een venster open. Sluit dat eerst.');
-        const opener = document.getElementById(input.id + '_lov_btn')
-            || (input.parentElement && input.parentElement.querySelector('button'))
-            || input;
         progress('grootboekvenster openen…');
-        opener.click();
-        let dlg = null;
-        const opened = await waitFor(() => { dlg = creditorPopup(); return dlg && popupRows(dlg).length; }, 10000, 200);
-        if (!opened) throw new Error('Het grootboekvenster ging niet open of bleef leeg.');
-        let partial = false;
+        let dlg = await openFieldPopup(input);
+        if (!dlg) throw new Error('Het grootboekvenster ging niet open of bleef leeg.');
+
+        const byId = new Map();
+        let read = null, reopened = 0, partial = false;
+        const take = () => {
+            read = readLedgerPopup(dlg);
+            read.list.forEach(x => byId.set(x.id, x));
+        };
+        take();
         for (let round = 0; round < 200; round++) {
-            const more = popupShowMore(dlg);
-            if (!more) break;
+            if (!dlg.isConnected || !shown(dlg)) {
+                if (reopened >= 2) { partial = true; break; }
+                reopened++;
+                log(`Ledger popup shut while reading (${byId.size} read); opening it again`);
+                progress(`grootboekvenster opnieuw openen… (${byId.size} gelezen)`);
+                dlg = await openFieldPopup(input);
+                if (!dlg) { partial = true; break; }
+                take();
+            }
             const count = popupRows(dlg).length;
-            progress(`${count} grootboeken geladen…`);
-            more.click();
-            const grew = await waitFor(() => popupRows(dlg).length > count || !popupShowMore(dlg), 15000, 250);
-            if (!grew) { partial = true; break; }
+            const more = popupShowMore(dlg);
+            const scroller = more ? null : popupScroller(dlg);
+            if (!more && !scroller) break;
+            progress(`${byId.size} grootboeken geladen…`);
+            if (more) more.click();
+            else {
+                scroller.scrollTop = scroller.scrollHeight;
+                scroller.dispatchEvent(new Event('scroll'));
+            }
+            // a list that loads on scrolling never says it has reached the end: no new rows in a while is the end
+            const grew = await waitFor(() => !dlg.isConnected || popupRows(dlg).length > count || (more && !popupShowMore(dlg)), more ? 15000 : 4000, 250);
+            if (!dlg.isConnected || !shown(dlg)) continue;
+            if (!grew) { if (more) partial = true; break; }
             await sleep(150);
+            take();
         }
-        if (popupShowMore(dlg)) partial = true;
+        if (dlg.isConnected && popupShowMore(dlg)) partial = true;
         progress('grootboeken uitlezen…');
-        const read = readLedgerPopup(dlg);
-        const closeBtn = (dlg.closest('.ui-dialog') || dlg).querySelector('.ui-dialog-titlebar-close');
-        if (closeBtn) closeBtn.click();
-        else dlg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true }));
-        await waitFor(() => !creditorPopup(), 3000, 100);
+        if (dlg.isConnected) {
+            take();
+            closeFieldPopup(dlg);
+            await waitFor(() => !creditorPopup(), 3000, 100);
+        }
+        read.list = [...byId.values()];
         if (input.value !== before) log('WARNING: ledger field changed while reading the list', { before, after: input.value });
 
         const check = checkLedgerIds(read.list);
@@ -6560,7 +6604,10 @@
         { re: /crossdock|overladen/i,                                          led: () => LEDGER.crossdock },
         { re: /storage|opslag|warehouse storage/i,                             led: () => LEDGER.storage },
         { re: /duty|invoerrecht|douanerecht/i,                                 led: () => LEDGER.duty },
-        { re: /\bvat\b|\bbtw\b(?!-)/i,                                         led: () => LEDGER.vat },
+        // Lineage: "Energy Surcharge 0% VAT" - booked on Extra Costs, as in FitOn so far
+        { re: /energy\s*(surcharge|toeslag|fee|charge)|energie\s*(toeslag|kosten)/i, led: () => LEDGER.extraCosts },
+        // a VAT charge, not a line that only states its rate ("0% VAT", "excl. BTW", "VAT exempt")
+        { re: /(?<!%\s*|\b(?:excl|incl|ex|zero|no|non|z)\.?\s*-?\s*)\b(?:vat|btw)\b(?!-|\s*(?:excl|incl|free|exempt|vrij|rate|code|%))/i, led: () => LEDGER.vat },
         { re: /anti.?dumping/i,                                                led: () => LEDGER.antiDumping },
 
         // transport

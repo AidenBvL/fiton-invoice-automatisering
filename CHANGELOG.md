@@ -1,5 +1,30 @@
 # Wat er veranderd is
 
+## 9.51.1
+
+**"Grootboeken verversen" werkt met de dropdown van FitOn.** Het
+grootboekveld opent geen venster maar een lijst onder het veld, die dichtgaat
+bij elke klik of focus erbuiten. De extensie opende die lijst nog tijdens de
+klik op haar eigen knop; die klik kwam daarna bij de pagina aan als klik
+buiten de lijst, en de lijst ging meteen weer dicht (*"Het grootboekvenster
+ging niet open of bleef leeg"*). Nu:
+
+- wordt de lijst pas geopend als die klik voorbij is;
+- worden meer regels geladen met "Show More" of, als die knop er niet is,
+  door naar onderen te scrollen in de lijst;
+- gaat de lijst halverwege toch dicht, dan wordt hij opnieuw geopend en gaat
+  het lezen verder; wat al gelezen was blijft bewaard;
+- gaat de lijst dicht met Escape als er geen sluitknop is.
+
+"Crediteuren verversen" opent zijn venster op dezelfde manier.
+
+**Energy Surcharge op Extra Costs (5794), niet op VAT.** Lineage schrijft
+*"Energy Surcharge 0% VAT"*; door het woord VAT kwam de regel op 4925 VAT.
+Een energietoeslag gaat nu naar 5794 Extra Costs, zoals hij in FitOn al met
+de hand geboekt werd. En een omschrijving die alleen het btw-tarief noemt
+(*"0% VAT"*, *"excl. BTW"*, *"VAT exempt"*) maakt van een regel geen
+btw-regel meer; *"Import VAT"* en *"BTW bij invoer"* blijven op 4925.
+
 ## 9.51.0
 
 **Eindrapport: waarom iets is overgeslagen, in gewone taal.** De reden
