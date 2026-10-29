@@ -67,6 +67,19 @@ by hand, and booking waits until Gemini has answered. Pasted text is not sent.
 Use a key from a Google project **with billing**: on a free key Google may use
 what is sent to improve its products.
 
+### Klanttemplate uit een offerte
+
+In the panel, **+ Nieuwe klant uit offerte**: drop the offer (PDF) and Gemini
+reads it into the parts of a client template (transport per destination with
+Maut/Tol, documentation and inspection point, fixed lines, options, coldstore
+and terminal rates per unit, diesel). The editor shows it all, every price
+marked ✓ when it is printed in the offer's own text (⚠ when not, ? when the PDF
+is only partly readable), with the ledger chosen per line. **Opslaan** puts the
+client in the list, marked *· eigen*; it works like the built-in templates.
+Own templates live per person in `chrome.storage.local` (`customClients`);
+**Exporteren** / **Importeren** pass them on as a JSON file. Without Gemini,
+**Leeg beginnen** opens the same editor empty.
+
 ---
 
 ## 3. Cost lines

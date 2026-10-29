@@ -1,5 +1,39 @@
 # Wat er veranderd is
 
+## 9.55.0
+
+**Klanttemplates zelf maken, uit de offerte.** In het paneel: **+ Nieuwe klant
+uit offerte**. Sleep de offerte (PDF) erin; Gemini leest hem uit, jij
+controleert, en na **Opslaan** staat de klant in de klantenlijst (met *· eigen*
+erachter). Een nieuwe versie van de extensie is daarvoor niet meer nodig.
+
+- **Wat Gemini leest:** transport per bestemming (met Maut/Tol; een "TOL" naar
+  Duitsland wordt Maut), GGB/CHED, gebruik keurpunt, kopie CHED, keurpunt na
+  17:00, wachturen, gen-set, chassishuur en plug-in. Daarnaast de vaste regels
+  (op elke zending), de opties (alleen als van toepassing), de coldstore- en
+  terminaltarieven per pallet/dag/week, en de dieseltoeslag. Posten "volgens
+  nacalculatie" worden genoemd; die vallen al onder *net net per outlay*.
+- **Gecontroleerd:** elke prijs wordt vergeleken met de tekst van de offerte
+  zelf. ✓ betekent dat hij erin staat, ⚠ dat hij niet gevonden is (nakijken).
+  ? betekent niet na te kijken, als de PDF maar deels leesbaar is. Opslaan
+  vraagt eerst door als er iets openstaat.
+- **Alles aan te passen:** omschrijvingen, prijzen, per container ja/nee en het
+  grootboek per regel (vooraf gekozen op de omschrijving). Regels kun je
+  toevoegen en weghalen.
+- **Delen:** eigen templates staan per persoon in de browser. **Exporteren**
+  geeft een bestand dat een collega met **Importeren** inleest. **Bewerken**
+  en **Verwijderen** staan in hetzelfde venster.
+- **Zonder Gemini:** **Leeg beginnen** opent hetzelfde venster, om zelf in te
+  vullen.
+
+**PDF's van Cory zelf lezen weer goed.** Een PDF kan op elke pagina dezelfde
+lettertypenaam (/F3) aan een ander lettertype geven. De extensie hield één lijst
+voor het hele document bij, zodat de laatste pagina won. Bij de offertes in
+Cory's eigen sjabloon kwam daardoor de helft van de tekst eruit als
+*"PÙî:èj1ô2eÙ"*: 47% leesbaar, nu 76%. De rest zijn spaties die het lettertype
+niet benoemt. Lettertypen worden nu per pagina gekoppeld. Alle testfacturen
+lezen precies hetzelfde als eerst.
+
 ## 9.54.0
 
 **Terug vanuit het overzicht, en je invoer blijft bewaard.**

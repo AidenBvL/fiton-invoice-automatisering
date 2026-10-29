@@ -2043,6 +2043,9 @@
         .fip-draft > div { flex: 1; }
         .fip-draft > span { font-size: 15px; }
         .fip-draft-hint { cursor: default; }
+        .fip-linkbtn { display: inline-block; margin-top: 5px; padding: 0; border: none; background: none; font: inherit; font-size: 11.5px;
+                       color: var(--fip-accent); cursor: pointer; }
+        .fip-linkbtn:hover { text-decoration: underline; }
 
         /* ---- review screen: whole descriptions, ledger to choose ---- */
         .fip-table-edit { table-layout: fixed; width: 100%; }
@@ -2061,6 +2064,29 @@
         .fip-modal-body { scrollbar-width: thin; scrollbar-color: var(--fip-border-strong) transparent; }
         .fip-card { transition: border-color .2s; }
         .fip-card:focus-within { border-color: var(--fip-accent-border); }
+
+        /* ---- client templates from an offer ---- */
+        .fip-overlay .fip-modal.fip-modal-wide { width: 1040px; max-width: 96vw; }
+        .fip-banner.fip-banner-quiet { background: var(--fip-accent-soft); border-color: var(--fip-accent-border); color: var(--fip-text); }
+        .fip-ownclient { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--fip-border); }
+        .fip-ownclient:last-child { border-bottom: none; }
+        .fip-ownclient > div { flex: 1; min-width: 0; }
+        .fip-ownclient span { display: block; font-size: 11.5px; color: var(--fip-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .fip-ed-table { width: 100%; margin-bottom: 8px; }
+        .fip-ed-table th.num, .fip-ed-table td.num { text-align: right; width: 96px; }
+        .fip-ed-table th.ctr, .fip-ed-table td.ctr { text-align: center; width: 58px; }
+        .fip-ed-table td { padding: 4px 4px; vertical-align: middle; }
+        .fip-ed-table input:not([type="checkbox"]), .fip-ed-table select { width: 100%; padding: 5px 7px; font-size: 12.5px; }
+        .fip-ed-table select { max-width: 230px; }
+        .fip-pricecell { display: flex; align-items: center; gap: 4px; }
+        .fip-pricecell input { text-align: right; }
+        .fip-printed { font-style: normal; width: 14px; flex: none; font-size: 12px; text-align: center; }
+        .fip-printed.is-ok { color: var(--fip-ok); }
+        .fip-printed.is-warn { color: var(--fip-warn-text); font-weight: 700; }
+        .fip-printed.is-unknown { color: var(--fip-faint); font-weight: 700; }
+        .fip-docgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px 14px; margin-bottom: 8px; }
+        .fip-docpair { display: grid; grid-template-columns: 1fr 118px; gap: 6px; }
+        .fip-docpair input { width: 100%; }
 
         /* ---- dark: as FitOn's own dark theme, or chosen with ◐ in the panel ---- */
         html.fip-theme-dark .fip-root {
@@ -6727,14 +6753,18 @@
         });
 
         const fontToCmap = new Map();            // resource name (F1) -> table
+        const pageFonts = new Map();             // content stream object -> its page's names -> tables
         if (cmapByObject.size) {
             const fontObjToCmap = new Map();
             for (const m of whole.matchAll(/\/ToUnicode\s+(\d+)\s+\d+\s+R/g)) {
                 const table = cmapByObject.get(parseInt(m[1], 10));
                 if (!table) continue;
                 // the font this table belongs to is the object it is written in,
-                // so look back for the nearest object header
-                const before = whole.slice(Math.max(0, m.index - 2500), m.index);
+                // so look back for the nearest object header. A font that carries
+                // its widths (/W [...]) can run to tens of thousands of characters
+                // before its /ToUnicode: Cory's own offers (Word, CID TrueType) lost
+                // half their text when the look-back stopped at 2500.
+                const before = whole.slice(Math.max(0, m.index - 80000), m.index);
                 const heads = [...before.matchAll(/(\d+)\s+\d+\s+obj/g)];
                 if (heads.length) fontObjToCmap.set(parseInt(heads[heads.length - 1][1], 10), table);
             }
@@ -6744,7 +6774,40 @@
                     if (table) fontToCmap.set('/' + pair[1], table);
                 }
             }
-            log(`Glyph tables: ${cmapByObject.size} found, ${fontToCmap.size} linked to a font`);
+            /* Font names are a page's own: Cory's offers call a font /F3 on
+               page 1 and another one /F3 on page 3. One list for the whole
+               document let the last page decide, and half the text of the first
+               pages came out as "PÙî:èj1ô2eÙ". So each page's content gets the
+               names its own page gives. */
+            const objBody = id => {
+                const m = new RegExp(`(?:^|[^0-9])${id}\\s+0\\s+obj\\b`).exec(whole);
+                if (!m) return '';
+                const end = whole.indexOf('endobj', m.index);
+                return whole.slice(m.index, end > 0 ? Math.min(end, m.index + 200000) : m.index + 20000);
+            };
+            const fontsIn = body => {
+                let dict = /\/Font\s*<<([^>]*)>>/.exec(body);
+                if (!dict) { const ref = /\/Font\s+(\d+)\s+\d+\s+R/.exec(body); if (ref) dict = /<<([^>]*)>>/.exec(objBody(ref[1])); }
+                const names = new Map();
+                if (dict) for (const pair of dict[1].matchAll(/\/([A-Za-z0-9#+.-]+)\s+(\d+)\s+\d+\s+R/g)) {
+                    const table = fontObjToCmap.get(parseInt(pair[2], 10));
+                    if (table) names.set('/' + pair[1], table);
+                }
+                return names;
+            };
+            for (const pm of whole.matchAll(/\/Type\s*\/Page(?![a-zA-Z])/g)) {
+                const before = whole.slice(Math.max(0, pm.index - 20000), pm.index);
+                const heads = [...before.matchAll(/(\d+)\s+\d+\s+obj\b/g)];
+                if (!heads.length) continue;
+                const body = objBody(heads[heads.length - 1][1]);
+                let names = fontsIn(body);
+                if (!names.size) { const res = /\/Resources\s+(\d+)\s+\d+\s+R/.exec(body); if (res) names = fontsIn(objBody(res[1])); }
+                if (!names.size) continue;
+                const contents = /\/Contents\s*\[([^\]]*)\]/.exec(body) || /\/Contents\s+(\d+\s+\d+\s+R)/.exec(body);
+                if (!contents) continue;
+                for (const c of contents[1].matchAll(/(\d+)\s+\d+\s+R/g)) pageFonts.set(parseInt(c[1], 10), names);
+            }
+            log(`Glyph tables: ${cmapByObject.size} found, ${fontToCmap.size} linked to a font, ${pageFonts.size} page stream(s) with their own names`);
         }
 
         const allTables = [...cmapByObject.values()];
@@ -6756,11 +6819,11 @@
            specification behind the invoice that restates the same amounts, and
            those must not be read as more charges - see parseInvoiceRows. */
         let sheet = 0;
-        streams.forEach(({ content }) => {
+        streams.forEach(({ obj, content }) => {
             if (!/\bTJ\b|\bTj\b/.test(content)) return;
             sheet++;
 
-            let frags = pdfFragments(content, fontToCmap);
+            let frags = pdfFragments(content, pageFonts.get(obj) || fontToCmap);
 
             /* Linking fonts to their tables relies on the resource dictionary
                being written in a way we can follow, which is not always so. If
@@ -10342,6 +10405,607 @@
     }
 
     /* =========================================================================
+       CLIENT TEMPLATES FROM AN OFFER
+       -------------------------------------------------------------------------
+       A new client no longer needs a new version of the extension. Gemini
+       reads the offer (PDF) into the parts a template is made of - transport
+       per destination, documentation, fixed lines, options, coldstore and
+       terminal rates per unit, diesel - and the editor shows it all, every
+       price marked by whether it is printed in the offer's own text. Nothing
+       is kept until Opslaan. The template then sits in the client list like
+       the built-in ones, per person in chrome.storage.local; Exporteren and
+       Importeren pass it to a colleague. Without Gemini the same editor starts
+       empty, to fill in by hand.
+       ========================================================================= */
+    const CUSTOM_KEY = 'customClients';
+    let CUSTOM_CLIENTS = {};
+    const ledgerById = id => Object.values(LEDGER).find(l => l.id === String(id))
+        || LEDGER_LIST.find(l => l.id === String(id)) || LEDGER.misc;
+
+    /* Which ledger a rate in an offer books on. Offers word things the way
+       templates do, not the way invoices do, so these come first; the invoice
+       rules after them. */
+    const OFFER_LEDGER_RULES = [
+        [/uitvoer|export/i,                                                   'exportDoc'],
+        [/t1 closure|closure|afmelden t1|afmelden/i,                          'closureTransit'],
+        [/\bt1\b|transit|opslagdocument|re-?export/i,                         'transit'],
+        // "Import direct representation (incl 3 HS codes)" is the declaration, not the extra codes
+        [/direct(e)? (representation|vertegenwoordiging)|invoeraangifte|import (declaration|clearance|customs)|aangifte ten invoer/i, 'importDoc'],
+        [/hs.?code/i,                                                         'extraHsCodes'],
+        [/courier|koerier/i,                                                  'courier'],
+        [/no.?show/i,                                                         'noShow'],
+        [/cancel|annuler/i,                                                   'cancellation'],
+        [/extra stop|multishop|multi.?stop/i,                                 'extraStop'],
+        [/maasvlakte|terminal (surcharge|toeslag)|terminaltoeslag|delta|euromax|\brwg\b/i, 'trucking'],
+        [/customs inspection|douane.?inspectie|intervention customs|scan/i,   'customsInsp'],
+        // "Printing documents at the inspection point" is documentation, wherever it is done
+        [/print|documentat|license|licentie|seal|zegel|verzegel|kopie|copy/i, 'docs'],
+        [/intervention nvwa|inspection appointment|aanmelden|inspectie|keurpunt|inspection point|checkpoint/i, 'vet'],
+        [/plug.?in/i,                                                         'plugIn'],
+        [/in.?(en|and|\/|-).?(uit|out)|in- en uitslag|outtake|intake/i,       'warehouseInOut'],
+        [/overladen|crossdock|cross.?dock/i,                                  'crossdock'],
+        [/storage|opslag/i,                                                   'warehouseStorage'],
+        [/shunt|afzetten|opzetten|off and on chassis|container handling/i,    'containerHandling'],
+        [/handling/i,                                                         'handling']
+    ];
+    function offerLedger(desc) {
+        const hit = OFFER_LEDGER_RULES.find(([re, key]) => re.test(desc) && LEDGER[key]);
+        if (hit) return LEDGER[hit[1]];
+        const rule = SPEC_LEDGER_RULES.find(r => r.re.test(desc));
+        return rule ? rule.led() : LEDGER.misc;
+    }
+
+    // Every amount in a text, read the Dutch way and the English way ("12.50,-", "1.269,75", "€85", "35,-")
+    function amountsInText(text) {
+        const out = new Set();
+        (String(text || '').match(/\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,5})?/g) || []).forEach(tok => {
+            const nl = parseFloat(tok.replace(/\./g, '').replace(',', '.'));
+            const en = parseFloat(tok.replace(/,/g, ''));
+            const plain = parseFloat(tok.replace(',', '.'));
+            [nl, en, plain].forEach(v => { if (isFinite(v)) out.add(Math.round(v * 100) / 100); });
+        });
+        return out;
+    }
+
+    /* How much of a PDF's text came out as words. Some offers (Word exports
+       with subset fonts) read as "PÙî:èj1ô2eÙÙÙ" on most lines: then a price
+       not found in the text says nothing about the offer. Share of the lines
+       with text that read as words and figures. */
+    function textQuality(text) {
+        // a space some fonts leave out of their table comes through as Ù or ß
+        const lines = String(text || '').split('\n').map(l => l.replace(/[Ùß]/g, ' ').trim()).filter(l => l.length >= 3);
+        if (!lines.length) return 0;
+        const wordy = w => /^[A-Za-z0-9€$£%&()'’"“”.,:;\/+\-–—#@*!?]+$/.test(w) && (/\d/.test(w) || /[aeiouy]/i.test(w) || w.length <= 3);
+        const good = lines.filter(l => {
+            const words = l.split(/\s+/).filter(Boolean);
+            return words.filter(wordy).length >= words.length * 0.8;
+        });
+        return Math.round(good.length / lines.length * 100) / 100;
+    }
+
+    function clientFromStore(rec) {
+        const c = rec.cfg || {};
+        const nl = c.lang === 'nl';
+        const priced = (x, extra) => (x && isFinite(Number(x.price)) && x.desc ? Object.assign({ desc: x.desc, price: Number(x.price) }, extra || {}) : null);
+        return {
+            name: c.name, subtitle: c.subtitle || '', lang: nl ? 'nl' : 'en', custom: true,
+            ggb: priced(c.ggb) || { price: 0, desc: 'CHED / CVED' },
+            inspectionPoint: priced(c.inspectionPoint) || { price: 0, desc: nl ? 'Gebruik keurpunt' : 'Use of inspection point' },
+            copyChed: priced(c.copyChed, { defaultQty: 0 }),
+            afterHours: priced(c.afterHours),
+            catchCerts: false,
+            genset: priced(c.genset, { defaultChecked: false }),
+            plugin: c.plugin && priced(c.plugin) ? Object.assign(priced(c.plugin), { label: c.plugin.desc }) : null,
+            chassis: priced(c.chassis),
+            waiting: priced(c.waiting) || { price: 0, desc: nl ? 'Wachturen' : 'Waiting hours' },
+            dieselDefault: c.dieselDefault || '0%',
+            dieselIncluded: 0,
+            fixedFuelBase: 0,
+            nvwaPerKgLine: false,
+            nvwaDesc: kg => (nl ? `Netto gewicht: ${kg} kg` : `Net weight: ${kg} kg`),
+            options: (c.options || []).map(o => {
+                const ledger = ledgerById(o.ledgerId);
+                return { key: o.key, ledger, desc: o.desc, price: Number(o.price) || 0, perCtr: !!o.perCtr,
+                         fuelBase: ledger.id === LEDGER.trucking.id };
+            }),
+            debtorHints: (c.debtorHints || []).filter(Boolean),
+            extras: (c.extras || []).map(x => ({ group: x.group || (nl ? 'Overig' : 'Other'), key: x.key, ledger: ledgerById(x.ledgerId),
+                                                 desc: x.desc, price: Number(x.price) || 0, unit: x.unit || (nl ? 'stuk' : 'unit') })),
+            base: (c.base || []).map(b => ({ ledger: ledgerById(b.ledgerId), desc: b.desc, qty: 1.000, price: Number(b.price) || 0, perCtr: !!b.perCtr }))
+        };
+    }
+    function installCustomClients(map) {
+        Object.keys(CUSTOM_CLIENTS).forEach(k => { delete CLIENTS[k]; delete DESTINATIONS[k]; });
+        CUSTOM_CLIENTS = {};
+        Object.entries(map || {}).forEach(([key, rec]) => {
+            if (!rec || !rec.cfg || !rec.cfg.name || (CLIENTS[key] && !CLIENTS[key].custom)) return;
+            try {
+                CLIENTS[key] = clientFromStore(rec);
+                DESTINATIONS[key] = (rec.destinations || []).map((d, i) => ({
+                    id: d.id || `${key}_${i + 1}`, price: Number(d.price) || 0, label: d.label, desc: d.desc || d.label,
+                    foreign: !!d.foreign, fuelIncluded: !!d.fuelIncluded,
+                    maut: Number(d.maut) || 0, toll: Number(d.toll) || 0
+                }));
+                CUSTOM_CLIENTS[key] = rec;
+            } catch (e) { log('Custom client unreadable', key, e); }
+        });
+    }
+    function loadCustomClients() {
+        return new Promise(resolve => {
+            try {
+                chrome.storage.local.get([CUSTOM_KEY], d => {
+                    installCustomClients(d && d[CUSTOM_KEY]);
+                    if (Object.keys(CUSTOM_CLIENTS).length) log(`Own client templates: ${Object.keys(CUSTOM_CLIENTS).length}`);
+                    resolve();
+                });
+            } catch (e) { resolve(); }
+        });
+    }
+    function storeCustomClients() {
+        return new Promise(res => chrome.storage.local.set({ [CUSTOM_KEY]: CUSTOM_CLIENTS }, res));
+    }
+    async function saveCustomClient(key, rec) {
+        const all = Object.assign({}, CUSTOM_CLIENTS, { [key]: rec });
+        installCustomClients(all);
+        await storeCustomClients();
+        refreshClientSelector(key);
+    }
+    async function deleteCustomClient(key) {
+        const all = Object.assign({}, CUSTOM_CLIENTS);
+        delete all[key];
+        installCustomClients(all);
+        await storeCustomClients();
+        refreshClientSelector();
+    }
+    function refreshClientSelector(select) {
+        const sel = document.getElementById('template-selector');
+        if (!sel) return;
+        const keep = select || sel.value;
+        sel.innerHTML = `<option value="">Selecteer klant…</option>`
+            + Object.keys(CLIENTS).map(k => `<option value="${k}">${esc(CLIENTS[k].name)}${CLIENTS[k].custom ? ' · eigen' : ''}</option>`).join('');
+        if (CLIENTS[keep]) sel.value = keep;
+        sel.dispatchEvent(new Event('change'));
+    }
+    const slugOf = name => normalise(String(name || '')).replace(/\b(gmbh|co|kg|bv|b v|nv|ag|ltd|sa|srl|spa|inc)\b/g, ' ')
+        .replace(/[^a-z0-9]+/g, '').slice(0, 24) || 'klant';
+    function newClientKey(name) {
+        const base = `c_${slugOf(name)}`;
+        let key = base, n = 2;
+        while (CLIENTS[key]) key = `${base}${n++}`;
+        return key;
+    }
+
+    /* Gemini's reading as a template to edit. Nothing in it is trusted yet:
+       the editor marks every price against the offer's own text. */
+    function templateFromOffer(ai, fileName) {
+        const a = ai || {};
+        const nl = /^(nl|dutch|nederlands)/i.test(a.language || '');
+        const num = v => (v === null || v === undefined || v === '' || !isFinite(Number(v)) ? null : Number(v));
+        const pr = x => (x && x.description && num(x.price) !== null ? { desc: String(x.description).trim(), price: num(x.price) } : null);
+        const where = [a.clientCity, a.clientCountry].filter(Boolean).join(', ');
+        const subtitle = [where, a.offerDate ? `${nl ? 'offerte' : 'offer'} ${a.offerDate}` : '',
+                          num(a.paymentDays) ? (nl ? `betaling ${num(a.paymentDays)} dagen` : `payment ${num(a.paymentDays)} days`) : '']
+            .filter(Boolean).join(' · ');
+        const charges = (a.charges || []).filter(c => c && c.description && num(c.price) !== null);
+        const line = (c, i, prefix) => ({ key: `${prefix}${i + 1}`, desc: String(c.description).trim(), price: num(c.price),
+                                         perCtr: !!c.perContainer, ledgerId: offerLedger(c.description).id });
+        const legal = /\s*\b(gmbh\s*&\s*co\.?\s*kg|gmbh|b\.?v\.?|n\.?v\.?|ag|ltd|s\.a\.|srl|spa)\.?\s*$/i;
+        return {
+            cfg: {
+                name: String(a.clientName || '').trim(),
+                subtitle,
+                lang: nl ? 'nl' : 'en',
+                debtorHints: a.clientName ? [String(a.clientName).replace(legal, '').trim()] : [],
+                dieselDefault: num(a.dieselPercent) !== null ? `${num(a.dieselPercent)}%` : '',
+                ggb: pr(a.ched), inspectionPoint: pr(a.inspectionPoint), copyChed: pr(a.copyChed), afterHours: pr(a.afterHours),
+                waiting: pr(a.waitingHour), genset: pr(a.genset), chassis: pr(a.chassisDay), plugin: pr(a.pluginDay),
+                base: charges.filter(c => c.always).map((c, i) => line(c, i, 'b')),
+                options: charges.filter(c => !c.always).map((c, i) => line(c, i, 'o')),
+                extras: (a.perUnit || []).filter(x => x && x.description && num(x.price) !== null).map((x, i) => ({
+                    key: `x${i + 1}`, group: x.group || '', desc: String(x.description).trim(), price: num(x.price),
+                    unit: x.unit || '', ledgerId: offerLedger(x.description).id }))
+            },
+            destinations: (a.transport || []).filter(t => t && t.destination && num(t.price) !== null).map(t => ({
+                label: String(t.destination).trim(),
+                desc: (nl ? 'Transport Rotterdam terminal – ' : 'Trucking Rotterdam terminal – ') + String(t.destination).trim()
+                      + (t.condition ? ` (${t.condition})` : ''),
+                // a "TOL" for a German destination is the Maut the template bills as such
+                price: num(t.price), maut: num(t.maut) || (t.abroad ? num(t.toll) || 0 : 0), toll: t.abroad && !num(t.maut) ? 0 : num(t.toll) || 0,
+                foreign: !!t.abroad, fuelIncluded: !!t.includesFuel })),
+            netNet: (a.netNetItems || []).filter(Boolean),
+            source: { file: fileName || '', at: Date.now(), model: a._model || '' }
+        };
+    }
+
+    function geminiReadOffer(doc) {
+        return new Promise((resolve, reject) => {
+            try {
+                chrome.runtime.sendMessage({ type: 'geminiReadOffer', doc }, res => {
+                    const err = chrome.runtime.lastError;
+                    if (err) return reject(new Error(err.message));
+                    if (!res || !res.ok) return reject(new Error((res && res.error) || 'geen antwoord'));
+                    resolve(res.data);
+                });
+            } catch (e) { reject(e); }
+        });
+    }
+
+    function downloadJson(name, data) {
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+
+    /* The first window: an offer to read, or a template of your own to edit,
+       pass on or remove. */
+    function showOfferImport() {
+        if (document.querySelector('.fip-overlay')) return;
+        const overlay = document.createElement('div');
+        overlay.className = 'fip-overlay fip-root';
+        const own = () => Object.entries(CUSTOM_CLIENTS).sort((a, b) => a[1].cfg.name.localeCompare(b[1].cfg.name, 'nl'));
+        const ownList = () => own().length ? own().map(([key, rec]) => `
+            <div class="fip-ownclient" data-key="${esc(key)}">
+                <div><b>${esc(rec.cfg.name)}</b><span>${esc(rec.cfg.subtitle || '')}${rec.source && rec.source.file ? ` · ${esc(rec.source.file)}` : ''}</span></div>
+                <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-act="edit">Bewerken</button>
+                <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-act="export" title="Als bestand, om aan een collega te geven">Exporteren</button>
+                <button type="button" class="fip-btn fip-btn-danger fip-btn-sm" data-act="delete" title="Verwijderen">&times;</button>
+            </div>`).join('') : '<div class="fip-empty">Nog geen eigen klanttemplates.</div>';
+        overlay.innerHTML = `
+        <div class="fip-modal" role="dialog" aria-modal="true" style="max-width:680px;">
+            <div class="fip-modal-head">
+                <div>
+                    <h3>Klanttemplate uit offerte</h3>
+                    <p>Gemini leest de offerte; jij controleert en slaat op. Daarna staat de klant in de lijst zoals de ingebouwde.</p>
+                </div>
+                <button class="fip-modal-close" id="offer-close" title="Sluiten (Esc)">&times;</button>
+            </div>
+            <div class="fip-modal-body">
+                <div class="fip-card">
+                    <div class="fip-card-title">Offerte inlezen</div>
+                    <label class="fip-drop" id="offer-drop" style="display:block; cursor:pointer;">
+                        <input type="file" id="offer-file" accept="application/pdf,.pdf" style="display:none;">
+                        <div style="font-size:22px;">📄</div>
+                        <b>Sleep hier de offerte</b> of <span class="fip-drop-link">kies een PDF</span>
+                        <div class="fip-hint" id="offer-gemini-state"></div>
+                    </label>
+                    <div class="fip-hint" id="offer-status" style="margin-top:8px;"></div>
+                    <div style="display:flex; gap:8px; margin-top:10px;">
+                        <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" id="offer-empty">Leeg beginnen</button>
+                        <label class="fip-btn fip-btn-ghost fip-btn-sm" style="cursor:pointer;">Importeren…
+                            <input type="file" id="offer-import" accept="application/json,.json" style="display:none;"></label>
+                    </div>
+                </div>
+                <div class="fip-card">
+                    <div class="fip-card-title">Eigen klanttemplates <span class="fip-count" id="own-count">${own().length}</span></div>
+                    <div id="own-list">${ownList()}</div>
+                </div>
+            </div>
+        </div>`;
+        document.body.appendChild(overlay);
+        const $ = id => overlay.querySelector('#' + id);
+        const close = () => {
+            overlay.dispatchEvent(new Event('fip-close'));
+            if (overlay.parentNode) overlay.remove();
+            document.removeEventListener('keydown', onKey);
+        };
+        function onKey(e) { if (e.key === 'Escape') close(); }
+        document.addEventListener('keydown', onKey);
+        $('offer-close').addEventListener('click', close);
+        overlay.addEventListener('mousedown', e => { if (e.target === overlay) close(); });
+        $('offer-gemini-state').textContent = GEMINI_ON
+            ? 'Gemini staat aan: de offerte wordt meteen gelezen.'
+            : 'Gemini staat uit (Instellingen → Gemini). Je kunt wel leeg beginnen en zelf invullen.';
+        const say = (text, tone) => { const s = $('offer-status'); s.textContent = text || ''; s.style.color = tone === 'err' ? 'var(--fip-danger)' : ''; };
+        const repaint = () => { $('own-list').innerHTML = ownList(); $('own-count').textContent = own().length; };
+
+        async function readOffer(file) {
+            if (!file) return;
+            if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { say('Dat is geen PDF.', 'err'); return; }
+            if (!GEMINI_ON) { say('Gemini staat uit. Zet hem aan onder Instellingen → Gemini, of begin leeg.', 'err'); return; }
+            say(`${file.name} lezen…`);
+            try {
+                const buffer = await file.arrayBuffer();
+                let text = '';
+                try { const r = await pdfToRows(buffer.slice(0)); text = ((r.rows || r) || []).map(x => x.raw).join('\n'); } catch (e) { log('Offer text unreadable', e); }
+                const quality = textQuality(text);
+                say('✧ Gemini leest de offerte… (dat duurt meestal 10 tot 40 seconden)');
+                const ai = await geminiReadOffer({ base64: bytesToBase64(buffer), mimeType: 'application/pdf' });
+                const draft = templateFromOffer(ai, file.name);
+                if (!draft.cfg.name && !draft.destinations.length && !draft.cfg.base.length) {
+                    say('Gemini vond in dit document geen tarieven. Is het wel een offerte?', 'err');
+                    return;
+                }
+                close();
+                showClientEditor(draft, { text: quality > 0.1 ? text : '', quality, fromGemini: true });
+            } catch (e) {
+                say(`Gemini kon de offerte niet lezen: ${e.message}`, 'err');
+            }
+        }
+        $('offer-file').addEventListener('change', e => readOffer(e.target.files[0]));
+        const drop = $('offer-drop');
+        drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('is-over'); });
+        drop.addEventListener('dragleave', () => drop.classList.remove('is-over'));
+        drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('is-over'); readOffer(e.dataTransfer.files[0]); });
+        $('offer-empty').addEventListener('click', () => {
+            close();
+            showClientEditor({ cfg: { name: '', subtitle: '', lang: 'nl', debtorHints: [], base: [], options: [], extras: [] },
+                               destinations: [], source: { file: '', at: Date.now() } }, {});
+        });
+        $('offer-import').addEventListener('change', async e => {
+            const file = e.target.files[0];
+            if (!file) return;
+            try {
+                const data = JSON.parse(await file.text());
+                const list = data && data.type === 'fiton-client-template' ? (data.templates || []) : [];
+                if (!list.length || list.some(t => !t.record || !t.record.cfg || !t.record.cfg.name)) throw new Error('geen klanttemplate van deze extensie');
+                for (const t of list) {
+                    let key = t.key && /^c_[a-z0-9]+$/.test(t.key) ? t.key : newClientKey(t.record.cfg.name);
+                    if (CLIENTS[key] && !CLIENTS[key].custom) key = newClientKey(t.record.cfg.name);
+                    if (CUSTOM_CLIENTS[key]) {
+                        const go = await fipAsk({ title: 'Bestaat al', message: `${t.record.cfg.name} staat al bij je eigen templates. Vervangen door die uit het bestand?`, okLabel: 'Vervangen', cancelLabel: 'Overslaan' });
+                        if (!go) continue;
+                    }
+                    await saveCustomClient(key, t.record);
+                }
+                repaint();
+                say(`${list.length} template(s) uit ${file.name} gelezen.`);
+            } catch (err) { say(`Niet geïmporteerd: ${err.message}`, 'err'); }
+            e.target.value = '';
+        });
+        $('own-list').addEventListener('click', async e => {
+            const btn = e.target.closest('[data-act]');
+            if (!btn) return;
+            const key = btn.closest('[data-key]').dataset.key;
+            const rec = CUSTOM_CLIENTS[key];
+            if (!rec) return;
+            if (btn.dataset.act === 'edit') { close(); showClientEditor(JSON.parse(JSON.stringify(rec)), { key }); }
+            if (btn.dataset.act === 'export') {
+                downloadJson(`klanttemplate-${slugOf(rec.cfg.name)}.json`, { type: 'fiton-client-template', version: 1, templates: [{ key, record: rec }] });
+            }
+            if (btn.dataset.act === 'delete') {
+                const go = await fipAsk({ title: 'Template verwijderen?', message: `${rec.cfg.name} verdwijnt uit de klantenlijst. Exporteer hem eerst als je hem wilt bewaren.`, okLabel: 'Verwijderen', cancelLabel: 'Annuleren', tone: 'danger' });
+                if (!go) return;
+                await deleteCustomClient(key);
+                repaint();
+            }
+        });
+    }
+
+    /* The editor: everything a template is made of, each price checked against
+       the offer when there is one. */
+    function showClientEditor(draft, opts) {
+        if (document.querySelector('.fip-overlay')) return;
+        const o = opts || {};
+        const c = draft.cfg;
+        const printed = o.text ? amountsInText(o.text) : null;
+        // with only part of the text readable, a price not found in it is unknown, not wrong
+        const partial = printed && (o.quality === undefined ? false : o.quality < 0.85);
+        const ledgerChoices = [...new Map(LEDGER_LIST.map(l => [l.id, l])).values()].sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+        const ledgerSel = id => `<select data-f="ledgerId">${ledgerChoices.map(l => `<option value="${l.id}" ${l.id === String(id) ? 'selected' : ''}>${esc(l.name)} · ${l.id}</option>`).join('')}</select>`;
+        const v = x => (x === null || x === undefined ? '' : esc(String(x)));
+        const price = (val, extra) => `<span class="fip-pricecell"><input type="number" step="0.01" min="0" data-f="price" value="${v(val)}" ${extra || ''}><i class="fip-printed"></i></span>`;
+        const del = '<button type="button" class="fip-row-del" data-del title="Regel verwijderen">&times;</button>';
+        const destRow = d => `<tr data-row="dest">
+            <td><input data-f="label" value="${v(d.label)}" placeholder="Bijv. Venlo"></td>
+            <td><input data-f="desc" value="${v(d.desc)}"></td>
+            <td class="num">${price(d.price)}</td>
+            <td class="num"><input type="number" step="0.01" min="0" data-f="maut" value="${d.maut ? v(d.maut) : ''}" placeholder="0"></td>
+            <td class="num"><input type="number" step="0.01" min="0" data-f="toll" value="${d.toll ? v(d.toll) : ''}" placeholder="0"></td>
+            <td class="ctr"><input type="checkbox" data-f="foreign" ${d.foreign ? 'checked' : ''} title="Buitenland"></td>
+            <td class="ctr"><input type="checkbox" data-f="fuelIncluded" ${d.fuelIncluded ? 'checked' : ''} title="Diesel zit in de prijs"></td>
+            <td>${del}</td></tr>`;
+        const lineRow = (kind, l) => `<tr data-row="${kind}">
+            <td><input data-f="desc" value="${v(l.desc)}"></td>
+            <td class="num">${price(l.price)}</td>
+            <td class="ctr"><input type="checkbox" data-f="perCtr" ${l.perCtr ? 'checked' : ''} title="Per container"></td>
+            <td>${ledgerSel(l.ledgerId || offerLedger(l.desc || '').id)}</td>
+            <td>${del}</td></tr>`;
+        const unitRow = x => `<tr data-row="extra">
+            <td><input data-f="group" value="${v(x.group)}" placeholder="Bijv. Frigocare"></td>
+            <td><input data-f="desc" value="${v(x.desc)}"></td>
+            <td class="num">${price(x.price)}</td>
+            <td><input data-f="unit" value="${v(x.unit)}" placeholder="pallet, dag…" style="width:80px;"></td>
+            <td>${ledgerSel(x.ledgerId || offerLedger(x.desc || '').id)}</td>
+            <td>${del}</td></tr>`;
+        const DOC_FIELDS = [
+            ['ggb', 'GGB / CHED per certificaat', 'CHED / CVED'],
+            ['inspectionPoint', 'Gebruik keurpunt', c.lang === 'nl' ? 'Gebruik keurpunt' : 'Use of inspection point'],
+            ['copyChed', 'Kopie CHED (optioneel)', c.lang === 'nl' ? 'Kopie GGB / CVED' : 'Copy CHED / CVED'],
+            ['afterHours', 'Keurpunt na 17:00 (optioneel)', c.lang === 'nl' ? 'Toeslag keurpunt na 17:00 uur' : 'Inspection point after 17:00 hrs'],
+            ['waiting', 'Wachtuur', c.lang === 'nl' ? 'Wachturen' : 'Waiting hours'],
+            ['genset', 'Gen-set (optioneel)', 'Gen-Set'],
+            ['chassis', 'Chassishuur per dag (optioneel)', c.lang === 'nl' ? 'Chassishuur per dag' : 'Chassis rental per day'],
+            ['plugin', 'Plug-in per dag coldstore (optioneel)', 'Plug-in']
+        ];
+        const docRow = ([key, label, fallback]) => {
+            const x = c[key] || {};
+            return `<div class="fip-field fip-docfield" data-doc="${key}">
+                <label>${esc(label)}</label>
+                <div class="fip-docpair"><input type="text" data-f="desc" value="${v(x.desc)}" placeholder="${esc(fallback)}">${price(x.price, 'placeholder="—"')}</div>
+            </div>`;
+        };
+        const table = (id, heads, rows, addLabel) => `
+            <table class="fip-table fip-ed-table" id="${id}"><thead><tr>${heads.map(h => `<th class="${h[1] || ''}">${h[0]}</th>`).join('')}</tr></thead>
+            <tbody>${rows}</tbody></table>
+            <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-add="${id}">+ ${addLabel}</button>`;
+
+        const overlay = document.createElement('div');
+        overlay.className = 'fip-overlay fip-root';
+        overlay.innerHTML = `
+        <div class="fip-modal fip-modal-wide" role="dialog" aria-modal="true">
+            <div class="fip-modal-head">
+                <div>
+                    <h3>${o.key ? 'Klanttemplate bewerken' : 'Nieuwe klanttemplate'}</h3>
+                    <p>${o.fromGemini ? `✧ Gelezen door Gemini${draft.source && draft.source.file ? ` uit ${esc(draft.source.file)}` : ''} — controleer alles, vooral wat met ⚠ gemarkeerd is.` : 'Vul de tarieven uit de offerte in.'}</p>
+                </div>
+                <button class="fip-modal-close" id="ed-cancel" title="Sluiten (Esc)">&times;</button>
+            </div>
+            <div class="fip-modal-body">
+                ${printed ? `<div class="fip-banner fip-banner-quiet"><span>✓</span><div>Elke prijs is vergeleken met de tekst van de offerte: <b>✓</b> staat erin, ${partial
+                    ? `<b>?</b> niet gevonden — de tekst van deze PDF is maar voor ${Math.round(o.quality * 100)}% leesbaar, dus die zelf nakijken.`
+                    : '<b>⚠</b> niet gevonden — die zelf nakijken.'}</div></div>` : o.fromGemini ? `<div class="fip-banner"><span>⚠</span><div>De offerte heeft geen leesbare tekst (scan?): de prijzen konden niet worden nagekeken. Controleer ze allemaal met de offerte ernaast.</div></div>` : ''}
+                ${draft.netNet && draft.netNet.length ? `<div class="fip-banner fip-banner-quiet"><span>ⓘ</span><div>Volgens nacalculatie (geen vast bedrag, zit al in het template als "net net per outlay"): ${draft.netNet.map(esc).join(', ')}</div></div>` : ''}
+                <div class="fip-card">
+                    <div class="fip-card-title">Klant</div>
+                    <div class="fip-grid">
+                        <div class="fip-field"><label>Naam (zoals debiteur in FitOn)</label><input type="text" id="ed-name" value="${v(c.name)}" placeholder="Bijv. Vossko GmbH & Co. KG"></div>
+                        <div class="fip-field"><label>Onderschrift</label><input type="text" id="ed-subtitle" value="${v(c.subtitle)}" placeholder="Plaats, land · offerte datum · betaling"></div>
+                        <div class="fip-field"><label>Taal van de regels</label><select id="ed-lang"><option value="nl" ${c.lang === 'nl' ? 'selected' : ''}>Nederlands</option><option value="en" ${c.lang !== 'nl' ? 'selected' : ''}>Engels</option></select></div>
+                        <div class="fip-field"><label>Dieseltoeslag</label><input type="text" id="ed-diesel" value="${v(c.dieselDefault)}" placeholder="bijv. 20%"><div class="fip-hint">Over de transportprijs, aan te passen per rit</div></div>
+                        <div class="fip-field" style="grid-column:1/-1;"><label>Herkennen aan (debiteur op de pagina, komma's ertussen)</label><input type="text" id="ed-hints" value="${v((c.debtorHints || []).join(', '))}"></div>
+                    </div>
+                </div>
+                <div class="fip-card">
+                    <div class="fip-card-title">Transport per bestemming <span class="fip-count" data-count="ed-dest"></span></div>
+                    ${table('ed-dest', [['Bestemming'], ['Omschrijving op de factuur'], ['Prijs', 'num'], ['Maut', 'num'], ['Tol', 'num'], ['Buitenl.', 'ctr'], ['Incl. diesel', 'ctr'], ['']],
+                            (draft.destinations || []).map(destRow).join(''), 'bestemming')}
+                </div>
+                <div class="fip-card">
+                    <div class="fip-card-title">Documentatie, keurpunt &amp; uren</div>
+                    <div class="fip-docgrid">${DOC_FIELDS.map(docRow).join('')}</div>
+                    <div class="fip-hint">Leeg = staat niet in de offerte. NVWA (per kg, min/max) rekent de extensie zelf.</div>
+                </div>
+                <div class="fip-card">
+                    <div class="fip-card-title">Vaste regels — op elke zending <span class="fip-count" data-count="ed-base"></span></div>
+                    ${table('ed-base', [['Omschrijving'], ['Prijs', 'num'], ['Per ctr', 'ctr'], ['Grootboek'], ['']], (c.base || []).map(l => lineRow('base', l)).join(''), 'vaste regel')}
+                </div>
+                <div class="fip-card">
+                    <div class="fip-card-title">Opties — alleen als van toepassing <span class="fip-count" data-count="ed-opt"></span></div>
+                    ${table('ed-opt', [['Omschrijving'], ['Prijs', 'num'], ['Per ctr', 'ctr'], ['Grootboek'], ['']], (c.options || []).map(l => lineRow('opt', l)).join(''), 'optie')}
+                </div>
+                <div class="fip-card">
+                    <div class="fip-card-title">Coldstore &amp; terminal — per eenheid <span class="fip-count" data-count="ed-extra"></span></div>
+                    ${table('ed-extra', [['Groep'], ['Omschrijving'], ['Prijs', 'num'], ['Per'], ['Grootboek'], ['']], (c.extras || []).map(unitRow).join(''), 'tarief per eenheid')}
+                </div>
+            </div>
+            <div class="fip-modal-foot">
+                <div class="fip-foot-total"><span id="ed-summary"></span><strong id="ed-check"></strong></div>
+                <button type="button" class="fip-btn fip-btn-ghost" id="ed-back">${o.key ? 'Annuleren' : '← Andere offerte'}</button>
+                <button type="button" class="fip-btn fip-btn-primary" id="ed-save">Opslaan</button>
+            </div>
+        </div>`;
+        document.body.appendChild(overlay);
+        enableModalResize(overlay, 'fiton_modal_size_offer');
+        const $ = id => overlay.querySelector('#' + id);
+        let dirty = false;
+
+        const close = () => {
+            overlay.dispatchEvent(new Event('fip-close'));
+            if (overlay.parentNode) overlay.remove();
+            document.removeEventListener('keydown', onKey);
+        };
+        const leave = async () => {
+            if (dirty || (o.fromGemini && !o.key)) {
+                document.removeEventListener('keydown', onKey);
+                const go = await fipAsk({ title: 'Niet opgeslagen', message: 'Deze template is nog niet opgeslagen. Weggooien?', okLabel: 'Weggooien', cancelLabel: 'Terug', tone: 'danger' });
+                document.addEventListener('keydown', onKey);
+                if (!go) return false;
+            }
+            close();
+            return true;
+        };
+        function onKey(e) { if (e.key === 'Escape') leave(); }
+        document.addEventListener('keydown', onKey);
+        $('ed-cancel').addEventListener('click', leave);
+        $('ed-back').addEventListener('click', async () => { if (await leave() && !o.key) showOfferImport(); });
+
+        // ✓ printed in the offer, ⚠ not found in it
+        function mark() {
+            let found = 0, missing = 0;
+            overlay.querySelectorAll('.fip-pricecell').forEach(cell => {
+                const inp = cell.querySelector('input'); const i = cell.querySelector('.fip-printed');
+                const val = parseFloat(inp.value);
+                if (!printed || inp.value === '' || !isFinite(val)) { i.textContent = ''; i.className = 'fip-printed'; i.title = ''; return; }
+                const ok = printed.has(Math.round(val * 100) / 100);
+                ok ? found++ : missing++;
+                i.textContent = ok ? '✓' : partial ? '?' : '⚠';
+                i.className = 'fip-printed ' + (ok ? 'is-ok' : partial ? 'is-unknown' : 'is-warn');
+                i.title = ok ? 'Staat in de offerte' : partial ? 'Niet gevonden in het leesbare deel van de offerte - nakijken'
+                             : 'Dit bedrag staat niet in de tekst van de offerte - nakijken';
+            });
+            overlay.querySelectorAll('[data-count]').forEach(n => { n.textContent = overlay.querySelectorAll(`#${n.dataset.count} tbody tr`).length; });
+            const dests = overlay.querySelectorAll('#ed-dest tbody tr').length;
+            $('ed-summary').textContent = `${dests} bestemming(en) · ${overlay.querySelectorAll('#ed-base tbody tr, #ed-opt tbody tr, #ed-extra tbody tr').length} tarieven`;
+            $('ed-check').textContent = !printed ? '' : !missing ? `✓ alle ${found} prijzen staan in de offerte`
+                : partial ? `✓ ${found} gevonden · ? ${missing} niet na te kijken` : `⚠ ${missing} prijs/prijzen niet in de offerte`;
+            $('ed-check').style.color = missing ? 'var(--fip-warn-text)' : 'var(--fip-ok)';
+        }
+        overlay.addEventListener('input', () => { dirty = true; mark(); });
+        overlay.addEventListener('change', () => { dirty = true; });
+        overlay.addEventListener('click', e => {
+            const d = e.target.closest('[data-del]');
+            if (d) { d.closest('tr').remove(); dirty = true; mark(); return; }
+            const add = e.target.closest('[data-add]');
+            if (!add) return;
+            const tb = overlay.querySelector(`#${add.dataset.add} tbody`);
+            const html = add.dataset.add === 'ed-dest' ? destRow({}) : add.dataset.add === 'ed-extra' ? unitRow({}) : lineRow(add.dataset.add === 'ed-base' ? 'base' : 'opt', {});
+            tb.insertAdjacentHTML('beforeend', html);
+            const first = tb.lastElementChild.querySelector('input');
+            if (first) first.focus();
+            dirty = true; mark();
+        });
+
+        function collect() {
+            const rows = id => [...overlay.querySelectorAll(`#${id} tbody tr`)].map(tr => {
+                const r = {};
+                tr.querySelectorAll('[data-f]').forEach(f => { r[f.dataset.f] = f.type === 'checkbox' ? f.checked : f.value.trim(); });
+                return r;
+            });
+            const n = x => (x === '' || x === undefined || !isFinite(parseFloat(x)) ? null : Math.round(parseFloat(x) * 100) / 100);
+            const lang = $('ed-lang').value;
+            const cfg = { name: $('ed-name').value.trim(), subtitle: $('ed-subtitle').value.trim(), lang,
+                          debtorHints: $('ed-hints').value.split(',').map(s => s.trim()).filter(Boolean),
+                          dieselDefault: (() => { const d = $('ed-diesel').value.trim(); return d ? (/%$/.test(d) ? d : `${d}%`) : '0%'; })() };
+            overlay.querySelectorAll('[data-doc]').forEach(f => {
+                const desc = f.querySelector('[data-f="desc"]').value.trim() || f.querySelector('[data-f="desc"]').placeholder;
+                const p = n(f.querySelector('[data-f="price"]').value);
+                cfg[f.dataset.doc] = p === null ? null : { desc, price: p };
+            });
+            cfg.base = rows('ed-base').filter(r => r.desc && n(r.price) !== null).map((r, i) => ({ key: `b${i + 1}`, desc: r.desc, price: n(r.price), perCtr: !!r.perCtr, ledgerId: r.ledgerId }));
+            cfg.options = rows('ed-opt').filter(r => r.desc && n(r.price) !== null).map((r, i) => ({ key: `o${i + 1}`, desc: r.desc, price: n(r.price), perCtr: !!r.perCtr, ledgerId: r.ledgerId }));
+            cfg.extras = rows('ed-extra').filter(r => r.desc && n(r.price) !== null).map((r, i) => ({ key: `x${i + 1}`, group: r.group, desc: r.desc, price: n(r.price), unit: r.unit, ledgerId: r.ledgerId }));
+            const destinations = rows('ed-dest').filter(r => r.label && n(r.price) !== null).map((r, i) => ({
+                id: `d${i + 1}`, label: r.label, desc: r.desc || r.label, price: n(r.price), maut: n(r.maut) || 0, toll: n(r.toll) || 0,
+                foreign: !!r.foreign, fuelIncluded: !!r.fuelIncluded }));
+            return { cfg, destinations, source: draft.source || { at: Date.now() } };
+        }
+
+        $('ed-save').addEventListener('click', async () => {
+            const rec = collect();
+            const problems = [];
+            if (!rec.cfg.name) problems.push('een naam');
+            if (!rec.destinations.length) problems.push('minstens één bestemming met prijs (het template begint bij de rit)');
+            if (problems.length) { await fipTell(`Nog nodig: ${problems.join(' en ')}.`, 'Opslaan'); return; }
+            const warn = [];
+            if (!rec.cfg.ggb) warn.push('geen prijs voor GGB / CHED');
+            if (!rec.cfg.inspectionPoint) warn.push('geen prijs voor gebruik keurpunt');
+            const missing = overlay.querySelectorAll('.fip-printed.is-warn').length;
+            if (missing) warn.push(`${missing} prijs/prijzen staan niet in de tekst van de offerte`);
+            const unknown = overlay.querySelectorAll('.fip-printed.is-unknown').length;
+            if (unknown) warn.push(`${unknown} prijs/prijzen konden niet worden nagekeken`);
+            if (warn.length) {
+                document.removeEventListener('keydown', onKey);
+                const go = await fipAsk({ title: 'Toch opslaan?', message: `Let op: ${warn.join('; ')}.\n\nJe kunt de template later nog bewerken.`, okLabel: 'Opslaan', cancelLabel: 'Terug' });
+                document.addEventListener('keydown', onKey);
+                if (!go) return;
+            }
+            rec.source = Object.assign({}, rec.source, { savedAt: Date.now() });
+            const key = o.key || newClientKey(rec.cfg.name);
+            await saveCustomClient(key, rec);
+            close();
+            panelMessage(`Klanttemplate "${rec.cfg.name}" opgeslagen — hij staat in de klantenlijst. Start template om hem te gebruiken.`, 'ok');
+        });
+        mark();
+        addSectionNav(overlay);
+        const first = $('ed-name');
+        if (first && !first.value) first.focus();
+    }
+
+    /* =========================================================================
        PREVIEW MODAL
        ========================================================================= */
 
@@ -11272,8 +11936,9 @@
                 <span class="fip-label">Klant</span>
                 <select id="template-selector">
                     <option value="">Selecteer klant…</option>
-                    ${Object.keys(CLIENTS).map(k => `<option value="${k}">${esc(CLIENTS[k].name)}</option>`).join('')}
+                    ${Object.keys(CLIENTS).map(k => `<option value="${k}">${esc(CLIENTS[k].name)}${CLIENTS[k].custom ? ' · eigen' : ''}</option>`).join('')}
                 </select>
+                <button type="button" class="fip-linkbtn" id="offer-client-btn" title="Een klanttemplate maken uit een offerte (met Gemini) of zelf invullen">+ Nieuwe klant uit offerte</button>
                 <div class="fip-detected is-quiet fip-draft-hint" id="fip-draft-hint" style="display:none;"></div>
                 <div class="fip-update" id="fip-update" style="display:none;"></div>
                 <div class="fip-detected" id="fip-detected" style="display:none;"></div>
@@ -11391,6 +12056,9 @@
         container.addEventListener('mouseenter', refreshDraftHint);
         setInterval(refreshDraftHint, 2000);
         refreshDraftHint();
+
+        const offerBtn = document.getElementById('offer-client-btn');
+        if (offerBtn) offerBtn.addEventListener('click', () => { clearPanelMessage(); showOfferImport(); });
 
         const themeBtn = document.getElementById('fip-theme');
         if (themeBtn) themeBtn.addEventListener('click', () => {
@@ -12286,7 +12954,7 @@
     // Settings live in chrome.storage.sync so they follow the user between
     // machines. Paint with the built-in defaults, then repaint once they arrive.
     tick();
-    loadSettings().then(loadCreditors).then(loadCreditorMarks).then(loadFitonLedgers).then(loadRemoteRates).then(() => {
+    loadSettings().then(loadCreditors).then(loadCreditorMarks).then(loadFitonLedgers).then(loadCustomClients).then(loadRemoteRates).then(() => {
         log('Settings loaded', { cost: mapIsConfigured('cost') ? 'mapped' : 'not mapped yet' });
         const panel = document.getElementById('fiton-invoice-helper');
         if (panel) panel.remove();     // rebuild with the stored maps applied

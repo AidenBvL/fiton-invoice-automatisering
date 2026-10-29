@@ -91,6 +91,65 @@
     required: ['isCreditNote', 'transports']
   };
 
+  /* An offer (offerte, quotation) Cory Brothers made to a client: the rates a
+     client template is made of. Same rules as for invoices - only what is
+     printed - and the extension checks every price against the document's
+     text before anything is saved. */
+  const OFFER_PROMPT = [
+    'You read an offer (quotation, offerte, Angebot) that Cory Brothers B.V. (Rhoon, the Netherlands), a freight',
+    'forwarder, made to one of its clients for import clearance, inspection and container trucking. Return the rates',
+    'as JSON in the given schema, so a billing template can be made from them.',
+    '',
+    'Rules:',
+    '- "client*" is the company the offer is addressed to (not Cory Brothers). "language" is the offer\'s language.',
+    '- "transport": one entry per destination or route with a trucking rate per container, "price" as printed.',
+    '  "destination" is a short name for the route as printed (e.g. "Venlo", "Lokaal RTM afkoppelen All-in",',
+    '  "Via keurpunt naar Matrans"). "toll"/"maut" only when the offer names a toll or Maut amount for that',
+    '  destination ("maut" for a toll in Germany or another country, "toll" for a Dutch toll). "abroad" true for a',
+    '  destination outside the Netherlands. "includesFuel" true only when the',
+    '  offer says that rate includes the fuel surcharge.',
+    '- "charges": every other rate that is billed per shipment, per document, per container or per occurrence.',
+    '  "perContainer" true when the rate is per container. "always" true for charges billed on every shipment',
+    '  (handling fee, import declaration, inspection appointment), false for charges that apply only if needed',
+    '  (T1 document, couriers, no show, interventions, surcharges for certain terminals).',
+    '- "perUnit": rates per pallet, per day, per week, per ton, per hour of a coldstore or terminal (storage, in/out,',
+    '  plug-in per day, shunting). "group" is the coldstore or terminal the rate belongs to, when printed.',
+    '- Put these in their own fields, not in "charges": GGB/CHED/CVED per certificate ("ched"), use of the',
+    '  inspection point ("inspectionPoint"), copy of CHED ("copyChed"), inspection point surcharge after hours',
+    '  ("afterHours"), waiting hours ("waitingHour"), gen-set ("genset"), chassis rent per day ("chassisDay"),',
+    '  plug-in per day at the coldstore ("pluginDay").',
+    '- Leave out rates that are "as per outlay" / "net net" / "nacalculatie" without an amount; list their names in',
+    '  "netNetItems". Leave out NVWA per-kg rates, minimum and maximum fees.',
+    '- "dieselPercent": the fuel surcharge percentage, as a number (20 for 20%), when printed.',
+    '- "description" as printed, in the offer\'s language, without "EUR" and without the amount.',
+    '- Only report what is printed on the document. Use null for anything that is not there. Never invent a rate.'
+  ].join('\n');
+
+  const priced = () => ({ type: 'OBJECT', nullable: true,
+    properties: { description: { type: 'STRING' }, price: { type: 'NUMBER' } }, required: ['description', 'price'] });
+  const OFFER_SCHEMA = {
+    type: 'OBJECT',
+    properties: {
+      clientName: nullable('STRING'), clientCity: nullable('STRING'), clientCountry: nullable('STRING'),
+      offerDate: nullable('STRING'), paymentDays: nullable('NUMBER'), language: nullable('STRING'),
+      currency: nullable('STRING'), dieselPercent: nullable('NUMBER'),
+      transport: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+        destination: { type: 'STRING' }, price: { type: 'NUMBER' }, toll: nullable('NUMBER'), maut: nullable('NUMBER'),
+        abroad: nullable('BOOLEAN'), includesFuel: nullable('BOOLEAN'), condition: nullable('STRING')
+      }, required: ['destination', 'price'] } },
+      charges: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+        description: { type: 'STRING' }, price: { type: 'NUMBER' }, perContainer: nullable('BOOLEAN'), always: nullable('BOOLEAN')
+      }, required: ['description', 'price'] } },
+      perUnit: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
+        group: nullable('STRING'), description: { type: 'STRING' }, price: { type: 'NUMBER' }, unit: nullable('STRING')
+      }, required: ['description', 'price'] } },
+      ched: priced(), inspectionPoint: priced(), copyChed: priced(), afterHours: priced(), waitingHour: priced(),
+      genset: priced(), chassisDay: priced(), pluginDay: priced(),
+      netNetItems: { type: 'ARRAY', items: { type: 'STRING' } }
+    },
+    required: ['transport', 'charges']
+  };
+
   async function request(url, init) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -130,7 +189,7 @@
   /* One document: { base64, mimeType } for a PDF, or { text } for pasted text.
      Returns the parsed JSON of the schema above, with _model: the model that
      answered. settings.fallbackModel is tried when the main one stays busy. */
-  async function readDocument(settings, doc) {
+  async function readDocument(settings, doc, task) {
     if (!settings || !settings.apiKey) throw new Error('Geen Gemini API-sleutel ingesteld');
     const models = [...new Set([modelName(settings.model) || DEFAULT_MODEL, modelName(settings.fallbackModel)].filter(Boolean))];
     let last = null;
@@ -138,7 +197,7 @@
       for (let attempt = 0; attempt <= RETRY_WAIT_MS.length; attempt++) {
         if (attempt) await sleep(RETRY_WAIT_MS[attempt - 1]);
         try {
-          const answer = await readWith(model, settings.apiKey, doc);
+          const answer = await readWith(model, settings.apiKey, doc, task);
           answer._model = model;
           return answer;
         } catch (e) {
@@ -154,7 +213,10 @@
     throw last;
   }
 
-  async function readWith(model, apiKey, doc) {
+  // task: { prompt, schema } - an invoice when not given
+  async function readWith(model, apiKey, doc, task) {
+    const prompt = (task && task.prompt) || PROMPT;
+    const schema = (task && task.schema) || SCHEMA;
     const parts = [];
     if (doc.base64) {
       if (doc.base64.length * 0.75 > MAX_INLINE_BYTES) throw new Error('Document te groot om aan Gemini te sturen');
@@ -164,13 +226,13 @@
     } else {
       throw new Error('Geen document om te lezen');
     }
-    parts.push({ text: PROMPT });
+    parts.push({ text: prompt });
     const json = await request(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       body: JSON.stringify({
         contents: [{ role: 'user', parts }],
-        generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: SCHEMA }
+        generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: schema }
       })
     });
     const cand = json && json.candidates && json.candidates[0];
@@ -201,5 +263,8 @@
     return out.sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true }));
   }
 
-  root.FitonGemini = { API, ORIGIN, STORAGE_KEY, DEFAULT_MODEL, PROMPT, SCHEMA, readDocument, listModels };
+  const readOffer = (settings, doc) => readDocument(settings, doc, { prompt: OFFER_PROMPT, schema: OFFER_SCHEMA });
+
+  root.FitonGemini = { API, ORIGIN, STORAGE_KEY, DEFAULT_MODEL, PROMPT, SCHEMA, OFFER_PROMPT, OFFER_SCHEMA,
+                       readDocument, readOffer, listModels };
 })(typeof self !== 'undefined' ? self : this);
