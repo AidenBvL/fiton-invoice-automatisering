@@ -1,5 +1,28 @@
 # Wat er veranderd is
 
+## 9.52.0
+
+**De vrachtprijs van Hurkens noemt de rit.** Hurkens zet per transport onder
+de Ref-regel waar is uitgehaald, geladen, gekeurd, gelost en ingeleverd. Dat
+komt nu achter de vrachtprijs in de omschrijving:
+
+*5051051 HMMU5427443 - VRACHTPRIJS - Uithalen RWG Maasvlakte Terminal
+Rotterdam, Keuren Kloosterboer Maasvlakte, Lossen Nordfrost Herne,
+Inleveren ECT Delta Terminal Rotterdam*
+
+- Bedrijfsvormen (B.V., GmbH & Co KG) vallen weg. De plaats staat erachter
+  als die nog niet in de naam zit.
+- Meerdere stops van dezelfde soort (twee keer *Lossen*) staan er allebei in.
+- Het grootboek wordt bepaald op *VRACHTPRIJS* alleen. Een plaatsnaam als
+  *Delta* of *Container Services* kan de regel dus nooit op een ander
+  grootboek zetten.
+- De omschrijving blijft binnen de 256 tekens van FitOn.
+- Met omschrijving *alleen factuurnummer* komt er geen rit bij.
+
+**"VRACHTPRIJS rgp".** Een snipper van de stempel onderaan de factuur, 200
+punten lager, werd aan de laatste regel geplakt. Een afgebroken omschrijving
+neemt nu alleen de regel direct eronder mee.
+
 ## 9.51.3
 
 **Verkoop-template stopte na de eerste regel.** *"Gestopt: teller stond op

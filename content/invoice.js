@@ -7034,6 +7034,32 @@
         return merged;
     }
 
+    /* The ride a trucker lists per transport, named on its freight line so the
+       booking says what was driven: "VRACHTPRIJS - Uithalen RWG Maasvlakte
+       Terminal Rotterdam, Keuren Kloosterboer Maasvlakte, Lossen Nordfrost
+       Herne, Inleveren ECT Delta Terminal Rotterdam". */
+    const ROUTE_STOP = /^\s*(uithalen|ophalen|laden|beladen|keuren|lossen|leeg retour|inleveren|afleveren|leveren)\s+([A-Za-z].{2,90})$/i;
+    const FREIGHT_LINE = /^(vrachtprijs|vracht|ritprijs|transport(prijs|kosten)?|trucking)\b/i;
+    const ROUTE_LEGAL = /\s*\b(gmbh\s*&\s*co\.?\s*kg|gmbh|b\.\s?v\.?|bv|n\.\s?v\.?|nv|ltd|s\.a\.)(?=\s|$)/gi;
+    function routeOfStops(stops) {
+        // capitals read as words, short codes stay: "RWG", "ECT", "MV II" - but "Deep Sea", "Herne"
+        const cap = w => w[0].toUpperCase() + w.slice(1).toLowerCase();
+        const nice = t => t.split(/\s+/).filter(Boolean).map(w => {
+            if (/^(sea|the|and|bay|van|der|den|het)$/i.test(w)) return cap(w);
+            if (w.length > 3 && (w === w.toUpperCase() || /^[a-z]/.test(w)) && /[A-Za-z]/.test(w)) return cap(w);
+            return w;
+        }).join(' ');
+        return stops.map(({ step, place }) => {
+            // "RWG MAASVLAKTE TERMINAL - ROTTERDAM # MAASVLAKTE": the name, then the town
+            const cut = place.lastIndexOf(' - ');
+            let name = cut > 0 ? place.slice(0, cut) : place;
+            const town = cut > 0 ? place.slice(cut + 3).split('#')[0].trim() : '';
+            name = name.replace(ROUTE_LEGAL, '').replace(/\s+/g, ' ').trim();
+            const where = town && !name.toUpperCase().includes(town.toUpperCase()) ? `${name} ${town}` : name;
+            return `${step[0].toUpperCase()}${step.slice(1).toLowerCase()} ${nice(where)}`;
+        }).join(', ');
+    }
+
     function structuredParse(allRows) {
         const rows = mergeOrphanAmountRows(allRows);
         /* The charge named once in the header, for a row that names none of
@@ -7135,6 +7161,15 @@
 
             // A row that names a unit but carries no amount introduces a new group.
             if (!inColumn.length) {
+                /* Hurkens lists the ride under the Ref line, before the
+                   charges: "Uithalen RWG MAASVLAKTE TERMINAL - ROTTERDAM",
+                   "Keuren ...", "Lossen ...", "Inleveren ...". Kept with the
+                   block, to name on its freight line (see routeOfStops). */
+                const stop = ROUTE_STOP.exec(row.raw);
+                if (stop && current && !current.lines.length && !unit) {
+                    (current.route = current.route || []).push({ step: stop[1], place: stop[2].trim() });
+                    return;
+                }
                 if (unit) {
                     const rest = row.raw.replace(unit.text, '');
                     const rm = new RegExp(SHIPMENT_ID_RE.source).exec(rest) || REF_ANY.exec(rest);
@@ -7301,6 +7336,10 @@
             for (let k = rowIndex + 1; k <= rowIndex + 2 && k < rows.length; k++) {
                 const below = rows[k];
                 if (moneyCellsOf(below).length) break;
+                /* ...the line right under it, not a scrap from the foot of the
+                   page: Hurkens' last charge (VRACHTPRIJS) took "rgp" along, a
+                   piece of the stamp 200 points lower. */
+                if (row.y !== undefined && below.y !== undefined && Math.abs(below.y - row.y) > 24) break;
                 const tail = below.raw.trim();
                 if (!wordy(tail)) continue;                     // "C2 EUR" between the figures and the wrap
                 const cutOff = /\b(?:at|for|of|to|in|on|per|and|&|-)$/i.test(desc);
@@ -7367,6 +7406,11 @@
             });
         });
 
+        groups.forEach(g => {
+            if (!g.route || !g.route.length) return;
+            const freight = g.lines.find(l => FREIGHT_LINE.test(l.desc)) || g.lines.find(l => l.isTransportRow);
+            if (freight) freight.route = routeOfStops(g.route);
+        });
         const result = groups.filter(g => g.lines.length);
         result.labelledTotals = labelledTotals;
         result.skippedVat = skippedVat;
@@ -8528,6 +8572,15 @@
         return parseInvoiceRows(rowsFromText(text));
     }
 
+    // The ride goes behind the freight line's own name - after the ledger is
+    // chosen, so a place on it ("Delta", "Container Services") never picks one.
+    const DESC_MAX = 256;
+    function withRoute(desc, line) {
+        if (!line || !line.route || !desc.includes(line.desc)) return desc;
+        const full = `${desc} - ${line.route}`;
+        return full.length <= DESC_MAX ? full : full.slice(0, DESC_MAX - 3).replace(/[\s,]+\S*$/, '') + '...';
+    }
+
     function buildSpecItems(transport, o) {
         const items = [];
         const who = transportName(transport);
@@ -8552,7 +8605,7 @@
                 const led = ledgerForSpecLine(l.desc, l);
                 items.push({
                     ledgerId: led.id, ledgerName: led.name,
-                    desc: describe(l.desc), qty: l.qty, price: l.unitPrice,
+                    desc: withRoute(describe(l.desc), l), qty: l.qty, price: l.unitPrice,
                     group: 'Specificatie', guessedLedger: guessedLine(l),
                     creditorSeq: o.creditorSeq || null, creditorName: o.creditorName || ''
                 });
