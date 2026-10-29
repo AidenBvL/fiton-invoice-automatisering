@@ -1443,6 +1443,27 @@
             --fip-warn-border: #fcd34d;
             --fip-warn-text: #92400e;
             --fip-ok: #15803d;
+            --fip-border-strong: #cbd5e1;
+            --fip-hover: #e2e8f0;
+            --fip-subtle: #f1f5f9;
+            --fip-faint: #94a3b8;
+            --fip-accent-hover: #1e40af;
+            --fip-accent-border: #bfdbfe;
+            --fip-ok-bg: #f0fdf4;
+            --fip-ok-border: #bbf7d0;
+            --fip-ok-text: #166534;
+            --fip-ok-flash: #dcfce7;
+            --fip-ok-line: #16a34a;
+            --fip-bad-bg: #fef2f2;
+            --fip-bad-border: #fecaca;
+            --fip-danger-hover: #991b1b;
+            --fip-info-bg: #e0f2fe;
+            --fip-cost: #a16207;
+            --fip-cost-bar: #ca8a04;
+            --fip-ring: rgba(29,78,216,.12);
+            --fip-scrim: rgba(15,23,42,.45);
+            --fip-shadow: 0 4px 6px -1px rgba(15,23,42,.08), 0 12px 28px -6px rgba(15,23,42,.18);
+            --fip-shadow-lg: 0 24px 60px -12px rgba(15,23,42,.4);
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             color: var(--fip-text);
             font-size: 13px;
@@ -1456,14 +1477,14 @@
             width: 292px; max-height: 92vh;
             background: var(--fip-bg);
             border: 1px solid var(--fip-border); border-radius: 10px;
-            box-shadow: 0 4px 6px -1px rgba(15,23,42,.08), 0 12px 28px -6px rgba(15,23,42,.18);
+            box-shadow: var(--fip-shadow);
             overflow: hidden;
             animation: fip-panel-in .28s cubic-bezier(.22,1,.36,1) both;
             transition: box-shadow .2s ease, border-color .2s ease;
         }
         #fiton-invoice-helper.is-busy {
-            border-color: #bfdbfe;
-            box-shadow: 0 4px 6px -1px rgba(29,78,216,.10), 0 14px 32px -6px rgba(29,78,216,.28);
+            border-color: var(--fip-accent-border);
+            box-shadow: 0 4px 6px -1px var(--fip-ring), 0 14px 32px -6px rgba(29,78,216,.28);
         }
         @keyframes fip-panel-in {
             from { opacity: 0; transform: translateY(10px) scale(.985); }
@@ -1487,7 +1508,7 @@
             border: none; background: none; cursor: pointer; color: var(--fip-muted);
             font-size: 15px; line-height: 1; padding: 2px 4px; border-radius: 4px;
         }
-        .fip-collapse:hover { background: #e2e8f0; color: var(--fip-text); }
+        .fip-collapse:hover { background: var(--fip-hover); color: var(--fip-text); }
         .fip-panel-body { padding: 13px; flex: 1 1 auto; overflow-y: auto; min-height: 0; }
         #fiton-invoice-helper.is-collapsed .fip-panel-body { display: none; }
         #fiton-invoice-helper.is-collapsed { height: auto; }
@@ -1510,7 +1531,7 @@
             background: transparent; border: none; padding: 0;
         }
         .fip-modal-grip::before, .fip-modal-grip::after {
-            content: ''; position: absolute; right: 4px; background: #94a3b8;
+            content: ''; position: absolute; right: 4px; background: var(--fip-faint);
             border-radius: 1px; transition: background .15s ease;
         }
         .fip-modal-grip::before { bottom: 4px; width: 12px; height: 2px; transform: rotate(-45deg); transform-origin: 100% 100%; }
@@ -1529,11 +1550,11 @@
         .fip-root select, .fip-root input[type="text"], .fip-root input[type="number"] {
             width: 100%; padding: 8px 10px; font-size: 13px; font-family: inherit;
             color: var(--fip-text); background: var(--fip-bg);
-            border: 1px solid #cbd5e1; border-radius: 6px; outline: none;
+            border: 1px solid var(--fip-border-strong); border-radius: 6px; outline: none;
             transition: border-color .15s, box-shadow .15s;
         }
         .fip-root select:focus, .fip-root input:focus {
-            border-color: var(--fip-accent); box-shadow: 0 0 0 3px rgba(29,78,216,.12);
+            border-color: var(--fip-accent); box-shadow: 0 0 0 3px var(--fip-ring);
         }
         .fip-root input[type="checkbox"] { accent-color: var(--fip-accent); width: 15px; height: 15px; margin: 0; flex: none; }
 
@@ -1544,12 +1565,12 @@
             transition: background .15s, border-color .15s, opacity .15s;
         }
         .fip-btn-primary { background: var(--fip-accent); color: #fff; }
-        .fip-btn-primary:hover:not(:disabled) { background: #1e40af; }
+        .fip-btn-primary:hover:not(:disabled) { background: var(--fip-accent-hover); }
         .fip-btn-primary:disabled { opacity: .55; cursor: default; }
-        .fip-btn-ghost { background: var(--fip-bg); color: var(--fip-text); border-color: #cbd5e1; }
+        .fip-btn-ghost { background: var(--fip-bg); color: var(--fip-text); border-color: var(--fip-border-strong); }
         .fip-btn-ghost:hover { background: var(--fip-surface); }
-        .fip-btn-danger { background: var(--fip-bg); color: var(--fip-danger); border-color: #fecaca; }
-        .fip-btn-danger:hover { background: #fef2f2; }
+        .fip-btn-danger { background: var(--fip-bg); color: var(--fip-danger); border-color: var(--fip-bad-border); }
+        .fip-btn-danger:hover { background: var(--fip-bad-bg); }
         .fip-btn-block { width: 100%; }
         .fip-btn-sm { padding: 5px 9px; font-size: 11.5px; font-weight: 500; }
 
@@ -1567,9 +1588,9 @@
         .fip-message {
             margin-top: 10px; padding: 8px 10px; border-radius: 6px; font-size: 11.5px; line-height: 1.45;
         }
-        .fip-message.is-ok { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
-        .fip-message.is-error { background: #fef2f2; border: 1px solid #fecaca; color: var(--fip-danger); }
-        .fip-message.is-info { background: var(--fip-accent-soft); border: 1px solid #bfdbfe; color: var(--fip-accent); }
+        .fip-message.is-ok { background: var(--fip-ok-bg); border: 1px solid var(--fip-ok-border); color: var(--fip-ok-text); }
+        .fip-message.is-error { background: var(--fip-bad-bg); border: 1px solid var(--fip-bad-border); color: var(--fip-danger); }
+        .fip-message.is-info { background: var(--fip-accent-soft); border: 1px solid var(--fip-accent-border); color: var(--fip-accent); }
         .fip-substatus {
             font-size: 10.5px; color: var(--fip-muted); margin-top: 3px;
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -1588,8 +1609,8 @@
             background: transparent; box-shadow: none; cursor: default; padding: 0;
             text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em;
         }
-        #fiton-invoice-helper.is-cost .fip-mode.is-active { color: #a16207; }
-        #fiton-invoice-helper.is-cost .fip-progress-bar.is-running { background: #ca8a04; }
+        #fiton-invoice-helper.is-cost .fip-mode.is-active { color: var(--fip-cost); }
+        #fiton-invoice-helper.is-cost .fip-progress-bar.is-running { background: var(--fip-cost-bar); }
 
         .fip-learn { position: fixed; top: 0; left: 0; right: 0; z-index: 10002; }
         .fip-learn-inner {
@@ -1608,7 +1629,7 @@
             background: var(--fip-surface); border: 1px solid var(--fip-border);
             font-size: 12px; color: var(--fip-muted);
         }
-        .fip-progress-track { height: 4px; background: #e2e8f0; border-radius: 99px; margin-top: 7px; overflow: hidden; }
+        .fip-progress-track { height: 4px; background: var(--fip-hover); border-radius: 99px; margin-top: 7px; overflow: hidden; }
         .fip-progress-bar {
             height: 100%; width: 0%; border-radius: 99px;
             background: var(--fip-accent);
@@ -1655,7 +1676,7 @@
 
         /* completion flash */
         @keyframes fip-flash {
-            0%   { background: #dcfce7; }
+            0%   { background: var(--fip-ok-flash); }
             100% { background: var(--fip-surface); }
         }
         .fip-status.is-done { animation: fip-flash 1.1s ease-out; }
@@ -1664,7 +1685,7 @@
         .fip-waiting { opacity: .55; pointer-events: none; }
         .fip-skeleton {
             height: 34px; border-radius: 6px; margin-top: 11px;
-            background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 37%, #f1f5f9 63%);
+            background: linear-gradient(90deg, var(--fip-subtle) 25%, var(--fip-hover) 37%, var(--fip-subtle) 63%);
             background-size: 400% 100%; animation: fip-skel 1.3s ease-in-out infinite;
         }
         @keyframes fip-skel { from { background-position: 100% 50%; } to { background-position: 0 50%; } }
@@ -1695,20 +1716,20 @@
             padding-left: 10px; border-left: 3px solid var(--fip-border);
         }
         .fip-report-summary .fip-sum { color: var(--fip-text); font-variant-numeric: tabular-nums; }
-        .fip-report-summary .is-ok { border-left-color: #16a34a; }
+        .fip-report-summary .is-ok { border-left-color: var(--fip-ok-line); }
         .fip-report-summary .is-warn { border-left-color: #f59e0b; }
         .fip-report-summary .is-bad { border-left-color: var(--fip-danger); }
         .fip-ask-actions .fip-hint { align-self: center; max-width: 300px; }
         /* Sideways too: the shipment column makes this table wider than the box. */
         .fip-report-scroll { max-height: 45vh; overflow: auto; }
         .fip-badge { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
-        .fip-badge.is-ok { background: #f0fdf4; color: #166534; }
+        .fip-badge.is-ok { background: var(--fip-ok-bg); color: var(--fip-ok-text); }
         .fip-badge.is-warn { background: var(--fip-warn-bg); color: var(--fip-warn-text); }
-        .fip-badge.is-bad { background: #fef2f2; color: var(--fip-danger); }
+        .fip-badge.is-bad { background: var(--fip-bad-bg); color: var(--fip-danger); }
         .fip-reason { color: var(--fip-muted); font-size: 11.5px; }
         .fip-ask-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 18px; }
         .fip-btn-danger-solid { background: var(--fip-danger); color: #fff; }
-        .fip-btn-danger-solid:hover { background: #991b1b; }
+        .fip-btn-danger-solid:hover { background: var(--fip-danger-hover); }
 
         .fip-overlay { animation: fip-fade .18s ease both; }
         .fip-overlay .fip-modal { animation: fip-modal-in .26s cubic-bezier(.22,1,.36,1) both; }
@@ -1732,13 +1753,13 @@
         .fip-overlay {
             position: fixed; inset: 0; z-index: 10000; display: flex;
             align-items: center; justify-content: center; padding: 24px;
-            background: rgba(15,23,42,.45); backdrop-filter: blur(3px);
+            background: var(--fip-scrim); backdrop-filter: blur(3px);
         }
         .fip-modal {
             display: flex; flex-direction: column;
             width: 100%; max-width: 720px; max-height: 90vh;
             background: var(--fip-bg); border-radius: 12px;
-            box-shadow: 0 24px 60px -12px rgba(15,23,42,.4);
+            box-shadow: var(--fip-shadow-lg);
             overflow: hidden;
         }
         .fip-modal-head {
@@ -1784,7 +1805,7 @@
         .fip-tarifflink:hover { border-bottom-color: var(--fip-accent); }
         .fip-tarifflink.is-off { color: var(--fip-muted); border-bottom: none; cursor: default; }
         .fip-drop {
-            border: 2px dashed #cbd5e1; border-radius: 9px; padding: 22px 16px; text-align: center;
+            border: 2px dashed var(--fip-border-strong); border-radius: 9px; padding: 22px 16px; text-align: center;
             background: var(--fip-surface); transition: border-color .15s ease, background .15s ease;
         }
         .fip-drop.is-over { border-color: var(--fip-accent); background: var(--fip-accent-soft); }
@@ -1803,7 +1824,7 @@
             border: 1px solid var(--fip-border); border-radius: 8px; padding: 9px 10px;
             margin-top: 8px; background: var(--fip-surface);
         }
-        .fip-doc.is-bad { border-color: #fecaca; background: #fef2f2; }
+        .fip-doc.is-bad { border-color: var(--fip-bad-border); background: var(--fip-bad-bg); }
         .fip-doc-head { display: flex; align-items: center; gap: 8px; }
         .fip-doc-name {
             font-size: 12.5px; font-weight: 600; flex: none; max-width: 42%;
@@ -1827,10 +1848,10 @@
         .fip-details[open] summary { margin-bottom: 7px; }
         .fip-textarea {
             width: 100%; min-height: 90px; resize: vertical; font-family: inherit; font-size: 12px;
-            padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: var(--fip-bg);
+            padding: 9px 10px; border: 1px solid var(--fip-border-strong); border-radius: 6px; background: var(--fip-bg);
             color: var(--fip-text); line-height: 1.45;
         }
-        .fip-textarea:focus { outline: none; border-color: var(--fip-accent); box-shadow: 0 0 0 3px rgba(29,78,216,.12); }
+        .fip-textarea:focus { outline: none; border-color: var(--fip-accent); box-shadow: 0 0 0 3px var(--fip-ring); }
         /* takes what is left of the row, so a long description is cut short
            with an ellipsis instead of pushing the total off the card */
         .fip-lines { padding: 4px 6px; width: 100%; max-width: 0; min-width: 240px; }
@@ -1847,7 +1868,7 @@
             font-size: 12px; color: var(--fip-muted); padding: 0 3px;
         }
         .fip-linebtn:hover { color: var(--fip-accent); }
-        .fip-linebtn.is-ok { color: #166534; font-weight: 700; font-size: 13px; }
+        .fip-linebtn.is-ok { color: var(--fip-ok-text); font-weight: 700; font-size: 13px; }
         .fip-linebtn.is-del:hover { color: var(--fip-danger); }
         /* editing: the description on a line of its own, the rest below it -
            the column is too narrow for all of it side by side */
@@ -1855,7 +1876,7 @@
         .fip-linerow.is-editing .fip-lineinput[data-edit="desc"] { flex: 1 1 100%; }
         .fip-lineinput, .fip-lineselect {
             font: inherit; font-size: 11.5px; padding: 3px 6px; min-width: 0;
-            border: 1px solid var(--fip-border); border-radius: 5px; background: #fff; color: inherit;
+            border: 1px solid var(--fip-border); border-radius: 5px; background: var(--fip-bg); color: inherit;
         }
         .fip-lineinput:focus, .fip-lineselect:focus { outline: none; border-color: var(--fip-accent); }
         .fip-lineinput { flex: 1; }
@@ -1871,7 +1892,7 @@
             padding: 5px 0; border-top: 1px solid var(--fip-border); font-size: 12px; }
         .fip-costmap:first-of-type { border-top: 0; }
         .fip-costmap-i { font-weight: 700; text-align: center; }
-        .fip-costmap.is-used .fip-costmap-i { color: var(--fip-ok-text, #15803d); }
+        .fip-costmap.is-used .fip-costmap-i { color: var(--fip-ok-text); }
         .fip-costmap.is-unknown .fip-costmap-i { color: var(--fip-warn-text); }
         .fip-costmap.is-covered, .fip-costmap.is-skip { color: var(--fip-muted); }
         .fip-costmap-src .fip-price { margin-left: 4px; }
@@ -1893,14 +1914,14 @@
         .fip-trow { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 6px; border-radius: 5px; cursor: pointer; border-left: 3px solid transparent; }
         .fip-trow:hover { background: var(--fip-surface); }
         .fip-trow.is-start { background: var(--fip-accent-soft); border-left-color: var(--fip-accent); }
-        .fip-trow.is-charge { background: #f0fdf4; border-left-color: #16a34a; }
-        .fip-trow.is-end { background: #f1f5f9; border-left-color: #94a3b8; }
-        .fip-trow.is-total { background: #fefce8; border-left-color: #ca8a04; }
+        .fip-trow.is-charge { background: var(--fip-ok-bg); border-left-color: var(--fip-ok-line); }
+        .fip-trow.is-end { background: var(--fip-subtle); border-left-color: var(--fip-faint); }
+        .fip-trow.is-total { background: var(--fip-warn-bg); border-left-color: var(--fip-cost-bar); }
         .fip-tcell { padding: 1px 5px; border-radius: 4px; border: 1px solid transparent; white-space: pre-wrap; }
-        .fip-tcell:hover { border-color: var(--fip-accent); background: #fff; }
-        .fip-tcell.is-num { color: #1e40af; }
-        .fip-tcell.is-amt { background: #dcfce7; border-color: #16a34a; font-weight: 700; }
-        .fip-tcell.is-desc { background: #e0f2fe; border-color: #0284c7; }
+        .fip-tcell:hover { border-color: var(--fip-accent); background: var(--fip-bg); }
+        .fip-tcell.is-num { color: var(--fip-accent-hover); }
+        .fip-tcell.is-amt { background: var(--fip-ok-flash); border-color: var(--fip-ok-line); font-weight: 700; }
+        .fip-tcell.is-desc { background: var(--fip-info-bg); border-color: #0284c7; }
         .fip-teach-result { padding: 10px 22px; border-top: 1px solid var(--fip-border); max-height: 190px; overflow: auto; }
         .fip-teach-sum { font-size: 12.5px; margin-bottom: 6px; }
         .fip-teach-sum.is-ok { color: var(--fip-ok); }
@@ -1958,14 +1979,14 @@
             text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em;
             color: var(--fip-muted); font-weight: 700; padding: 8px 6px; border-bottom: 1px solid var(--fip-border);
         }
-        .fip-table td { padding: 7px 6px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+        .fip-table td { padding: 7px 6px; border-bottom: 1px solid var(--fip-subtle); vertical-align: top; }
         .fip-table td.num, .fip-table th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
         .fip-table .fip-ledger { color: var(--fip-muted); font-size: 11px; }
         .fip-table tr.fip-total td {
             font-weight: 700; font-size: 13px; border-top: 2px solid var(--fip-text); border-bottom: none; padding-top: 10px;
         }
         .fip-table tr.fip-credit td { color: var(--fip-ok); }
-        .fip-table .fip-rownum { color: #94a3b8; padding-top: 11px; }
+        .fip-table .fip-rownum { color: var(--fip-faint); padding-top: 11px; }
         .fip-group-head td {
             background: var(--fip-surface); font-size: 10.5px; font-weight: 700;
             text-transform: uppercase; letter-spacing: .04em; color: var(--fip-muted);
@@ -1978,16 +1999,109 @@
             transition: border-color .15s ease, background .15s ease;
         }
         .fip-cell:hover { border-color: var(--fip-border); background: var(--fip-bg); }
-        .fip-cell:focus { border-color: var(--fip-accent); background: var(--fip-bg); outline: none; box-shadow: 0 0 0 3px rgba(29,78,216,.10); }
+        .fip-cell:focus { border-color: var(--fip-accent); background: var(--fip-bg); outline: none; box-shadow: 0 0 0 3px var(--fip-ring); }
         .fip-cell-num { text-align: right; font-variant-numeric: tabular-nums; }
         .fip-line-total { padding-top: 11px; font-variant-numeric: tabular-nums; }
         .fip-row-del {
-            border: none; background: none; cursor: pointer; color: #cbd5e1;
+            border: none; background: none; cursor: pointer; color: var(--fip-border-strong);
             font-size: 15px; line-height: 1; padding: 4px 5px; border-radius: 4px;
         }
-        .fip-row-del:hover { background: #fef2f2; color: var(--fip-danger); }
+        .fip-row-del:hover { background: var(--fip-bad-bg); color: var(--fip-danger); }
         tr.fip-removed { opacity: .4; }
         tr.fip-removed .fip-cell { text-decoration: line-through; }
+        /* ---- template steps, sections, kept input ---- */
+        .fip-steps { display: flex; gap: 6px; list-style: none; margin: 0 0 9px; padding: 0; font-size: 11px; font-weight: 600; color: var(--fip-faint); }
+        .fip-steps li { display: flex; align-items: center; gap: 6px; }
+        .fip-steps li + li::before { content: ''; width: 18px; height: 1px; background: var(--fip-border-strong); margin-right: 2px; }
+        .fip-steps span {
+            display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+            border: 1px solid var(--fip-border-strong); font-size: 10px; background: var(--fip-bg);
+        }
+        .fip-steps li.is-active { color: var(--fip-accent); }
+        .fip-steps li.is-active span { background: var(--fip-accent); border-color: var(--fip-accent); color: #fff; }
+        .fip-steps li.is-done { color: var(--fip-ok); }
+        .fip-steps li.is-done span { background: var(--fip-ok-bg); border-color: var(--fip-ok-border); color: var(--fip-ok); }
+
+        .fip-secnav {
+            position: sticky; top: -18px; z-index: 3; display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+            margin: -18px -22px 14px; padding: 10px 22px; background: var(--fip-bg);
+            border-bottom: 1px solid var(--fip-border);
+        }
+        .fip-secnav button {
+            border: 1px solid var(--fip-border); background: var(--fip-surface); color: var(--fip-muted);
+            border-radius: 99px; padding: 3px 10px; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; flex: none;
+            transition: background .15s, color .15s, border-color .15s;
+        }
+        .fip-secnav button:hover { color: var(--fip-text); border-color: var(--fip-border-strong); }
+        .fip-secnav button.is-active { background: var(--fip-accent-soft); color: var(--fip-accent); border-color: var(--fip-accent-border); }
+
+        .fip-draft {
+            display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 9px 12px;
+            border: 1px solid var(--fip-accent-border); background: var(--fip-accent-soft); color: var(--fip-accent);
+            border-radius: 9px; font-size: 12.5px;
+        }
+        .fip-draft > div { flex: 1; }
+        .fip-draft > span { font-size: 15px; }
+        .fip-draft-hint { cursor: default; }
+
+        /* ---- review screen: whole descriptions, ledger to choose ---- */
+        .fip-table-edit { table-layout: fixed; width: 100%; }
+        .fip-table-edit td.num .fip-cell-num { min-width: 0; width: 100%; }
+        textarea.fip-cell-desc { resize: none; overflow: hidden; line-height: 1.4; min-height: 30px; font: inherit; display: block; width: 100%; }
+        .fip-ledger select.fip-cell-ledger {
+            width: auto; max-width: 100%; margin-top: 3px; padding: 2px 22px 2px 6px; height: auto; font-size: 11px;
+            color: var(--fip-muted); background-color: transparent; border: 1px solid transparent; border-radius: 5px; cursor: pointer;
+        }
+        .fip-ledger select.fip-cell-ledger:hover, .fip-ledger select.fip-cell-ledger:focus { border-color: var(--fip-border-strong); color: var(--fip-text); background-color: var(--fip-bg); }
+
+        /* ---- a little more finish ---- */
+        .fip-root .fip-btn { transition: background .15s, border-color .15s, box-shadow .15s, transform .05s; }
+        .fip-root .fip-btn:active:not(:disabled) { transform: translateY(1px); }
+        .fip-root .fip-btn:focus-visible, .fip-root button:focus-visible { outline: 2px solid var(--fip-accent); outline-offset: 2px; }
+        .fip-modal-body { scrollbar-width: thin; scrollbar-color: var(--fip-border-strong) transparent; }
+        .fip-card { transition: border-color .2s; }
+        .fip-card:focus-within { border-color: var(--fip-accent-border); }
+
+        /* ---- dark: as FitOn's own dark theme, or chosen with ◐ in the panel ---- */
+        html.fip-theme-dark .fip-root {
+            color-scheme: dark;
+            --fip-bg: #161b22;
+            --fip-surface: #1c222c;
+            --fip-border: #2b3340;
+            --fip-text: #e6e9ef;
+            --fip-muted: #9aa5b4;
+            --fip-accent: #6d97ff;
+            --fip-accent-soft: rgba(109,151,255,.13);
+            --fip-danger: #f87171;
+            --fip-warn-bg: rgba(234,179,8,.10);
+            --fip-warn-border: rgba(234,179,8,.38);
+            --fip-warn-text: #facc15;
+            --fip-ok: #4ade80;
+            --fip-border-strong: #3a4352;
+            --fip-hover: #262d39;
+            --fip-subtle: #1f252f;
+            --fip-faint: #6c7788;
+            --fip-accent-hover: #4f7df0;
+            --fip-accent-border: rgba(109,151,255,.38);
+            --fip-ok-bg: rgba(74,222,128,.10);
+            --fip-ok-border: rgba(74,222,128,.32);
+            --fip-ok-text: #86efac;
+            --fip-ok-flash: rgba(74,222,128,.22);
+            --fip-ok-line: #22c55e;
+            --fip-bad-bg: rgba(248,113,113,.10);
+            --fip-bad-border: rgba(248,113,113,.35);
+            --fip-danger-hover: #fca5a5;
+            --fip-info-bg: rgba(56,189,248,.13);
+            --fip-cost: #fbbf24;
+            --fip-cost-bar: #eab308;
+            --fip-ring: rgba(109,151,255,.28);
+            --fip-scrim: rgba(0,0,0,.62);
+            --fip-shadow: 0 4px 6px -1px rgba(0,0,0,.35), 0 12px 28px -6px rgba(0,0,0,.55);
+            --fip-shadow-lg: 0 24px 60px -12px rgba(0,0,0,.7);
+        }
+        html.fip-theme-dark .fip-root .fip-btn-primary { background: #3b6ef0; }
+        html.fip-theme-dark .fip-root .fip-btn-primary:hover:not(:disabled) { background: #4f7df0; }
+        html.fip-theme-dark .fip-root select option { background: #161b22; color: #e6e9ef; }
     `;
     document.head.appendChild(styleElem);
 
@@ -2298,6 +2412,140 @@
     }
 
     /* =========================================================================
+       WHAT WAS TYPED IN A WINDOW - kept, and put back
+       -------------------------------------------------------------------------
+       Everything filled in on the template window is kept: going back from the
+       review screen opens the window as it was, and a window shut by accident
+       (Esc, a click beside it) opens again with the same input on the same
+       shipment. Each field is known by what it is (id, name, class, data-key,
+       its place among its likes), so rows drawn afresh - the routes under the
+       destinations - find their values again.
+       ========================================================================= */
+    const SNAP_FIELDS = 'input, select, textarea';
+    function fieldKeys(root) {
+        const seen = {};
+        return [...root.querySelectorAll(SNAP_FIELDS)]
+            .filter(e => e.type !== 'file' && e.type !== 'button' && !e.closest('[data-nosnap]'))
+            .map(e => {
+                const sig = [e.tagName, e.id, e.name, e.className, e.dataset.key || '', e.dataset.val || '',
+                             e.dataset.seq || '', /^(checkbox|radio)$/.test(e.type) ? e.value : ''].join('|');
+                seen[sig] = (seen[sig] || 0) + 1;
+                return { e, k: `${sig}#${seen[sig]}` };
+            });
+    }
+    function modalSnapshot(root) {
+        return fieldKeys(root).map(({ e, k }) => ({ k, v: e.value, c: !!e.checked }));
+    }
+    // only = which fields to put back now (the ones that draw other fields go first)
+    function modalRestore(root, fields, only) {
+        const by = new Map((fields || []).map(x => [x.k, x]));
+        let n = 0;
+        fieldKeys(root).forEach(({ e, k }) => {
+            const x = by.get(k);
+            if (!x || (only && !only(e))) return;
+            if (/^(checkbox|radio)$/.test(e.type)) { if (e.checked !== x.c) { e.checked = x.c; n++; } }
+            else if (e.value !== x.v) { e.value = x.v; n++; }
+        });
+        return n;
+    }
+
+    /* A draft per window and shipment. Only for a page that names its
+       shipment: input from one shipment must never turn up on another. */
+    const DRAFT_HOURS = 24;
+    const draftKey = name => `fiton_draft_${name}`;
+    const draftShipment = () => (/\d{4,}/.test(shipmentKey()) ? shipmentKey() : '');
+    function saveDraft(name, fields) {
+        const shipment = draftShipment();
+        if (!shipment) return;
+        try { localStorage.setItem(draftKey(name), JSON.stringify({ at: Date.now(), shipment, fields })); } catch (e) {}
+    }
+    function loadDraft(name) {
+        try {
+            const d = JSON.parse(localStorage.getItem(draftKey(name)) || 'null');
+            if (!d || !d.shipment || d.shipment !== draftShipment()) return null;
+            if (Date.now() - d.at > DRAFT_HOURS * 3600 * 1000) { localStorage.removeItem(draftKey(name)); return null; }
+            return d;
+        } catch (e) { return null; }
+    }
+    function clearDraft(name) { try { localStorage.removeItem(draftKey(name)); } catch (e) {} }
+    const timeOf = at => new Date(at).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+
+    /* The steps of a template run, on top of each window: where you are, and
+       that there is a way back. */
+    function stepsHtml(active, nl) {
+        const names = nl ? ['Invullen', 'Controleren', 'Boeken'] : ['Fill in', 'Review', 'Book'];
+        return `<ol class="fip-steps">${names.map((n, i) =>
+            `<li class="${i < active ? 'is-done' : i === active ? 'is-active' : ''}"><span>${i < active ? '✓' : i + 1}</span>${n}</li>`).join('')}</ol>`;
+    }
+
+    /* A long window gets a row of its sections on top, to jump to. */
+    function addSectionNav(overlay) {
+        const body = overlay.querySelector('.fip-modal-body');
+        const cards = [...body.querySelectorAll(':scope > .fip-card')].filter(c => c.querySelector('.fip-card-title'));
+        if (cards.length < 4) return;
+        const nav = document.createElement('nav');
+        nav.className = 'fip-secnav';
+        nav.setAttribute('data-nosnap', '');
+        cards.forEach((card, i) => {
+            const title = card.querySelector('.fip-card-title').childNodes[0].textContent.trim();
+            if (!title) return;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = title.length > 26 ? title.split(/\s+/).slice(0, 3).join(' ') + '…' : title;
+            b.title = title;
+            b.addEventListener('click', () => {
+                body.scrollTo({ top: topOf(card) - nav.offsetHeight - 8, behavior: 'smooth' });
+            });
+            card.dataset.sec = i;
+            b.dataset.sec = i;
+            nav.appendChild(b);
+        });
+        body.prepend(nav);
+        const topOf = el => el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+        const mark = () => {
+            const y = body.scrollTop + nav.offsetHeight + 24;
+            let cur = cards[0];
+            cards.forEach(c => { if (topOf(c) <= y) cur = c; });
+            nav.querySelectorAll('button').forEach(b => {
+                const on = b.dataset.sec === cur.dataset.sec;
+                if (on && !b.classList.contains('is-active')) nav.scrollTo({ left: b.offsetLeft - 22, behavior: 'smooth' });
+                b.classList.toggle('is-active', on);
+            });
+        };
+        body.addEventListener('scroll', mark, { passive: true });
+        mark();
+    }
+
+    /* =========================================================================
+       THEME - light, dark, or as FitOn is
+       ========================================================================= */
+    const THEME_KEY = 'fiton_theme';
+    const THEMES = ['auto', 'light', 'dark'];
+    const themePref = () => { try { const v = localStorage.getItem(THEME_KEY); return THEMES.includes(v) ? v : 'auto'; } catch (e) { return 'auto'; } };
+    function pageIsDark() {
+        // FitOn's dark theme paints its body or the APEX page wrapper; the first that is not transparent says
+        const nodes = [document.querySelector('.t-Body-content'), document.querySelector('.t-Body'), document.body, document.documentElement];
+        for (const n of nodes) {
+            if (!n) continue;
+            const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(getComputedStyle(n).backgroundColor || '');
+            if (!m || (m[4] !== undefined && parseFloat(m[4]) < 0.5)) continue;
+            const [r, g, b] = [m[1], m[2], m[3]].map(Number);
+            return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.4;
+        }
+        return false;
+    }
+    function applyTheme() {
+        const pref = themePref();
+        const dark = pref === 'dark' || (pref === 'auto' && pageIsDark());
+        document.documentElement.classList.toggle('fip-theme-dark', dark);
+        const b = document.getElementById('fip-theme');
+        if (b) {
+            b.textContent = pref === 'auto' ? '◐' : pref === 'dark' ? '☾' : '☀';
+            b.title = `Thema: ${pref === 'auto' ? 'zoals FitOn' : pref === 'dark' ? 'donker' : 'licht'} (klik om te wisselen)`;
+        }
+    }
+
+    /* =========================================================================
        CONFIG MODAL
        ========================================================================= */
 
@@ -2380,7 +2628,7 @@
         overlay.addEventListener('fip-close', () => window.removeEventListener('resize', onWindowResize));
     }
 
-    function showConfigModal(templateType, callback) {
+    function showConfigModal(templateType, callback, restore) {
         if (document.querySelector('.fip-overlay')) return;
         const cfg = CLIENTS[templateType];
         if (!cfg) return;
@@ -2510,13 +2758,15 @@
         <div class="fip-modal" role="dialog" aria-modal="true">
             <div class="fip-modal-head">
                 <div>
+                    ${stepsHtml(0, nl)}
                     <h3>${esc(cfg.name)}</h3>
                     <p>${esc(cfg.subtitle)} · ${t('alle bedragen in', 'all amounts in')} ${CURRENCY_CODE}</p>
                 </div>
-                <button class="fip-modal-close" id="modal-cancel" title="${t('Sluiten', 'Close')} (Esc)">&times;</button>
+                <button class="fip-modal-close" id="modal-cancel" title="${t('Sluiten — je invoer blijft bewaard', 'Close — your input is kept')} (Esc)">&times;</button>
             </div>
 
             <div class="fip-modal-body">
+                <div class="fip-draft" id="modal-draft" data-nosnap style="display:none;"></div>
                 ${exp.transport ? `<div class="fip-banner"><span>⚠</span><div><b>${t('Let op: tariefgeldigheid verlopen.', 'Note: rate validity expired.')}</b> ${t(`Transporttarieven waren geldig t/m ${VALIDITY.transport}.`, `Transport rates were valid until ${VALIDITY.transport}.`)}</div></div>` : ''}
                 ${costCard}
 
@@ -2961,12 +3211,50 @@
                 + list.map(pr => `<option value="${esc(pr.name)}">${esc(pr.name)}</option>`).join('');
         });
 
+        const formBody = overlay.querySelector('.fip-modal-body');
         $('modal-submit').addEventListener('click', () => {
             const opts = collectOpts();
             if (!opts.destChoices.length) return;
+            const fields = modalSnapshot(formBody);
+            saveDraft(templateType, fields);
             close();
-            callback(opts);
+            callback(opts, fields);
         });
+
+        /* Input kept: from the review screen (restore), or from an earlier go
+           on this shipment (the draft). Destinations first - they draw the
+           route rows whose Maut, Tol and diesel come next. */
+        const kept = restore || loadDraft(templateType);
+        if (kept && kept.fields) {
+            modalRestore(formBody, kept.fields, e => e.name === 'modal-dest');
+            rebuildRoutes();
+            modalRestore(formBody, kept.fields, e => e.name !== 'modal-dest' && e.id !== 'dest-filter');
+            $('modal-min-kg-container').style.display = $('modal-min-kg-keurloon').checked ? 'block' : 'none';
+            const note = $('modal-draft');
+            note.innerHTML = `<span>↺</span><div>${restore
+                ? t('Terug uit het overzicht — je invoer staat er nog.', 'Back from the review — your input is still here.')
+                : t(`Je invoer van ${timeOf(kept.at)} voor deze zending is teruggezet.`, `Your input from ${timeOf(kept.at)} for this shipment is back.`)}</div>
+                <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" id="draft-reset">${t('Opnieuw beginnen', 'Start over')}</button>`;
+            note.style.display = '';
+            $('draft-reset').addEventListener('click', () => {
+                discardDraft = true;
+                clearDraft(templateType);
+                close();
+                showConfigModal(templateType, callback);
+            });
+        }
+        let draftTimer = null, discardDraft = false;
+        const keepDraft = () => {
+            clearTimeout(draftTimer);
+            draftTimer = setTimeout(() => saveDraft(templateType, modalSnapshot(formBody)), 300);
+        };
+        overlay.addEventListener('input', keepDraft);
+        overlay.addEventListener('change', keepDraft);
+        overlay.addEventListener('fip-close', () => {
+            clearTimeout(draftTimer);
+            if (!discardDraft && overlay.isConnected) saveDraft(templateType, modalSnapshot(formBody));
+        });
+        addSectionNav(overlay);
 
         if ($('modal-min-kg-keurloon').checked) $('modal-min-kg-container').style.display = 'block';
         overlay.addEventListener('keydown', e => {
@@ -9791,7 +10079,7 @@
         $('spec-text').focus();
     }
 
-    function showCostModal(callback) {
+    function showCostModal(callback, restore) {
         if (document.querySelector('.fip-overlay')) return;
 
         let prefs = {};
@@ -9806,13 +10094,15 @@
         <div class="fip-modal">
             <div class="fip-modal-head">
                 <div>
+                    ${stepsHtml(0, true)}
                     <h3>Kosten boeken — carriertemplate</h3>
                     <p>Bedragen per carrier en containertype · bron: <span id="rates-source">${esc(RATES_META.source)}</span>${RATES_META.version ? ' v' + esc(String(RATES_META.version)) : ''}</p>
                 </div>
-                <button class="fip-modal-close" id="cost-cancel" title="Sluiten (Esc)">&times;</button>
+                <button class="fip-modal-close" id="cost-cancel" title="Sluiten — je invoer blijft bewaard (Esc)">&times;</button>
             </div>
 
             <div class="fip-modal-body">
+                <div class="fip-draft" id="cost-draft" data-nosnap style="display:none;"></div>
                 <div class="fip-card">
                     <div class="fip-card-title">Zending</div>
                     <div class="fip-grid">
@@ -10010,11 +10300,44 @@
                 carrier: o.carrier, containerType: o.containerType, containers: o.containers,
                 combine: o.combine, descMode: o.descMode, setCreditor: o.setCreditor
             }));
+            const fields = modalSnapshot(costBody);
+            saveDraft('cost', fields);
             close();
-            callback(o, items);
+            callback(o, items, fields);
         });
 
         paintCharges();
+        // as on the template window: carrier and type draw the amounts, so they go back first
+        const costBody = overlay.querySelector('.fip-modal-body');
+        const kept = restore || loadDraft('cost');
+        if (kept && kept.fields) {
+            modalRestore(costBody, kept.fields, e => e.id === 'cost-carrier' || e.id === 'cost-type' || e.id === 'cost-setcreditor');
+            paintCharges();
+            modalRestore(costBody, kept.fields);
+            refresh();
+            const note = $('cost-draft');
+            note.innerHTML = `<span>↺</span><div>${restore ? 'Terug uit het overzicht — je invoer staat er nog.'
+                : `Je invoer van ${timeOf(kept.at)} voor deze zending is teruggezet.`}</div>
+                <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" id="cost-draft-reset">Opnieuw beginnen</button>`;
+            note.style.display = '';
+            $('cost-draft-reset').addEventListener('click', () => {
+                discardDraft = true;
+                clearDraft('cost');
+                close();
+                showCostModal(callback);
+            });
+        }
+        let draftTimer = null, discardDraft = false;
+        const keepDraft = () => {
+            clearTimeout(draftTimer);
+            draftTimer = setTimeout(() => saveDraft('cost', modalSnapshot(costBody)), 300);
+        };
+        overlay.addEventListener('input', keepDraft);
+        overlay.addEventListener('change', keepDraft);
+        overlay.addEventListener('fip-close', () => {
+            clearTimeout(draftTimer);
+            if (!discardDraft && overlay.isConnected) saveDraft('cost', modalSnapshot(costBody));
+        });
         $('cost-invoice').focus();
     }
 
@@ -10022,9 +10345,12 @@
        PREVIEW MODAL
        ========================================================================= */
 
-    function showPreview(templateType, items, warnings, onConfirm) {
+    function showPreview(templateType, items, warnings, onConfirm, opts) {
         if (document.querySelector('.fip-overlay')) return;
-        const cfg = CLIENTS[templateType];
+        const onBack = opts && opts.onBack;
+        let edited = false;
+        // cost lines need no client: then the screen is in Dutch and names none
+        const cfg = CLIENTS[templateType] || { lang: 'nl', name: MODE === 'cost' ? 'Kosten' : '' };
         const nl = cfg.lang === 'nl';
         const t = (a, b) => (nl ? a : b);
 
@@ -10035,13 +10361,25 @@
         const lineTotal = r => r.qty * r.price;
         const grandTotal = () => rows.reduce((sum, r) => sum + lineTotal(r), 0);
 
+        /* The ledger can be changed here, from FitOn's list as the extension
+           knows it (Grootboeken verversen keeps that list current). */
+        const ledgerChoices = [...new Map(LEDGER_LIST.map(l => [l.id, l])).values()]
+            .sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+        const ledgerSelect = r => {
+            const known = ledgerChoices.some(l => l.id === String(r.ledgerId));
+            return `<select class="fip-cell fip-cell-ledger" data-field="ledger" title="${t('Grootboek', 'Ledger')}">
+                ${known ? '' : `<option value="${esc(String(r.ledgerId))}" selected>${esc(r.ledgerName)}</option>`}
+                ${ledgerChoices.map(l => `<option value="${l.id}" ${l.id === String(r.ledgerId) ? 'selected' : ''}>${esc(l.name)} · ${l.id}</option>`).join('')}
+            </select>`;
+        };
+
         function rowHtml(r, idx) {
             return `
             <tr data-idx="${idx}" class="${r.price < 0 ? 'fip-credit' : ''}">
                 <td class="fip-rownum">${idx + 1}</td>
                 <td>
-                    <input class="fip-cell fip-cell-desc" data-field="desc" value="${esc(r.desc || '')}">
-                    <div class="fip-ledger">${esc(r.ledgerName)}${r.isOutlay ? ' · <span class="fip-tag">outlay</span>' : ''}</div>
+                    <textarea class="fip-cell fip-cell-desc" data-field="desc" rows="1" maxlength="256">${esc(r.desc || '')}</textarea>
+                    <div class="fip-ledger">${ledgerSelect(r)}${r.isOutlay ? ' <span class="fip-tag">outlay</span>' : ''}</div>
                 </td>
                 <td class="num"><input class="fip-cell fip-cell-num" data-field="qty" type="number" step="0.001" value="${r.qty}"></td>
                 <td class="num"><input class="fip-cell fip-cell-num" data-field="price" type="number" step="0.01" value="${r.price}"></td>
@@ -10070,6 +10408,7 @@
         <div class="fip-modal">
             <div class="fip-modal-head">
                 <div>
+                    ${stepsHtml(1, nl)}
                     <h3>${MODE === 'cost' ? t('Controleer kostenregels', 'Review cost lines') : t('Controleer factuurregels', 'Review invoice lines')}</h3>
                     <p>${esc(cfg.name)} · <span id="preview-count">${rows.length}</span> ${t('regels', 'lines')} · ${CURRENCY_CODE} ·
                        ${t('velden zijn aanpasbaar', 'fields are editable')}</p>
@@ -10099,7 +10438,7 @@
                 </div>
                 ${MODE === 'cost' ? `<button type="button" class="fip-btn fip-btn-ghost" id="preview-zero">${t('Prijzen leegmaken', 'Clear prices')}</button>` : ''}
                 <button type="button" class="fip-btn fip-btn-ghost" id="preview-copy">${t('Kopieer', 'Copy')}</button>
-                <button type="button" class="fip-btn fip-btn-ghost" id="preview-back">${t('Terug', 'Back')}</button>
+                <button type="button" class="fip-btn fip-btn-ghost" id="preview-back" title="${onBack ? t('Terug naar het invulscherm, met je invoer', 'Back to the form, with your input') : ''}">${onBack ? '← ' : ''}${t('Terug', 'Back')}</button>
                 <button type="button" class="fip-btn fip-btn-primary" id="preview-confirm">${t('Boek regels', 'Book lines')}</button>
             </div>
         </div>`;
@@ -10124,13 +10463,24 @@
             overlay.querySelector('#preview-count').textContent = live().length;
         }
 
+        // a description shows whole: the box grows with its text
+        const fit = ta => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight + 2}px`; };
+        overlay.querySelectorAll('.fip-cell-desc').forEach(fit);
+        overlay.addEventListener('change', e => {
+            const sel = e.target.closest('.fip-cell-ledger');
+            if (!sel) return;
+            const r = rows[parseInt(sel.closest('tr[data-idx]').getAttribute('data-idx'), 10)];
+            const l = ledgerChoices.find(x => x.id === sel.value);
+            if (l) { r.ledgerId = l.id; r.ledgerName = l.name; edited = true; }
+        });
         overlay.addEventListener('input', e => {
             const cell = e.target.closest('.fip-cell');
-            if (!cell) return;
+            if (!cell || cell.classList.contains('fip-cell-ledger')) return;
+            edited = true;
             const tr = cell.closest('tr[data-idx]');
             const r = rows[parseInt(tr.getAttribute('data-idx'), 10)];
             const field = cell.getAttribute('data-field');
-            if (field === 'desc') r.desc = cell.value;
+            if (field === 'desc') { r.desc = cell.value; fit(cell); }
             else {
                 const v = parseFloat(cell.value);
                 r[field] = isNaN(v) ? 0 : v;
@@ -10144,7 +10494,9 @@
             const tr = del.closest('tr[data-idx]');
             const r = rows[parseInt(tr.getAttribute('data-idx'), 10)];
             r.removed = !r.removed;
+            edited = true;
             del.innerHTML = r.removed ? '&#8630;' : '&times;';
+            del.title = r.removed ? t('Regel terugzetten', 'Put the line back') : t('Regel verwijderen', 'Remove line');
             refresh();
         });
 
@@ -10169,7 +10521,24 @@
         }
 
         overlay.querySelector('#preview-close').addEventListener('click', close);
-        overlay.querySelector('#preview-back').addEventListener('click', close);
+        overlay.querySelector('#preview-back').addEventListener('click', async () => {
+            if (!onBack) { close(); return; }
+            /* The lines are made again from the window, so what was changed here
+               goes. Said before it happens, not after. */
+            if (edited) {
+                document.removeEventListener('keydown', onKey);
+                const go = await fipAsk({
+                    title: t('Terug naar het invulscherm?', 'Back to the form?'),
+                    message: t('Wat je hier in de regels hebt aangepast (omschrijving, aantal, prijs, grootboek, verwijderd) gaat verloren: de regels worden opnieuw gemaakt uit het invulscherm. Je invoer daar blijft staan.',
+                               'What you changed in these lines here (description, quantity, price, ledger, removed) is lost: the lines are made again from the form. Your input there stays.'),
+                    okLabel: t('Terug', 'Back'), cancelLabel: t('Blijven', 'Stay')
+                });
+                document.addEventListener('keydown', onKey);
+                if (!go) return;
+            }
+            close();
+            onBack();
+        });
         overlay.querySelector('#preview-confirm').addEventListener('click', () => {
             const final = live().map(r => ({
                 ledgerId: r.ledgerId, ledgerName: r.ledgerName, desc: r.desc,
@@ -10892,6 +11261,7 @@
                 <span class="fip-dot"></span>
                 <span class="fip-panel-title">Factuurregels</span>
                 <span class="fip-ver" id="fip-ver">v${VERSION} · ${CURRENCY_CODE}</span>
+                <button class="fip-collapse" id="fip-theme" title="Thema">◐</button>
                 <button class="fip-collapse" id="fip-collapse" title="In-/uitklappen">−</button>
             </div>
             <div class="fip-panel-body">
@@ -10904,6 +11274,7 @@
                     <option value="">Selecteer klant…</option>
                     ${Object.keys(CLIENTS).map(k => `<option value="${k}">${esc(CLIENTS[k].name)}</option>`).join('')}
                 </select>
+                <div class="fip-detected is-quiet fip-draft-hint" id="fip-draft-hint" style="display:none;"></div>
                 <div class="fip-update" id="fip-update" style="display:none;"></div>
                 <div class="fip-detected" id="fip-detected" style="display:none;"></div>
                 <div class="fip-detected is-quiet" id="fip-pagehint" style="display:none;"></div>
@@ -11007,6 +11378,29 @@
         }
         selector.addEventListener('change', clearPanelMessage);
 
+        /* ---- input kept on this shipment, waiting for the template window ---- */
+        function refreshDraftHint() {
+            const hint = document.getElementById('fip-draft-hint');
+            if (!hint) return;
+            const name = MODE === 'cost' ? 'cost' : selector.value;
+            const d = name && pageKind() === 'entry' ? loadDraft(name) : null;
+            hint.textContent = d ? `↺ Bewaarde invoer van ${timeOf(d.at)} voor deze zending — Start template zet hem terug` : '';
+            hint.style.display = d ? 'flex' : 'none';
+        }
+        selector.addEventListener('change', refreshDraftHint);
+        container.addEventListener('mouseenter', refreshDraftHint);
+        setInterval(refreshDraftHint, 2000);
+        refreshDraftHint();
+
+        const themeBtn = document.getElementById('fip-theme');
+        if (themeBtn) themeBtn.addEventListener('click', () => {
+            const next = THEMES[(THEMES.indexOf(themePref()) + 1) % THEMES.length];
+            try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+            applyTheme();
+        });
+        applyTheme();
+        setTimeout(applyTheme, 1500);       // FitOn may paint its theme after we are in
+
         /* ---- resume an interrupted run ---- */
         function refreshResume() {
             const btn = document.getElementById('resume-btn');
@@ -11068,22 +11462,27 @@
                 processQueue();
             };
 
+            // the review screen leads back to the window, with everything still filled in
             if (MODE === 'cost') {
-                showCostModal((opts, items) => {
+                const openCost = restore => showCostModal((opts, items, fields) => {
                     const warnings = [];
                     if (!opts.invoiceNo) warnings.push('Geen factuurnummer ingevuld — de omschrijving valt terug op de kostensoort.');
                     if (opts.combine) warnings.push('Alle kosten staan op één THC-regel; controleer of dat klopt met de carrierfactuur.');
                     if (!items.some(i => i.creditorSeq)) warnings.push('De crediteur wordt niet automatisch ingesteld — controleer dat de juiste crediteur openstaat.');
-                    showPreview(selected, items, warnings, startRun);
-                });
+                    showPreview(selected, items, warnings, finalItems => { clearDraft('cost'); startRun(finalItems); },
+                                { onBack: () => openCost({ fields }) });
+                }, restore);
+                openCost();
                 return;
             }
 
-            showConfigModal(selected, opts => {
+            const openTemplate = restore => showConfigModal(selected, (opts, fields) => {
                 const items = buildItemsList(selected, opts);
                 const warnings = validate(selected, opts, items);
-                showPreview(selected, items, warnings, startRun);
-            });
+                showPreview(selected, items, warnings, finalItems => { clearDraft(selected); startRun(finalItems); },
+                            { onBack: () => openTemplate({ fields }) });
+            }, restore);
+            openTemplate();
         });
 
         /* ---- expected costs: reserved from what the shipment says ---- */
@@ -11159,6 +11558,7 @@
         function paintMode() {
             const kind = pageKind();
             const isEntry = kind === 'entry';
+            refreshDraftHint();
 
             // On Search or a shipment there is no line form, so only the parts
             // that make sense there are shown.

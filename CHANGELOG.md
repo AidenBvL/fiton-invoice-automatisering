@@ -1,5 +1,42 @@
 # Wat er veranderd is
 
+## 9.54.0
+
+**Terug vanuit het overzicht, en je invoer blijft bewaard.**
+
+- **Terug:** in het overzicht ("Controleer factuurregels") brengt
+  **← Terug** je naar het invulscherm, met alles nog ingevuld: aantallen,
+  bestemmingen, Maut/Tol/diesel per rit, opties, de kosten-van-de-zending-
+  kaart. Heb je in het overzicht zelf regels aangepast, dan vraagt hij eerst
+  of je die wijzigingen wilt laten vallen.
+- **Bewaard:** de invoer wordt per klant en per zending bewaard, 24 uur lang.
+  Sluit je het venster per ongeluk (Esc, een klik ernaast), dan zet Start
+  template de invoer terug, met de melding *"Je invoer van 10:42 voor deze
+  zending is teruggezet"*. Het paneel laat zien dat er bewaarde invoer klaarstaat.
+- **Opnieuw beginnen:** die knop wist de bewaarde invoer. Na het boeken wordt
+  hij vanzelf gewist. Invoer van de ene zending komt nooit op een andere.
+- **Kosten:** hetzelfde geldt voor de carriertemplate.
+
+**Overzicht.**
+
+- Omschrijvingen staan er helemaal, de regel groeit mee met de tekst (max.
+  256 tekens, zoals FitOn).
+- Het grootboek kies je per regel uit een lijst. Dat is de lijst van FitOn
+  zoals de extensie hem kent; "Grootboeken verversen" houdt hem bij.
+- Bovenaan staan de stappen: **Invullen → Controleren → Boeken**.
+
+**Invulscherm.** Bovenaan een balk met de onderdelen (Bestemmingen,
+Documentatie, Toeslagen, …). Klik om erheen te springen; het onderdeel waar
+je bent licht op.
+
+**Donker thema.** De extensie volgt het thema van FitOn: is FitOn donker,
+dan zijn het paneel en alle vensters dat ook. Met ◐ in de kop van het paneel
+wissel je tussen *zoals FitOn*, *licht* en *donker*. Alle kleuren lopen nu
+via één set variabelen. Knoppen en velden hebben een duidelijke focusrand.
+
+**Opgelost:** het kostenoverzicht liep vast als er geen klant gekozen was
+(bij kosten hoeft dat niet).
+
 ## 9.53.0
 
 **Brandstoftoeslag als percentage van de vrachtprijs.** Staan er per
