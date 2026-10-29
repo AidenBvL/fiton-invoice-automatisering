@@ -4194,7 +4194,8 @@
                     'Surcharge Maasvlakte Terminals — this template has no rate for it yet'));
             }
             if (led === LEDGER.fuel.id || /diesel|fuel|brandstof/i.test(text)) {
-                const m = /(\d{1,2}(?:[.,]\d+)?)\s*%/.exec(text);
+                // "35% van vrachtprijs 675,00" is the trucker's share worked out on booking, not the client's rate
+                const m = /(\d{1,2}(?:[.,]\d+)?)\s*%/.exec(text.replace(/\d+(?:[.,]\d+)?%\s*van vrachtprijs\s*[\d.,]*/i, ''));
                 if (m) { fuelPct = m[1].replace(',', '.') + '%'; return note(l, 'used', t(`dieseltoeslag ${fuelPct}`, `fuel surcharge ${fuelPct}`)); }
                 return note(l, 'covered', t('dieseltoeslag volgens de template', 'fuel surcharge as in the template'));
             }
@@ -7040,6 +7041,7 @@
        Herne, Inleveren ECT Delta Terminal Rotterdam". */
     const ROUTE_STOP = /^\s*(uithalen|ophalen|laden|beladen|keuren|lossen|leeg retour|inleveren|afleveren|leveren)\s+([A-Za-z].{2,90})$/i;
     const FREIGHT_LINE = /^(vrachtprijs|vracht|ritprijs|transport(prijs|kosten)?|trucking)\b/i;
+    const FUEL_LINE = /^(brandstof\s*toeslag|brandstoftoeslag|fuel\s*surcharge|dieseltoeslag|diesel\s*toeslag)\b/i;
     const ROUTE_LEGAL = /\s*\b(gmbh\s*&\s*co\.?\s*kg|gmbh|b\.\s?v\.?|bv|n\.\s?v\.?|nv|ltd|s\.a\.)(?=\s|$)/gi;
     function routeOfStops(stops) {
         // capitals read as words, short codes stay: "RWG", "ECT", "MV II" - but "Deep Sea", "Herne"
@@ -7407,9 +7409,18 @@
         });
 
         groups.forEach(g => {
-            if (!g.route || !g.route.length) return;
-            const freight = g.lines.find(l => FREIGHT_LINE.test(l.desc)) || g.lines.find(l => l.isTransportRow);
-            if (freight) freight.route = routeOfStops(g.route);
+            const freight = g.lines.find(l => FREIGHT_LINE.test(l.desc)) || (g.route && g.lines.find(l => l.isTransportRow));
+            if (!freight) return;
+            if (g.route && g.route.length) freight.route = routeOfStops(g.route);
+            /* The fuel surcharge is a share of the freight: 236,25 on 675,00
+               is 35%. Said on the line, the rate can be checked against the
+               trucker's agreed percentage at a glance. One fuel line only, and
+               a share that can be one. */
+            const fuel = g.lines.filter(l => l !== freight && FUEL_LINE.test(l.desc));
+            if (fuel.length === 1 && freight.amount > 0) {
+                const pct = Math.round(fuel[0].amount / freight.amount * 1000) / 10;
+                if (pct > 0 && pct <= 100) fuel[0].share = `${String(pct).replace('.', ',')}% van vrachtprijs ${freight.amount.toFixed(2).replace(".", ",")}`;
+            }
         });
         const result = groups.filter(g => g.lines.length);
         result.labelledTotals = labelledTotals;
@@ -8572,12 +8583,14 @@
         return parseInvoiceRows(rowsFromText(text));
     }
 
-    // The ride goes behind the freight line's own name - after the ledger is
-    // chosen, so a place on it ("Delta", "Container Services") never picks one.
+    // The ride (freight line) or the share of the freight (fuel line) goes
+    // behind the line's own name - after the ledger is chosen, so a place on it
+    // ("Delta", "Container Services") never picks one.
     const DESC_MAX = 256;
     function withRoute(desc, line) {
-        if (!line || !line.route || !desc.includes(line.desc)) return desc;
-        const full = `${desc} - ${line.route}`;
+        const detail = line && (line.route || line.share);
+        if (!detail || !desc.includes(line.desc)) return desc;
+        const full = `${desc} - ${detail}`;
         return full.length <= DESC_MAX ? full : full.slice(0, DESC_MAX - 3).replace(/[\s,]+\S*$/, '') + '...';
     }
 

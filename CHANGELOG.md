@@ -1,5 +1,25 @@
 # Wat er veranderd is
 
+## 9.53.0
+
+**Brandstoftoeslag als percentage van de vrachtprijs.** Staan er per
+transport één vrachtprijs en één brandstoftoeslag op de factuur, dan rekent
+de extensie het percentage uit en zet het in de omschrijving:
+
+*5051051 HMMU5427443 - BRANDSTOF TOESLAG - 35% van vrachtprijs 675,00*
+
+(236,25 / 675,00 = 0,35.) Zo kun je het in één oogopslag naast het
+afgesproken percentage van de vervoerder leggen.
+
+- Herkend als vracht: *Vrachtprijs*, *Vracht*, *Ritprijs*, *Transport*.
+- Herkend als brandstof: *Brandstof toeslag*, *Fuel surcharge*,
+  *Dieseltoeslag*.
+- Zijn er meerdere brandstofregels, of geen vrachtprijs, dan gebeurt er
+  niets.
+- Het grootboek blijft Fuel Surcharge.
+- Omzet uit de kosten neemt dit percentage niet over als dieseltoeslag voor
+  de klant; dat blijft het percentage uit de offerte.
+
 ## 9.52.0
 
 **De vrachtprijs van Hurkens noemt de rit.** Hurkens zet per transport onder
