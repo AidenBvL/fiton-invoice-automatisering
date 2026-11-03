@@ -1,5 +1,34 @@
 # Wat er veranderd is
 
+## 9.65.0
+
+**Contractor, POL en POD worden weer gekozen.** FitOn toont die lijsten als
+een uitklaplijst onder het veld, zonder eigen zoekvak. De extensie zocht een
+venster met zoekvak, zag niets, en liet het veld leeg. Nu:
+
+- De lijst wordt gevonden via het veld zelf, ook als het een uitklaplijst
+  is. Zonder zoekvak leest de extensie de rijen en drukt zo nodig op
+  *Show More*.
+- Wordt de lijst van het veld niet gevonden, dan wordt nooit een andere
+  open lijst gebruikt.
+- **POL en POD**: gezocht op UN/LOCODE (CNTAO) én op de naam van de B/L
+  (QINGDAO). Een lijst die de code niet toont, vindt de haven zo toch.
+  *ROTTERDAM* wint van *ROTTERDAM MAASVLAKTE*.
+
+**Kuehne is Kühne.** Op de B/L staat *KUEHNE + HEITZ*, in FitOn *Kühne +
+Heitz*. De extensie vergelijkt nu zonder umlaut (ue = ü, oe = ö, ae = ä) en
+zoekt ook op *KÜHNE* en op *HEITZ*. Dat geldt voor client, consignee, notify,
+carrier, contractor en shipping agent.
+
+**Customs Article wordt niet meer ingevuld.** De HS-code staat nog wel in
+het controlescherm, ter info.
+
+**Datums altijd als dd-mm-jjjj.** In het controlescherm stond *12/02/2026*
+(Chrome in het Engels: maand/dag). Nu staat er *02-12-2026*, wat de taal van
+de browser ook is. Je kunt typen in dd-mm-jjjj, met - . of /. Een datum die
+niet bestaat, krijgt een rode rand, en **Aanmaken** zegt welke datum niet
+klopt.
+
 ## 9.64.0
 
 **Het antwoord van een AI-assistent plakken.** Onder **Scheepsgegevens

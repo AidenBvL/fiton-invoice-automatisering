@@ -59,6 +59,27 @@
     const fmtNum = v => (v === null || v === undefined ? '' : String(Math.round(Number(v) * 1000) / 1000));
     const iso = d => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
     const nlDate = d => (iso(d) ? d.split('-').reverse().join('-') : '');
+    /* A date typed in the review: dd-mm-jjjj (also with . or /), or jjjj-mm-dd.
+       '' when empty, null when it is not a real date. */
+    function fromNl(text) {
+        const t = String(text || '').trim();
+        if (!t) return '';
+        let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/), d = m ? [m[1], m[2], m[3]] : null;
+        if (!d && (m = t.match(/^(\d{1,2})[-./](\d{1,2})[-./](\d{4})$/))) d = [m[3], m[2], m[1]];
+        if (!d) return null;
+        const out = `${d[0]}-${d[1].padStart(2, '0')}-${d[2].padStart(2, '0')}`;
+        const real = new Date(out + 'T00:00:00Z');
+        return !isNaN(real) && real.toISOString().slice(0, 10) === out ? out : null;
+    }
+    /* Review inputs: a date field shows dd-mm-jjjj whatever the browser's
+       language, the form keeps jjjj-mm-dd. */
+    const isDateInput = inp => inp && inp.hasAttribute('data-date');
+    const readInput = inp => {
+        if (!isDateInput(inp)) return inp.value.trim();
+        const d = fromNl(inp.value);
+        return d === null ? inp.value.trim() : d;
+    };
+    const showInput = (inp, value) => { if (inp) inp.value = isDateInput(inp) ? (nlDate(value) || value || '') : value; };
     const today = () => new Date().toISOString().slice(0, 10);
     const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -309,6 +330,26 @@
         const words = core.split(' ').filter(w => w.length >= 3);
         return [...new Set([String(name || '').trim(), core, words.slice(0, 2).join(' '), words[0]].filter(t => t && t.length >= 3))];
     }
+    /* KUEHNE on a B/L is Kühne in FitOn: the German spelling without umlaut.
+       fold() makes both KUHNE, for comparing. */
+    const fold = s => norm(s).replace(/([A-Z])([AOU])E/g, '$1$2');
+    const UMLAUT = { AE: 'Ä', OE: 'Ö', UE: 'Ü' };
+    const umlauted = t => String(t || '').replace(/([B-DF-HJ-NPR-TV-Z])(AE|OE|UE)/gi, (m, c, v) => c + (v === v.toUpperCase() ? UMLAUT[v.toUpperCase()] : UMLAUT[v.toUpperCase()].toLowerCase()));
+    /* What to type in a relation list, best first: the name, its core, the
+       umlaut spelling (KÜHNE + HEITZ) and a word that needs no umlaut (HEITZ). */
+    function relationTerms(name) {
+        const base = nameTerms(name);
+        const core = base[1] || norm(name);
+        const words = core.split(' ').filter(w => w.length >= 4);
+        const ambiguous = w => /[B-DF-HJ-NPR-TV-Z](AE|OE|UE)/.test(w);
+        const extra = [];
+        if (ambiguous(core)) {
+            extra.push(umlauted(String(name || '').trim()), umlauted(core), umlauted(words[0] || ''));
+            const plain = words.filter(w => !ambiguous(w)).sort((a, b) => b.length - a.length)[0];
+            if (plain) extra.push(plain);
+        }
+        return [...new Set([...base.slice(0, 2), ...extra, ...base.slice(2)].filter(t => t && t.length >= 3))].slice(0, 6);
+    }
 
     let LEARNED = { relation: {}, terminal: {}, unload: {} };
     const loadLearned = async () => { const l = await store.get(LEARN_KEY); if (l) LEARNED = Object.assign(LEARNED, l); };
@@ -558,6 +599,11 @@
         const scac = String((r.carrier && r.carrier.scac) || scacFor(carrierName) || '').toUpperCase();
         const mbl = withScac(r.billOfLading && r.billOfLading.number, scac);
         const port = p => (p && (p.unlocode || p.name)) || '';
+        // UN/LOCODE -> name as printed, so a list that shows QINGDAO but not CNTAO still finds it
+        const portNames = {};
+        [r.portOfLoading, r.portOfDischarge, r.transhipmentPort, r.placeOfReceipt, r.placeOfDelivery].forEach(p => {
+            if (p && p.unlocode && p.name) portNames[String(p.unlocode).replace(/\s+/g, '').toUpperCase()] = String(p.name).split(',')[0].trim();
+        });
         const consignee = (r.consignee && r.consignee.name) || '';
         const notify = (r.notifyParty && r.notifyParty.name) || consignee;
         const dest = r.placeOfDestination || {};
@@ -601,6 +647,7 @@
             origin: String((r.goods && r.goods.countryOfOrigin) || '').toUpperCase().slice(0, 2),
             // what the documents call them, for learning the FitOn codes
             _names: { carrier: carrierName, client: consignee, consignee, notify, unload: dest.name || '' },
+            _ports: portNames,
             _sealFrom: c0.sealHealthCertificate ? 'health certificate' : c0.sealBillOfLading ? 'bill of lading' : ''
         };
     }
@@ -641,7 +688,7 @@
         { sec: 'Lading', key: 'gross', label: 'Weight (bruto kg)' },
         { sec: 'Lading', key: 'net', label: 'Nett Weight (kg)' },
         { sec: 'Lading', key: 'volume', label: 'Volume (cbm)' },
-        { sec: 'Lading', key: 'hsCode', label: 'HS-code (Customs Article)' },
+        { sec: 'Lading', key: 'hsCode', label: 'HS-code', hint: 'ter info: Customs Article wordt niet ingevuld' },
         { sec: 'Lading', key: 'origin', label: 'Country of Origin (ISO)' },
         { sec: 'Lading', key: 'marks', label: 'Marks and Numbers' },
         { sec: 'Lading', key: 'description', label: 'Goods Description', type: 'textarea', wide: true }
@@ -665,7 +712,9 @@
             } else if (f.type === 'textarea') {
                 input = `<textarea data-k="${f.key}" rows="2">${esc(v)}</textarea>`;
             } else {
-                input = `<input data-k="${f.key}" type="${f.type === 'date' ? 'date' : 'text'}" value="${esc(v)}">`;
+                input = f.type === 'date'
+                    ? `<input data-k="${f.key}" data-date type="text" inputmode="numeric" placeholder="dd-mm-jjjj" value="${esc(nlDate(v) || v)}">`
+                    : `<input data-k="${f.key}" type="text" value="${esc(v)}">`;
             }
             return `<div class="fsi-f${f.wide ? ' wide' : ''}" data-f="${f.key}"><label>${esc(f.label)}<span data-tag></span></label>${input}
                 ${hint ? `<div class="fsi-hint">${hint}</div>` : '<div class="fsi-hint" data-hint></div>'}</div>`;
@@ -688,8 +737,17 @@
             ${sections.map(s => `<div class="fsi-sec"><h4>${esc(s)}</h4><div class="fsi-grid">
                 ${FIELDS.filter(f => f.sec === s).map(field).join('')}</div></div>`).join('')}`;
         body.querySelectorAll('[data-k]').forEach(inp => {
-            inp.addEventListener('input', () => { form[inp.dataset.k] = inp.value; REVIEW.dirty.add(inp.dataset.k); });
-            inp.addEventListener('change', () => { form[inp.dataset.k] = inp.value; REVIEW.dirty.add(inp.dataset.k); });
+            inp.addEventListener('input', () => { form[inp.dataset.k] = readInput(inp); REVIEW.dirty.add(inp.dataset.k); });
+            inp.addEventListener('change', () => {
+                form[inp.dataset.k] = readInput(inp);
+                REVIEW.dirty.add(inp.dataset.k);
+                if (isDateInput(inp)) {
+                    const bad = fromNl(inp.value) === null;
+                    inp.style.borderColor = bad ? '#b91c1c' : '';
+                    inp.title = bad ? 'Geen datum: schrijf dd-mm-jjjj' : '';
+                    if (!bad) showInput(inp, form[inp.dataset.k]);
+                }
+            });
         });
 
         const pasteGo = body.querySelector('[data-paste-go]');
@@ -843,8 +901,7 @@
             if (blank(value) || REVIEW.dirty.has(key)) return;
             if (!blank(form[key]) && key !== 'eta' && key !== 'terminal') return;   // the documents win
             form[key] = value;
-            const inp = modal.querySelector(`[data-k="${key}"]`);
-            if (inp) inp.value = value;
+            showInput(modal.querySelector(`[data-k="${key}"]`), value);
             const f = modal.querySelector(`[data-f="${key}"]`);
             if (f) {
                 f.classList.add('ai');
@@ -1112,8 +1169,7 @@
         if (blank(value) || !modal) return false;
         form[key] = value;
         if (REVIEW) REVIEW.dirty.add(key);
-        const inp = modal.querySelector(`[data-k="${key}"]`);
-        if (inp) inp.value = value;
+        showInput(modal.querySelector(`[data-k="${key}"]`), value);
         const f = modal.querySelector(`[data-f="${key}"]`);
         if (f) {
             f.classList.add('ai');
@@ -1174,7 +1230,15 @@
     async function startPlan() {
         if (!REVIEW) return;
         const form = Object.assign({}, REVIEW.form);
-        modal.querySelectorAll('[data-k]').forEach(inp => { form[inp.dataset.k] = inp.value.trim(); });
+        const badDates = [];
+        modal.querySelectorAll('[data-k]').forEach(inp => {
+            form[inp.dataset.k] = readInput(inp);
+            if (isDateInput(inp) && fromNl(inp.value) === null) {
+                const f = FIELDS.find(x => x.key === inp.dataset.k);
+                badDates.push(`${f ? f.label : inp.dataset.k}: "${inp.value.trim()}"`);
+            }
+        });
+        if (badDates.length) { alert('Deze datum klopt niet (schrijf dd-mm-jjjj):\n' + badDates.join('\n')); return; }
         const te = teButton();
         if (!te) { alert('De knop Create [TE] staat niet meer op deze pagina.'); return; }
         const plan = { id: newId(), at: Date.now(), values: form, claim: null, createPressedAt: 0, done: false, vesselSkip: false, historyId: CURRENT_HISTORY };
@@ -1228,13 +1292,44 @@
     const savePlan = plan => store.set(PLAN_KEY, plan);
 
     /* --------------------------------------------------- popup lists (LOV) */
-    function lovDialog() {
-        const all = [...document.querySelectorAll('.a-PopupLOV-dialog, .ui-dialog')].filter(d => shown(d) && d.querySelector('input'));
+    /* A FitOn list is a dialog with a search box, or a dropdown under the
+       field (no box of its own). The field names it: aria-controls=
+       "PopupLov_890_P890_CONTRACT_RELATION_SEQ_dlg". */
+    function lovDialog(input) {
+        const ctl = input && input.getAttribute('aria-controls');
+        if (ctl) {
+            // The field's own list, never another one that happens to be open.
+            const el = document.getElementById(ctl);
+            const own = el && (el.closest('.ui-dialog') || el);
+            return own && shown(own) ? own : null;
+        }
+        const all = [...document.querySelectorAll('.a-PopupLOV-dialog, .ui-dialog')]
+            .filter(d => shown(d) && d.querySelector('input, table, [role="option"], li[data-id]'));
         return all[all.length - 1] || null;
+    }
+    const lovSearchBox = dlg => dlg.querySelector('input.a-PopupLOV-search, .a-PopupLOV-searchBar input, input[type="search"], input[type="text"]');
+    const lovMore = dlg => { const b = dlg.querySelector('.a-GV-loadMoreButton, .a-GV-loadMore button'); return b && shown(b) && !b.disabled ? b : null; };
+    async function openLov(input, id) {
+        const group = input.closest('.apex-item-group, .apex-item-wrapper, .t-Form-itemWrapper');
+        const opener = $(id + '_lov_btn') || (group && group.querySelector('button')) || input;
+        opener.click();
+        let dlg = await waitFor(() => lovDialog(input), 4000, 150);
+        if (!dlg) {
+            // A read-only field opens on Enter / arrow down as well.
+            input.focus();
+            ['keydown', 'keyup'].forEach(t => input.dispatchEvent(new KeyboardEvent(t, { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, altKey: true, bubbles: true })));
+            dlg = await waitFor(() => lovDialog(input), 3000, 150);
+        }
+        if (!dlg) return null;
+        // the empty choice ("-") is there before the rows have come in
+        await waitFor(() => lovSearchBox(dlg) || lovRows(dlg).some(r => /[A-Za-z]{3}/.test(r.text)), 6000, 150);
+        await ajaxIdle(4000);
+        return dlg;
     }
     function lovRows(dlg) {
         let rows = [...dlg.querySelectorAll('tr[data-id], li[data-id]')];
         if (!rows.length) rows = [...dlg.querySelectorAll('tbody tr')].filter(tr => tr.querySelector('td') && !tr.querySelector('th'));
+        if (!rows.length) rows = [...dlg.querySelectorAll('[role="option"], li[data-return]')];
         return rows.filter(shown).map(tr => {
             const cells = [...tr.querySelectorAll('td, .a-IconList-itemLabel, .a-PopupLOV-itemLabel')]
                 .map(c => (c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -1249,7 +1344,7 @@
         else dlg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true }));
     }
     async function lovSearch(dlg, term) {
-        const box = dlg.querySelector('input.a-PopupLOV-search, .a-PopupLOV-searchBar input, input[type="search"]');
+        const box = lovSearchBox(dlg);
         if (!box) return false;
         domSet(box, term);
         const go = dlg.querySelector('.a-PopupLOV-doSearch, button[aria-label="Search"]');
@@ -1279,29 +1374,40 @@
         const shownValue = () => String(input.value || '').trim();
         if (hidden && hidden.value && spec.same && spec.same(shownValue())) return { status: 'same', display: shownValue() };
         const tried = [];
+        const shut = async dlg => { closeLov(dlg); await waitFor(() => !lovDialog(input), 3000, 100); };
         for (const term of spec.terms.filter(Boolean)) {
-            if (lovDialog()) { closeLov(lovDialog()); await waitFor(() => !lovDialog(), 3000); }
-            const opener = $(id + '_lov_btn') || input;
-            opener.click();
-            const dlg = await waitFor(() => lovDialog(), 8000, 150);
-            if (!dlg) return { status: 'error', note: 'lijst ging niet open' };
-            await ajaxIdle(6000);
-            await lovSearch(dlg, term);
-            const rows = lovRows(dlg);
-            const hit = choose(rows, spec.score);
+            if (lovDialog(input)) await shut(lovDialog(input));
+            const dlg = await openLov(input, id);
+            if (!dlg) return { status: 'error', note: 'lijst ging niet open' + (tried.length ? ` (gezocht: ${tried.join('; ')})` : '') };
+            let rows, hit;
+            if (await lovSearch(dlg, term)) {
+                rows = lovRows(dlg);
+                hit = choose(rows, spec.score);
+            } else {
+                // A dropdown without a search box: look through its rows, Show More included.
+                for (let round = 0; round < 15; round++) {
+                    rows = lovRows(dlg);
+                    hit = choose(rows, spec.score);
+                    const more = !hit && lovMore(dlg);
+                    if (!more) break;
+                    const count = rows.length;
+                    more.click();
+                    if (!await waitFor(() => lovRows(dlg).length > count, 8000, 200)) break;
+                }
+            }
             if (!hit) {
                 tried.push(`"${term}": ${rows.length ? rows.slice(0, 4).map(r => r.cells[0]).join(', ') + (rows.length > 4 ? ' …' : '') : 'niets'}`);
-                closeLov(dlg);
-                await waitFor(() => !lovDialog(), 3000);
+                await shut(dlg);
+                if (!lovSearchBox(dlg)) break;          // without a search box another term shows the same rows
                 continue;
             }
             const before = hidden ? hidden.value : '';
             const cell = hit.node.querySelector('td') || hit.node;
             ['mousedown', 'mouseup', 'click'].forEach(t => cell.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
-            let closed = await waitFor(() => !lovDialog(), 2000, 100);
+            let closed = await waitFor(() => !lovDialog(input), 2000, 100);
             if (!closed) {
                 hit.node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-                closed = await waitFor(() => !lovDialog(), 2000, 100);
+                closed = await waitFor(() => !lovDialog(input), 2000, 100);
             }
             if (!closed) { closeLov(dlg); return { status: 'error', note: 'rij kon niet worden gekozen' }; }
             await ajaxIdle(6000);
@@ -1317,15 +1423,22 @@
             return { terms: [name], same: d => norm(d) === n,
                 score: r => (r.cells.some(c => norm(c) === n) ? 3 : norm(r.text).includes(n) ? 1 : 0) };
         },
-        port(v) {
+        /* A port by UN/LOCODE (CNTAO) and by name (QINGDAO): the list may show
+           either. The code wins; the name counts when a row is called just that. */
+        port(v, name) {
             const code = String(v || '').replace(/\s+/g, '').toUpperCase();
-            if (/^[A-Z]{2}[A-Z0-9]{3}$/.test(code)) {
-                const re = new RegExp('\\b' + code + '\\b');
-                return { terms: [code], same: d => re.test(String(d).toUpperCase()), score: r => (re.test(r.text.toUpperCase()) ? 3 : 0) };
-            }
-            const n = norm(v);
-            return { terms: [v], same: d => norm(d).startsWith(n),
-                score: r => (r.cells.some(c => norm(c) === n || norm(c).startsWith(n + ' ')) ? 2 : norm(r.text).includes(n) ? 1 : 0) };
+            const isCode = /^[A-Z]{2}[A-Z0-9]{3}$/.test(code);
+            const n = norm(String(isCode ? name || '' : v).split(',')[0]);
+            const re = isCode ? new RegExp('\\b' + code + '\\b') : null;
+            // "NL RTM" written apart counts as the code too
+            const reSplit = isCode ? new RegExp('\\b' + code.slice(0, 2) + '[ -]?' + code.slice(2) + '\\b') : null;
+            const byCode = t => !!(re && (re.test(t.toUpperCase()) || reSplit.test(t.toUpperCase())));
+            // ROTTERDAM itself beats ROTTERDAM MAASVLAKTE
+            const byName = r => (!n ? 0 : r.cells.some(c => norm(c) === n) ? 2.5
+                : r.cells.some(c => norm(c).startsWith(n + ' ')) ? 2 : norm(r.text).includes(n) ? 1 : 0);
+            return { terms: [...new Set([isCode ? code : '', n].filter(Boolean))],
+                same: d => byCode(String(d)) || (!!n && (norm(d) === n || norm(d).startsWith(n + ' '))),
+                score: r => (byCode(r.text) ? 3 : byName(r)) };
         },
         relation(v) {
             const raw = String(v || '').trim();
@@ -1333,10 +1446,15 @@
             // A one-word name (MAERSK) looks like a code too: an exact code wins, a row containing it is weak.
             if (isCode) return { terms: [raw], same: d => d.toUpperCase() === raw,
                 score: r => (r.cells.some(c => c.toUpperCase() === raw) ? 3 : norm(r.text).includes(raw) ? 1 : 0) };
-            const n = norm(raw), terms = nameTerms(raw);
-            const two = norm(terms[2] || terms[1] || raw);
-            return { terms, same: () => false,
-                score: r => (r.cells.some(c => norm(c) === n) ? 3 : norm(r.text).includes(n) ? 2 : two && norm(r.text).includes(two) ? 1 : 0) };
+            const n = fold(raw), core = fold(nameTerms(raw)[1] || raw);
+            const words = core.split(' ').filter(w => w.length >= 3);
+            return { terms: relationTerms(raw), same: () => false,
+                score: r => {
+                    const t = fold(r.text);
+                    if (r.cells.some(c => fold(c) === n || fold(c) === core)) return 3;
+                    if (t.includes(n) || t.includes(core) || (words.length > 1 && words.every(w => t.includes(w)))) return 2;
+                    return words[0] && t.includes(words[0]) ? 1 : 0;
+                } };
         },
         words(v) {
             const raw = String(v || '').trim();
@@ -1348,12 +1466,6 @@
             return { terms: [...new Set([raw, key.slice(0, 2).join(' '), key[0]].filter(t => t && t.length >= 2))], same: () => false,
                 score: r => { const t = norm(r.text); return t.includes(n) ? 3 : key.length && key.every(k => t.includes(k)) ? 2 : key[0] && t.includes(key[0]) ? 1 : 0; } };
         },
-        hs(code) {
-            const d = String(code || '').replace(/\D/g, '');
-            const terms = [...new Set([d.slice(0, 8), d.slice(0, 6), d.slice(0, 4)].filter(t => t.length >= 4))];
-            return { terms, same: dsp => String(dsp).replace(/\D/g, '').startsWith(d.slice(0, 6)),
-                score: r => { const digits = (r.text.match(/\d{4,}/g) || []); return digits.some(x => x.startsWith(d)) ? 3 : digits.some(x => d.startsWith(x) || x.startsWith(d.slice(0, 6))) ? 2 : 0; } };
-        }
     };
 
     /* --------------------------------------------- plain items: text, list, radio, date */
@@ -1412,12 +1524,14 @@
     function targets(v) {
         const T = [];
         const add = (id, label, kind, arg, extra) => T.push(Object.assign({ id, label, kind, arg }, extra || {}));
+        const ports = v._ports || {};
+        const port = code => spec.port(code, ports[String(code || '').replace(/\s+/g, '').toUpperCase()]);
         if (v.vessel) add('P890_VESSEL_SEQ', 'Vessel', 'lov', spec.exact(v.vessel), { vessel: true });
-        if (v.pol) add('P890_LOAD_PORT_SEQ', 'POL', 'lov', spec.port(v.pol));
-        if (v.pod) add('P890_DISCHARGE_PORT_SEQ', 'POD', 'lov', spec.port(v.pod));
-        if (v.pot) add('P890_TRANSHIPMENT_PORT_SEQ', 'POT', 'lov', spec.port(v.pot));
-        if (v.placeOfReceipt) add('P890_LOAD_PORT_SEQ_1', 'Place of Receipt', 'lov', spec.port(v.placeOfReceipt));
-        if (v.placeOfDelivery) add('P890_DISCHARGE_PORT_SEQ_1', 'Place of Delivery', 'lov', spec.port(v.placeOfDelivery));
+        if (v.pol) add('P890_LOAD_PORT_SEQ', 'POL', 'lov', port(v.pol));
+        if (v.pod) add('P890_DISCHARGE_PORT_SEQ', 'POD', 'lov', port(v.pod));
+        if (v.pot) add('P890_TRANSHIPMENT_PORT_SEQ', 'POT', 'lov', port(v.pot));
+        if (v.placeOfReceipt) add('P890_LOAD_PORT_SEQ_1', 'Place of Receipt', 'lov', port(v.placeOfReceipt));
+        if (v.placeOfDelivery) add('P890_DISCHARGE_PORT_SEQ_1', 'Place of Delivery', 'lov', port(v.placeOfDelivery));
         if (v.carrier) {
             add('P890_CONTRACT_RELATION_SEQ', 'Contractor', 'lov', spec.relation(v.carrier), { learn: ['relation', 'carrier'] });
             add('P890_CARRIER_RELATION_SEQ', 'Carrier', 'lov', spec.relation(v.carrier), { learn: ['relation', 'carrier'] });
@@ -1428,7 +1542,7 @@
         if (v.notify) add('P890_NOTIFY_1_RELATION_SEQ', '1st Notify', 'lov', spec.relation(v.notify), { learn: ['relation', 'notify'] });
         if (v.terminal) add('P890_TERMINAL_ADDRESS_SEQ', 'Discharge Terminal', 'lov', spec.words(v.terminal), { learn: ['terminal', 'terminal'] });
         if (v.unload) add('P890_UNLOADING_ADDRESS_SEQ', 'Unload', 'lov', spec.words(v.unload), { learn: ['unload', 'unload'] });
-        if (v.hsCode && v.hsCode.length >= 4) add('P890_CUSTOMS_ARTICLE_SEQ', 'Customs Article', 'lov', spec.hs(v.hsCode));
+        // Customs Article is left alone: not used for these shipments.
 
         if (v.incoterm) {
             const inco = o => optionCode(o) === codeOf(v.incoterm);
