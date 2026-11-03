@@ -346,6 +346,61 @@
         te.insertAdjacentElement('afterend', b);
     }
 
+    /* ======================================================================
+       HISTORY - what was read in before
+       ----------------------------------------------------------------------
+       Every reading is kept (not the PDF itself): the files' fingerprints
+       (SHA-256), what Gemini read, and what became of it - read, created as a
+       shipment (with its booking seq), or stopped. The same file dropped again
+       is recognised before anything goes to Gemini, and its earlier reading can
+       be used as it is; another file about the same container or B/L is
+       pointed out in the review. Per browser, the newest 150.
+       ====================================================================== */
+    const HISTORY_KEY = 'shipmentHistory';
+    const HISTORY_MAX = 150;
+    let CURRENT_HISTORY = null;     // the entry the review on screen belongs to
+
+    async function fileHash(f) {
+        const digest = await crypto.subtle.digest('SHA-256', await f.arrayBuffer());
+        return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    const loadHistory = async () => (await store.get(HISTORY_KEY)) || [];
+    const saveHistory = list => store.set(HISTORY_KEY, list.slice(0, HISTORY_MAX));
+    const cleanId = v => String(v || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    function shipmentOf(r) {
+        return {
+            vessel: String((r.vessel && r.vessel.name) || '').toUpperCase(),
+            bl: cleanId(r.billOfLading && r.billOfLading.number),
+            containers: (r.containers || []).map(c => cleanId(c.number)).filter(Boolean),
+            client: (r.consignee && r.consignee.name) || '',
+            reference: r.orderReference || ''
+        };
+    }
+    const sameShipment = (a, b) => (a.bl && a.bl === b.bl) || a.containers.some(c => b.containers.includes(c));
+    async function rememberReading(files, reading) {
+        const entry = { id: newId(), at: Date.now(), files, reading, shipment: shipmentOf(reading), status: 'gelezen' };
+        const list = await loadHistory();
+        list.unshift(entry);
+        await saveHistory(list);
+        return entry;
+    }
+    async function updateHistory(id, patch) {
+        if (!id) return;
+        const list = await loadHistory();
+        const e = list.find(x => x.id === id);
+        if (!e) return;
+        Object.assign(e, patch);
+        await saveHistory(list);
+    }
+    const when = ms => new Date(ms).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    function statusText(e) {
+        if (e.status === 'aangemaakt') return `shipment aangemaakt${e.bookingSeq ? ` (booking ${esc(e.bookingSeq)})` : ''}${e.createdAt ? ' op ' + when(e.createdAt) : ''}`;
+        if (e.status === 'gestopt') return 'aanmaken gestopt';
+        return 'gelezen, niet aangemaakt';
+    }
+    const shipmentLabel = e => [e.shipment.vessel, e.shipment.containers.join(', '), e.shipment.bl ? 'B/L ' + e.shipment.bl : '']
+        .filter(Boolean).map(esc).join(' · ') || 'onbekend';
+
     let modal = null;
     function closeModal() { if (modal) { modal.remove(); modal = null; } }
 
@@ -365,8 +420,10 @@
               </div>
               <input type="file" accept="application/pdf,image/*" multiple hidden data-file>
               <ul class="fsi-files" data-files></ul>
+              <div data-seen></div>
+              <div data-history style="margin-top:14px"></div>
             </div>
-            <div class="fsi-foot"><span class="fsi-note">Gemini leest de documenten en zoekt het schip op. Er gebeurt niets in FitOn tot je op Aanmaken drukt.</span>
+            <div class="fsi-foot"><span class="fsi-note">Gemini leest de documenten. Er gebeurt niets in FitOn tot je op Aanmaken drukt.</span>
               <button type="button" class="fsi-btn" data-close>Annuleren</button>
               <button type="button" class="fsi-btn fsi-btn-hot" data-read disabled>Inlezen</button></div>
           </div>`;
@@ -378,19 +435,76 @@
         const picker = modal.querySelector('[data-file]');
         const list = modal.querySelector('[data-files]');
         const readBtn = modal.querySelector('[data-read]');
+        const hashes = new Map();
+        let history = [];
         const paint = () => {
             list.innerHTML = files.map((f, i) => `<li><span>📄 ${esc(f.name)} (${Math.round(f.size / 1024)} kB)</span>
                 <button type="button" class="fsi-btn fsi-btn-sm" data-rm="${i}">weg</button></li>`).join('');
             list.querySelectorAll('[data-rm]').forEach(b => { b.onclick = () => { files.splice(Number(b.dataset.rm), 1); paint(); }; });
             readBtn.disabled = !files.length;
+            paintSeen();
         };
-        const add = fl => { [...fl].forEach(f => { if (/pdf|image/.test(f.type) || /\.pdf$/i.test(f.name)) files.push(f); }); paint(); };
+        /* Files read in before: the entry whose files include all of these
+           can be reused as it is - no request to Gemini. */
+        const paintSeen = () => {
+            const box = modal && modal.querySelector('[data-seen]');
+            if (!box) return;
+            const mine = files.map(f => hashes.get(f)).filter(Boolean);
+            if (!mine.length) { box.innerHTML = ''; return; }
+            const hits = history.filter(e => (e.files || []).some(x => mine.includes(x.hash)));
+            if (!hits.length) { box.innerHTML = ''; return; }
+            const whole = hits.find(e => mine.length === files.length && mine.every(h => (e.files || []).some(x => x.hash === h)));
+            box.innerHTML = `<div class="fsi-msg warn" style="margin-top:10px"><b>Al eerder ingelezen.</b><ul>${hits.slice(0, 3).map(e =>
+                `<li>${when(e.at)} — ${shipmentLabel(e)} — ${statusText(e)}</li>`).join('')}</ul>
+                ${whole ? `<div style="margin-top:6px"><button type="button" class="fsi-btn fsi-btn-sm fsi-btn-hot" data-reuse="${whole.id}">Vorige lezing gebruiken</button>
+                  <span style="font-size:11px">geen nieuwe Gemini-aanvraag; "Inlezen" leest opnieuw</span></div>` : ''}</div>`;
+            const reuse = box.querySelector('[data-reuse]');
+            if (reuse) reuse.onclick = () => openFromHistory(history.find(e => e.id === reuse.dataset.reuse));
+        };
+        const paintHistory = () => {
+            const box = modal && modal.querySelector('[data-history]');
+            if (!box) return;
+            if (!history.length) { box.innerHTML = ''; return; }
+            box.innerHTML = `<details${files.length ? '' : ' open'}><summary style="cursor:pointer;font-weight:600">Eerder ingelezen (${history.length})</summary>
+                <table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:12px">${history.slice(0, 15).map(e => `<tr style="border-top:1px solid #e2e8f0">
+                  <td style="padding:4px 6px;white-space:nowrap">${when(e.at)}</td><td style="padding:4px 6px">${shipmentLabel(e)}</td>
+                  <td style="padding:4px 6px;color:${e.status === 'aangemaakt' ? '#15803d' : '#64748b'}">${statusText(e)}</td>
+                  <td style="padding:4px 6px;text-align:right"><button type="button" class="fsi-btn fsi-btn-sm" data-open="${e.id}">Openen</button></td></tr>`).join('')}</table>
+                <div style="margin-top:6px;text-align:right"><button type="button" class="fsi-btn fsi-btn-sm" data-wipe>Geschiedenis wissen</button></div></details>`;
+            box.querySelectorAll('[data-open]').forEach(b => { b.onclick = () => openFromHistory(history.find(e => e.id === b.dataset.open)); });
+            box.querySelector('[data-wipe]').onclick = async () => {
+                if (!confirm('De lijst met eerder ingelezen shipments wissen? Dat kan niet ongedaan worden gemaakt.')) return;
+                await store.del(HISTORY_KEY);
+                history = [];
+                paintHistory(); paintSeen();
+            };
+        };
+        loadHistory().then(h => { history = h; paintHistory(); paintSeen(); });
+        const add = fl => {
+            [...fl].forEach(f => {
+                if (!(/pdf|image/.test(f.type) || /\.pdf$/i.test(f.name))) return;
+                files.push(f);
+                fileHash(f).then(h => { hashes.set(f, h); paintSeen(); }).catch(() => { /* no fingerprint: read as new */ });
+            });
+            paint();
+        };
         drop.onclick = () => picker.click();
         picker.onchange = () => { add(picker.files); picker.value = ''; };
         drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
         drop.addEventListener('dragleave', () => drop.classList.remove('over'));
         drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); add(e.dataTransfer.files); });
-        readBtn.onclick = () => readDocuments(files);
+        readBtn.onclick = () => readDocuments(files, hashes);
+    }
+
+    async function openFromHistory(entry) {
+        if (!entry || !modal) return;
+        await loadLearned();
+        CURRENT_HISTORY = entry.id;
+        // Itself included: a reading that already became a shipment must say so.
+        const others = (await loadHistory()).filter(e => sameShipment(e.shipment, entry.shipment) && (e.id !== entry.id || e.status !== 'gelezen'));
+        const form = draftFrom(entry.reading);
+        renderReview(entry.reading, form, { reused: entry, earlier: others });
+        lookupVessel(entry.reading, form);
     }
 
     const fileToBase64 = f => new Promise((resolve, reject) => {
@@ -407,7 +521,7 @@
         if (foot) foot.querySelectorAll('[data-read],[data-go]').forEach(b => { b.disabled = true; });
     }
 
-    async function readDocuments(files) {
+    async function readDocuments(files, hashes) {
         await loadLearned();
         busy(`Gemini leest ${files.length === 1 ? 'het document' : files.length + ' documenten'}… (een scan van 10 pagina's duurt zo'n halve minuut)`);
         let reading;
@@ -423,8 +537,14 @@
             return;
         }
         log('reading', reading);
+        const fingerprints = await Promise.all(files.map(async f => ({
+            name: f.name, size: f.size, hash: (hashes && hashes.get(f)) || await fileHash(f).catch(() => '')
+        })));
+        const earlier = (await loadHistory()).filter(e => sameShipment(e.shipment, shipmentOf(reading)));
+        const entry = await rememberReading(fingerprints, reading);
+        CURRENT_HISTORY = entry.id;
         const form = draftFrom(reading);
-        renderReview(reading, form);
+        renderReview(reading, form, { earlier });
         lookupVessel(reading, form);
     }
 
@@ -529,7 +649,7 @@
 
     let REVIEW = null;   // { reading, form, dirty:Set, vessel }
 
-    function renderReview(reading, form) {
+    function renderReview(reading, form, past) {
         if (!modal) return;
         REVIEW = { reading, form, dirty: new Set(), vessel: null };
         const body = modal.querySelector('[data-body]');
@@ -551,15 +671,25 @@
                 ${hint ? `<div class="fsi-hint">${hint}</div>` : '<div class="fsi-hint" data-hint></div>'}</div>`;
         };
         body.innerHTML = `
+            ${pastHtml(past)}
             <div data-checks>${checksHtml(reading, form)}</div>
             <div class="fsi-msg info" data-vessel><div class="fsi-busy" style="padding:0"><div class="fsi-spin"></div>
               <div>Schip opzoeken via Google: IMO, callsign, vertrek, aankomst en terminal…</div></div></div>
+            <details class="fsi-msg info" data-pastebox><summary style="cursor:pointer"><b>Scheepsgegevens plakken</b> — van MarineTraffic, VesselFinder of het vaarschema van de rederij</summary>
+              <div style="margin-top:6px">Open de pagina van het schip, selecteer alles (Ctrl+A), kopieer (Ctrl+C) en plak het hier (Ctrl+V).
+                IMO, callsign, vlag, ETA en terminal worden eruit gehaald.</div>
+              <div class="fsi-f" style="margin-top:6px"><textarea data-paste rows="4" placeholder="Plak hier de tekst van de pagina"></textarea></div>
+              <div style="margin-top:6px"><button type="button" class="fsi-btn fsi-btn-sm fsi-btn-hot" data-paste-go>Overnemen</button> <span data-paste-msg></span></div>
+            </details>
             ${sections.map(s => `<div class="fsi-sec"><h4>${esc(s)}</h4><div class="fsi-grid">
                 ${FIELDS.filter(f => f.sec === s).map(field).join('')}</div></div>`).join('')}`;
         body.querySelectorAll('[data-k]').forEach(inp => {
             inp.addEventListener('input', () => { form[inp.dataset.k] = inp.value; REVIEW.dirty.add(inp.dataset.k); });
             inp.addEventListener('change', () => { form[inp.dataset.k] = inp.value; REVIEW.dirty.add(inp.dataset.k); });
         });
+
+        const pasteGo = body.querySelector('[data-paste-go]');
+        if (pasteGo) pasteGo.onclick = () => pasteVessel(reading, form, body.querySelector('[data-paste]').value);
 
         const foot = modal.querySelector('.fsi-foot');
         foot.innerHTML = `<span class="fsi-note">Na <b>Aanmaken</b> drukt de extensie op Create [TE], vult P890 in, drukt op Create en vult daarna de rest.
@@ -568,6 +698,20 @@
             <button type="button" class="fsi-btn fsi-btn-hot" data-go>Aanmaken in FitOn</button>`;
         foot.querySelector('[data-close]').onclick = closeModal;
         foot.querySelector('[data-go]').onclick = startPlan;
+    }
+
+    function pastHtml(past) {
+        if (!past) return '';
+        let html = '';
+        if (past.reused) html += `<div class="fsi-msg info">Vorige lezing van ${when(past.reused.at)} gebruikt — geen nieuwe Gemini-aanvraag.</div>`;
+        const earlier = past.earlier || [];
+        if (earlier.length) {
+            const made = earlier.find(e => e.status === 'aangemaakt');
+            html += `<div class="fsi-msg ${made ? 'err' : 'warn'}"><b>${made ? 'Deze shipment is al aangemaakt.' : 'Deze shipment is al eerder ingelezen.'}</b><ul>`
+                + earlier.slice(0, 4).map(e => `<li>${when(e.at)} — ${shipmentLabel(e)} — ${statusText(e)}</li>`).join('')
+                + `</ul>${made ? 'Controleer in FitOn of hij er al staat voordat je opnieuw aanmaakt.' : ''}</div>`;
+        }
+        return html;
     }
 
     function checksHtml(r, form) {
@@ -636,8 +780,9 @@
     }
     function showSearchOff(box, reason, reading, form) {
         if (!box()) return;
-        box().outerHTML = `<div class="fsi-msg info" data-vessel><b>Schip niet opgezocht.</b> ${esc(reason)}
-            <br>Vul ETA, terminal en (voor een nieuw schip) IMO en callsign zelf in, of laat ze leeg.
+        box().outerHTML = `<div class="fsi-msg info" data-vessel><b>Schip niet opgezocht</b> — zoeken via Google kan niet met een sleutel
+            zonder facturering. Plak de gegevens hieronder, vul ze zelf in, of laat ze leeg.
+            <details style="margin-top:4px"><summary style="cursor:pointer;font-size:11px">Waarom</summary><div style="font-size:11px">${esc(reason)}</div></details>
             <div style="margin-top:6px"><button type="button" class="fsi-btn fsi-btn-sm" data-retry>Toch zoeken</button></div></div>`;
         const again = box() && box().querySelector('[data-retry]');
         if (again) again.onclick = () => lookupVessel(reading, form, true);
@@ -722,7 +867,7 @@
         else lines.push('Aankomst en terminal niet gevonden.');
         if (iso(arr.date) && form.etd && arr.date < form.etd) lines.push('<b>Let op:</b> de gevonden ETA ligt vóór de ETD.');
         if (v.notes) lines.push(esc(v.notes));
-        const src = (v._sources || []).map(s => `<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(' · ');
+        const src = (v._sources || []).map(s => (s.uri ? `<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title)}</a>` : esc(s.title))).join(' · ');
         const when = v._cachedAt ? new Date(v._cachedAt).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
         const head = v._cachedAt
             ? `<b>Uit het geheugen</b> <span class="fsi-tag">gezocht ${esc(when)}</span> — geen zoekopdracht gebruikt`
@@ -734,6 +879,78 @@
         if (again) again.onclick = () => lookupVessel(reading, form, true);
     }
 
+    /* ------------------------------------------- vessel data pasted by hand
+       What a person copied from a vessel page they opened themselves. The
+       numbers that can be checked are read locally too: an IMO only counts
+       with a valid check digit, and what the text plainly says beats Gemini's
+       reading of it. */
+    function localVesselFacts(text) {
+        const t = String(text || '');
+        const imo = (t.match(/\bIMO\b[^0-9]{0,20}(\d{7})\b/i) || [])[1] || '';
+        const mmsi = (t.match(/\bMMSI\b[^0-9]{0,20}(\d{9})\b/i) || [])[1] || '';
+        const callSign = ((t.match(/call\s*-?\s*sign\b[^A-Z0-9]{0,20}([A-Z0-9]{3,9})\b/i) || [])[1] || '').toUpperCase();
+        return { imo: imoValid(imo) ? imo : '', mmsi, callSign };
+    }
+    function putField(form, key, value, tag, hint) {
+        if (blank(value) || !modal) return false;
+        form[key] = value;
+        if (REVIEW) REVIEW.dirty.add(key);
+        const inp = modal.querySelector(`[data-k="${key}"]`);
+        if (inp) inp.value = value;
+        const f = modal.querySelector(`[data-f="${key}"]`);
+        if (f) {
+            f.classList.add('ai');
+            const tg = f.querySelector('[data-tag]');
+            if (tg) tg.innerHTML = `<span class="fsi-tag">${esc(tag)}</span>`;
+            const h = f.querySelector('[data-hint]');
+            if (h && hint) h.textContent = hint;
+        }
+        return true;
+    }
+    async function pasteVessel(reading, form, text) {
+        const say = (html, tone) => {
+            const m = modal && modal.querySelector('[data-paste-msg]');
+            if (m) { m.innerHTML = html; m.style.color = tone === 'err' ? '#b91c1c' : tone === 'ok' ? '#15803d' : ''; }
+        };
+        if (String(text || '').trim().length < 20) { say('Plak eerst de tekst van de pagina.', 'err'); return; }
+        const local = localVesselFacts(text);
+        const q = {
+            vessel: form.vessel, voyage: form.voyage,
+            pol: reading.portOfLoading && [reading.portOfLoading.name, reading.portOfLoading.unlocode].filter(Boolean).join(' '),
+            pod: reading.portOfDischarge && [reading.portOfDischarge.name, reading.portOfDischarge.unlocode].filter(Boolean).join(' ')
+        };
+        say('Bezig met lezen…');
+        let ai = {};
+        let aiError = '';
+        try { ai = (await ask('geminiVesselText', { text, query: q })) || {}; }
+        catch (e) { aiError = e.message; }
+        const named = String(ai.vesselName || '').trim();
+        if (named && form.vessel && norm(named) !== norm(form.vessel) && !norm(named).includes(norm(form.vessel)) && !norm(form.vessel).includes(norm(named))) {
+            say(`De geplakte tekst gaat over <b>${esc(named)}</b>, niet over ${esc(form.vessel)}. Niets overgenomen.`, 'err');
+            return;
+        }
+        const aiImo = String(ai.imo || '').replace(/\D/g, '');
+        const imo = local.imo || (imoValid(aiImo) ? aiImo : '');
+        const callSign = local.callSign || String(ai.callSign || '').toUpperCase().replace(/\s+/g, '').slice(0, 10);
+        const flag = String(ai.flag || '').toUpperCase().slice(0, 2);
+        const got = [];
+        if (putField(form, 'imo', imo, 'geplakt', 'controlegetal klopt')) got.push('IMO ' + imo);
+        if (putField(form, 'callSign', callSign, 'geplakt')) got.push('callsign ' + callSign);
+        if (/^[A-Z]{2}$/.test(flag) && putField(form, 'flag', flag, 'geplakt')) got.push('vlag ' + flag);
+        if (iso(ai.eta) && putField(form, 'eta', ai.eta, 'geplakt', 'van de geplakte pagina')) got.push('ETA ' + nlDate(ai.eta));
+        if (ai.terminal && putField(form, 'terminal', learnedCode('terminal', ai.terminal) || ai.terminal, 'geplakt')) got.push('terminal ' + ai.terminal);
+        if (!iso(ai.eta) && ai.etaPort) got.push(`de ETA op die pagina is voor ${ai.etaPort}, niet voor de loshaven — niet overgenomen`);
+        if (aiImo && !imoValid(aiImo) && !local.imo) got.push(`IMO ${aiImo} heeft een verkeerd controlegetal — niet overgenomen`);
+        // Remembered like a lookup, so the next container on this ship needs nothing.
+        if (imo || iso(ai.eta) || ai.terminal) {
+            await rememberVessel(form, q, { imo, callSign, flag, mmsi: local.mmsi || ai.mmsi || null,
+                arrival: iso(ai.eta) || ai.terminal ? { date: iso(ai.eta) || null, terminal: ai.terminal || null } : null,
+                _sources: [{ title: 'geplakt', uri: '' }] }).catch(() => {});
+        }
+        if (!got.length) say(aiError ? `Niets gevonden in de tekst (${esc(aiError)}).` : 'Niets bruikbaars gevonden in de geplakte tekst.', 'err');
+        else say('Overgenomen: ' + got.map(esc).join(', ') + (aiError ? ` (alleen wat zonder Gemini leesbaar was: ${esc(aiError)})` : '') + '.', 'ok');
+    }
+
     /* ---------------------------------------------- Aanmaken: hand over to P890 */
     async function startPlan() {
         if (!REVIEW) return;
@@ -741,7 +958,7 @@
         modal.querySelectorAll('[data-k]').forEach(inp => { form[inp.dataset.k] = inp.value.trim(); });
         const te = teButton();
         if (!te) { alert('De knop Create [TE] staat niet meer op deze pagina.'); return; }
-        const plan = { id: newId(), at: Date.now(), values: form, claim: null, createPressedAt: 0, done: false, vesselSkip: false };
+        const plan = { id: newId(), at: Date.now(), values: form, claim: null, createPressedAt: 0, done: false, vesselSkip: false, historyId: CURRENT_HISTORY };
         await store.set(PLAN_KEY, plan);
         session.set(CLAIM, plan.id);
         closeModal();
@@ -1091,7 +1308,11 @@
         stopped = true;
         halted = true;
         const plan = await store.get(PLAN_KEY);
-        if (plan) { plan.done = true; plan.stopped = true; await savePlan(plan); }
+        if (plan) {
+            plan.done = true; plan.stopped = true; await savePlan(plan);
+            const h = (await loadHistory()).find(e => e.id === plan.historyId);
+            if (h && h.status !== 'aangemaakt') await updateHistory(plan.historyId, { status: 'gestopt' });
+        }
         session.del(CLAIM);
         bar('Shipment inlezen', 'Gestopt. Wat al is ingevuld blijft staan; er is niets opgeslagen.');
     }
@@ -1148,6 +1369,7 @@
             plan.done = true;
             plan.bookingSeq = ($('P890_BOOKING_SEQ') || {}).value || '';
             await savePlan(plan);
+            await updateHistory(plan.historyId, { status: 'aangemaakt', bookingSeq: plan.bookingSeq, createdAt: Date.now() });
             session.del(CLAIM);
             summary(plan);
             learnOnSave(plan);
