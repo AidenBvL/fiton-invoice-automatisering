@@ -636,6 +636,7 @@
             waiting: { price: 69.00, desc: 'Wachturen lossen' },
             dieselDefault: '32%',
             dieselIncluded: 0.15,   // tarieven zijn inclusief 15% dieseltoeslag
+            maasvlakteIncluded: true,   // de Surcharge Maasvlakte Terminals zit in het transporttarief
             fixedFuelBase: 0,
             nvwaPerKgLine: true,    // factuurregel als aantal kg x 0,01377
             nvwaDesc: kg => `NVWA keurloon, netto gewicht: ${kg} kg`,
@@ -795,6 +796,7 @@
             chassis: null,
             waiting: { price: 62.50, desc: 'Wachturen keuring en lossen (1 uur vrij keuring, 2 uur vrij lossen)' },
             dieselDefault: '13%',   // januari 2026
+            terminalSurchargesNetNet: true,   // terminaltoeslagen gaan net net, as per outlay
             dieselIncluded: 0,
             fixedFuelBase: 0,
             nvwaPerKgLine: true,
@@ -1318,8 +1320,32 @@
 
     /* The only honest proof that a line was booked is the revenue list growing.
        Returns null when the count cannot be read. */
+    /* The count is read from the list of this run's own lines. The page holds
+       more than that: FitOn's "Additional Surcharges Road" beside the form says
+       "No data found" on every form, and a form can show the shipment's Costs
+       while revenue is being entered. Read off the whole page, the first count
+       found was another list's - 20 costs on the fresh form, the revenue list
+       on the saved one - and a line that had been saved looked unsaved. */
+    const LIST_TITLES = { cost: /^(costs?|kosten)\b/i, revenue: /^(revenues?|omzet|opbrengst(en)?)\b/i };
+    const NOT_THIS_LIST = /surcharge|toeslag/i;
+    const regionTitle = r => {
+        const t = r.querySelector('.t-Region-title');
+        return t ? (t.textContent || '').trim() : '';
+    };
     function getSavedRowCount() {
-        const text = (document.body && document.body.innerText) || '';
+        const own = MODE === 'revenue' ? 'revenue' : 'cost';
+        const regions = [...document.querySelectorAll('.t-Region')];
+        for (const r of regions.filter(r => LIST_TITLES[own].test(regionTitle(r)) && !NOT_THIS_LIST.test(regionTitle(r)))) {
+            const c = rowCountIn(r.innerText || '');
+            if (c !== null) return c;
+        }
+        // no region of its own: the whole page, less the lists that are plainly not this one
+        let text = (document.body && document.body.innerText) || '';
+        regions.filter(r => NOT_THIS_LIST.test(regionTitle(r)) || LIST_TITLES[own === 'cost' ? 'revenue' : 'cost'].test(regionTitle(r)))
+            .forEach(r => { const t = r.innerText || ''; if (t.trim()) text = text.split(t).join('\n'); });
+        return rowCountIn(text);
+    }
+    function rowCountIn(text) {
         const m = text.match(/row\(s\)\s*\d+\s*[-–]\s*\d+\s*of\s*(\d+)/i);
         if (m) return parseInt(m[1], 10);
         if (/\b1\s*row\(s\)\b/i.test(text)) return 1;
@@ -1417,6 +1443,27 @@
             --fip-warn-border: #fcd34d;
             --fip-warn-text: #92400e;
             --fip-ok: #15803d;
+            --fip-border-strong: #cbd5e1;
+            --fip-hover: #e2e8f0;
+            --fip-subtle: #f1f5f9;
+            --fip-faint: #94a3b8;
+            --fip-accent-hover: #1e40af;
+            --fip-accent-border: #bfdbfe;
+            --fip-ok-bg: #f0fdf4;
+            --fip-ok-border: #bbf7d0;
+            --fip-ok-text: #166534;
+            --fip-ok-flash: #dcfce7;
+            --fip-ok-line: #16a34a;
+            --fip-bad-bg: #fef2f2;
+            --fip-bad-border: #fecaca;
+            --fip-danger-hover: #991b1b;
+            --fip-info-bg: #e0f2fe;
+            --fip-cost: #a16207;
+            --fip-cost-bar: #ca8a04;
+            --fip-ring: rgba(29,78,216,.12);
+            --fip-scrim: rgba(15,23,42,.45);
+            --fip-shadow: 0 4px 6px -1px rgba(15,23,42,.08), 0 12px 28px -6px rgba(15,23,42,.18);
+            --fip-shadow-lg: 0 24px 60px -12px rgba(15,23,42,.4);
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             color: var(--fip-text);
             font-size: 13px;
@@ -1430,14 +1477,14 @@
             width: 292px; max-height: 92vh;
             background: var(--fip-bg);
             border: 1px solid var(--fip-border); border-radius: 10px;
-            box-shadow: 0 4px 6px -1px rgba(15,23,42,.08), 0 12px 28px -6px rgba(15,23,42,.18);
+            box-shadow: var(--fip-shadow);
             overflow: hidden;
             animation: fip-panel-in .28s cubic-bezier(.22,1,.36,1) both;
             transition: box-shadow .2s ease, border-color .2s ease;
         }
         #fiton-invoice-helper.is-busy {
-            border-color: #bfdbfe;
-            box-shadow: 0 4px 6px -1px rgba(29,78,216,.10), 0 14px 32px -6px rgba(29,78,216,.28);
+            border-color: var(--fip-accent-border);
+            box-shadow: 0 4px 6px -1px var(--fip-ring), 0 14px 32px -6px rgba(29,78,216,.28);
         }
         @keyframes fip-panel-in {
             from { opacity: 0; transform: translateY(10px) scale(.985); }
@@ -1461,7 +1508,7 @@
             border: none; background: none; cursor: pointer; color: var(--fip-muted);
             font-size: 15px; line-height: 1; padding: 2px 4px; border-radius: 4px;
         }
-        .fip-collapse:hover { background: #e2e8f0; color: var(--fip-text); }
+        .fip-collapse:hover { background: var(--fip-hover); color: var(--fip-text); }
         .fip-panel-body { padding: 13px; flex: 1 1 auto; overflow-y: auto; min-height: 0; }
         #fiton-invoice-helper.is-collapsed .fip-panel-body { display: none; }
         #fiton-invoice-helper.is-collapsed { height: auto; }
@@ -1484,7 +1531,7 @@
             background: transparent; border: none; padding: 0;
         }
         .fip-modal-grip::before, .fip-modal-grip::after {
-            content: ''; position: absolute; right: 4px; background: #94a3b8;
+            content: ''; position: absolute; right: 4px; background: var(--fip-faint);
             border-radius: 1px; transition: background .15s ease;
         }
         .fip-modal-grip::before { bottom: 4px; width: 12px; height: 2px; transform: rotate(-45deg); transform-origin: 100% 100%; }
@@ -1503,11 +1550,11 @@
         .fip-root select, .fip-root input[type="text"], .fip-root input[type="number"] {
             width: 100%; padding: 8px 10px; font-size: 13px; font-family: inherit;
             color: var(--fip-text); background: var(--fip-bg);
-            border: 1px solid #cbd5e1; border-radius: 6px; outline: none;
+            border: 1px solid var(--fip-border-strong); border-radius: 6px; outline: none;
             transition: border-color .15s, box-shadow .15s;
         }
         .fip-root select:focus, .fip-root input:focus {
-            border-color: var(--fip-accent); box-shadow: 0 0 0 3px rgba(29,78,216,.12);
+            border-color: var(--fip-accent); box-shadow: 0 0 0 3px var(--fip-ring);
         }
         .fip-root input[type="checkbox"] { accent-color: var(--fip-accent); width: 15px; height: 15px; margin: 0; flex: none; }
 
@@ -1518,12 +1565,12 @@
             transition: background .15s, border-color .15s, opacity .15s;
         }
         .fip-btn-primary { background: var(--fip-accent); color: #fff; }
-        .fip-btn-primary:hover:not(:disabled) { background: #1e40af; }
+        .fip-btn-primary:hover:not(:disabled) { background: var(--fip-accent-hover); }
         .fip-btn-primary:disabled { opacity: .55; cursor: default; }
-        .fip-btn-ghost { background: var(--fip-bg); color: var(--fip-text); border-color: #cbd5e1; }
+        .fip-btn-ghost { background: var(--fip-bg); color: var(--fip-text); border-color: var(--fip-border-strong); }
         .fip-btn-ghost:hover { background: var(--fip-surface); }
-        .fip-btn-danger { background: var(--fip-bg); color: var(--fip-danger); border-color: #fecaca; }
-        .fip-btn-danger:hover { background: #fef2f2; }
+        .fip-btn-danger { background: var(--fip-bg); color: var(--fip-danger); border-color: var(--fip-bad-border); }
+        .fip-btn-danger:hover { background: var(--fip-bad-bg); }
         .fip-btn-block { width: 100%; }
         .fip-btn-sm { padding: 5px 9px; font-size: 11.5px; font-weight: 500; }
 
@@ -1541,9 +1588,9 @@
         .fip-message {
             margin-top: 10px; padding: 8px 10px; border-radius: 6px; font-size: 11.5px; line-height: 1.45;
         }
-        .fip-message.is-ok { background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; }
-        .fip-message.is-error { background: #fef2f2; border: 1px solid #fecaca; color: var(--fip-danger); }
-        .fip-message.is-info { background: var(--fip-accent-soft); border: 1px solid #bfdbfe; color: var(--fip-accent); }
+        .fip-message.is-ok { background: var(--fip-ok-bg); border: 1px solid var(--fip-ok-border); color: var(--fip-ok-text); }
+        .fip-message.is-error { background: var(--fip-bad-bg); border: 1px solid var(--fip-bad-border); color: var(--fip-danger); }
+        .fip-message.is-info { background: var(--fip-accent-soft); border: 1px solid var(--fip-accent-border); color: var(--fip-accent); }
         .fip-substatus {
             font-size: 10.5px; color: var(--fip-muted); margin-top: 3px;
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -1562,8 +1609,8 @@
             background: transparent; box-shadow: none; cursor: default; padding: 0;
             text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em;
         }
-        #fiton-invoice-helper.is-cost .fip-mode.is-active { color: #a16207; }
-        #fiton-invoice-helper.is-cost .fip-progress-bar.is-running { background: #ca8a04; }
+        #fiton-invoice-helper.is-cost .fip-mode.is-active { color: var(--fip-cost); }
+        #fiton-invoice-helper.is-cost .fip-progress-bar.is-running { background: var(--fip-cost-bar); }
 
         .fip-learn { position: fixed; top: 0; left: 0; right: 0; z-index: 10002; }
         .fip-learn-inner {
@@ -1582,7 +1629,7 @@
             background: var(--fip-surface); border: 1px solid var(--fip-border);
             font-size: 12px; color: var(--fip-muted);
         }
-        .fip-progress-track { height: 4px; background: #e2e8f0; border-radius: 99px; margin-top: 7px; overflow: hidden; }
+        .fip-progress-track { height: 4px; background: var(--fip-hover); border-radius: 99px; margin-top: 7px; overflow: hidden; }
         .fip-progress-bar {
             height: 100%; width: 0%; border-radius: 99px;
             background: var(--fip-accent);
@@ -1629,7 +1676,7 @@
 
         /* completion flash */
         @keyframes fip-flash {
-            0%   { background: #dcfce7; }
+            0%   { background: var(--fip-ok-flash); }
             100% { background: var(--fip-surface); }
         }
         .fip-status.is-done { animation: fip-flash 1.1s ease-out; }
@@ -1638,7 +1685,7 @@
         .fip-waiting { opacity: .55; pointer-events: none; }
         .fip-skeleton {
             height: 34px; border-radius: 6px; margin-top: 11px;
-            background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 37%, #f1f5f9 63%);
+            background: linear-gradient(90deg, var(--fip-subtle) 25%, var(--fip-hover) 37%, var(--fip-subtle) 63%);
             background-size: 400% 100%; animation: fip-skel 1.3s ease-in-out infinite;
         }
         @keyframes fip-skel { from { background-position: 100% 50%; } to { background-position: 0 50%; } }
@@ -1669,20 +1716,20 @@
             padding-left: 10px; border-left: 3px solid var(--fip-border);
         }
         .fip-report-summary .fip-sum { color: var(--fip-text); font-variant-numeric: tabular-nums; }
-        .fip-report-summary .is-ok { border-left-color: #16a34a; }
+        .fip-report-summary .is-ok { border-left-color: var(--fip-ok-line); }
         .fip-report-summary .is-warn { border-left-color: #f59e0b; }
         .fip-report-summary .is-bad { border-left-color: var(--fip-danger); }
         .fip-ask-actions .fip-hint { align-self: center; max-width: 300px; }
         /* Sideways too: the shipment column makes this table wider than the box. */
         .fip-report-scroll { max-height: 45vh; overflow: auto; }
         .fip-badge { font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
-        .fip-badge.is-ok { background: #f0fdf4; color: #166534; }
+        .fip-badge.is-ok { background: var(--fip-ok-bg); color: var(--fip-ok-text); }
         .fip-badge.is-warn { background: var(--fip-warn-bg); color: var(--fip-warn-text); }
-        .fip-badge.is-bad { background: #fef2f2; color: var(--fip-danger); }
+        .fip-badge.is-bad { background: var(--fip-bad-bg); color: var(--fip-danger); }
         .fip-reason { color: var(--fip-muted); font-size: 11.5px; }
         .fip-ask-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 18px; }
         .fip-btn-danger-solid { background: var(--fip-danger); color: #fff; }
-        .fip-btn-danger-solid:hover { background: #991b1b; }
+        .fip-btn-danger-solid:hover { background: var(--fip-danger-hover); }
 
         .fip-overlay { animation: fip-fade .18s ease both; }
         .fip-overlay .fip-modal { animation: fip-modal-in .26s cubic-bezier(.22,1,.36,1) both; }
@@ -1706,13 +1753,13 @@
         .fip-overlay {
             position: fixed; inset: 0; z-index: 10000; display: flex;
             align-items: center; justify-content: center; padding: 24px;
-            background: rgba(15,23,42,.45); backdrop-filter: blur(3px);
+            background: var(--fip-scrim); backdrop-filter: blur(3px);
         }
         .fip-modal {
             display: flex; flex-direction: column;
             width: 100%; max-width: 720px; max-height: 90vh;
             background: var(--fip-bg); border-radius: 12px;
-            box-shadow: 0 24px 60px -12px rgba(15,23,42,.4);
+            box-shadow: var(--fip-shadow-lg);
             overflow: hidden;
         }
         .fip-modal-head {
@@ -1758,7 +1805,7 @@
         .fip-tarifflink:hover { border-bottom-color: var(--fip-accent); }
         .fip-tarifflink.is-off { color: var(--fip-muted); border-bottom: none; cursor: default; }
         .fip-drop {
-            border: 2px dashed #cbd5e1; border-radius: 9px; padding: 22px 16px; text-align: center;
+            border: 2px dashed var(--fip-border-strong); border-radius: 9px; padding: 22px 16px; text-align: center;
             background: var(--fip-surface); transition: border-color .15s ease, background .15s ease;
         }
         .fip-drop.is-over { border-color: var(--fip-accent); background: var(--fip-accent-soft); }
@@ -1777,7 +1824,7 @@
             border: 1px solid var(--fip-border); border-radius: 8px; padding: 9px 10px;
             margin-top: 8px; background: var(--fip-surface);
         }
-        .fip-doc.is-bad { border-color: #fecaca; background: #fef2f2; }
+        .fip-doc.is-bad { border-color: var(--fip-bad-border); background: var(--fip-bad-bg); }
         .fip-doc-head { display: flex; align-items: center; gap: 8px; }
         .fip-doc-name {
             font-size: 12.5px; font-weight: 600; flex: none; max-width: 42%;
@@ -1801,10 +1848,10 @@
         .fip-details[open] summary { margin-bottom: 7px; }
         .fip-textarea {
             width: 100%; min-height: 90px; resize: vertical; font-family: inherit; font-size: 12px;
-            padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: var(--fip-bg);
+            padding: 9px 10px; border: 1px solid var(--fip-border-strong); border-radius: 6px; background: var(--fip-bg);
             color: var(--fip-text); line-height: 1.45;
         }
-        .fip-textarea:focus { outline: none; border-color: var(--fip-accent); box-shadow: 0 0 0 3px rgba(29,78,216,.12); }
+        .fip-textarea:focus { outline: none; border-color: var(--fip-accent); box-shadow: 0 0 0 3px var(--fip-ring); }
         /* takes what is left of the row, so a long description is cut short
            with an ellipsis instead of pushing the total off the card */
         .fip-lines { padding: 4px 6px; width: 100%; max-width: 0; min-width: 240px; }
@@ -1821,7 +1868,7 @@
             font-size: 12px; color: var(--fip-muted); padding: 0 3px;
         }
         .fip-linebtn:hover { color: var(--fip-accent); }
-        .fip-linebtn.is-ok { color: #166534; font-weight: 700; font-size: 13px; }
+        .fip-linebtn.is-ok { color: var(--fip-ok-text); font-weight: 700; font-size: 13px; }
         .fip-linebtn.is-del:hover { color: var(--fip-danger); }
         /* editing: the description on a line of its own, the rest below it -
            the column is too narrow for all of it side by side */
@@ -1829,7 +1876,7 @@
         .fip-linerow.is-editing .fip-lineinput[data-edit="desc"] { flex: 1 1 100%; }
         .fip-lineinput, .fip-lineselect {
             font: inherit; font-size: 11.5px; padding: 3px 6px; min-width: 0;
-            border: 1px solid var(--fip-border); border-radius: 5px; background: #fff; color: inherit;
+            border: 1px solid var(--fip-border); border-radius: 5px; background: var(--fip-bg); color: inherit;
         }
         .fip-lineinput:focus, .fip-lineselect:focus { outline: none; border-color: var(--fip-accent); }
         .fip-lineinput { flex: 1; }
@@ -1841,6 +1888,15 @@
         .fip-spec-row:hover td { background: var(--fip-surface); }
         .fip-spec-row.is-chosen td { background: var(--fip-accent-soft); }
         .fip-cc-row { cursor: default; }
+        .fip-costmap { display: grid; grid-template-columns: 18px minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 8px; align-items: baseline;
+            padding: 5px 0; border-top: 1px solid var(--fip-border); font-size: 12px; }
+        .fip-costmap:first-of-type { border-top: 0; }
+        .fip-costmap-i { font-weight: 700; text-align: center; }
+        .fip-costmap.is-used .fip-costmap-i { color: var(--fip-ok-text); }
+        .fip-costmap.is-unknown .fip-costmap-i { color: var(--fip-warn-text); }
+        .fip-costmap.is-covered, .fip-costmap.is-skip { color: var(--fip-muted); }
+        .fip-costmap-src .fip-price { margin-left: 4px; }
+        .fip-cc-other { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; cursor: pointer; }
         .fip-root .fip-cc-row input.cc-desc,
         .fip-root .fip-cc-row input.cc-price { padding: 5px 8px; font-size: 12px; min-width: 0; }
         .fip-root .fip-cc-row input.cc-desc { flex: 1 1 auto; width: auto; }
@@ -1858,14 +1914,14 @@
         .fip-trow { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 6px; border-radius: 5px; cursor: pointer; border-left: 3px solid transparent; }
         .fip-trow:hover { background: var(--fip-surface); }
         .fip-trow.is-start { background: var(--fip-accent-soft); border-left-color: var(--fip-accent); }
-        .fip-trow.is-charge { background: #f0fdf4; border-left-color: #16a34a; }
-        .fip-trow.is-end { background: #f1f5f9; border-left-color: #94a3b8; }
-        .fip-trow.is-total { background: #fefce8; border-left-color: #ca8a04; }
+        .fip-trow.is-charge { background: var(--fip-ok-bg); border-left-color: var(--fip-ok-line); }
+        .fip-trow.is-end { background: var(--fip-subtle); border-left-color: var(--fip-faint); }
+        .fip-trow.is-total { background: var(--fip-warn-bg); border-left-color: var(--fip-cost-bar); }
         .fip-tcell { padding: 1px 5px; border-radius: 4px; border: 1px solid transparent; white-space: pre-wrap; }
-        .fip-tcell:hover { border-color: var(--fip-accent); background: #fff; }
-        .fip-tcell.is-num { color: #1e40af; }
-        .fip-tcell.is-amt { background: #dcfce7; border-color: #16a34a; font-weight: 700; }
-        .fip-tcell.is-desc { background: #e0f2fe; border-color: #0284c7; }
+        .fip-tcell:hover { border-color: var(--fip-accent); background: var(--fip-bg); }
+        .fip-tcell.is-num { color: var(--fip-accent-hover); }
+        .fip-tcell.is-amt { background: var(--fip-ok-flash); border-color: var(--fip-ok-line); font-weight: 700; }
+        .fip-tcell.is-desc { background: var(--fip-info-bg); border-color: #0284c7; }
         .fip-teach-result { padding: 10px 22px; border-top: 1px solid var(--fip-border); max-height: 190px; overflow: auto; }
         .fip-teach-sum { font-size: 12.5px; margin-bottom: 6px; }
         .fip-teach-sum.is-ok { color: var(--fip-ok); }
@@ -1923,14 +1979,14 @@
             text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em;
             color: var(--fip-muted); font-weight: 700; padding: 8px 6px; border-bottom: 1px solid var(--fip-border);
         }
-        .fip-table td { padding: 7px 6px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
+        .fip-table td { padding: 7px 6px; border-bottom: 1px solid var(--fip-subtle); vertical-align: top; }
         .fip-table td.num, .fip-table th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
         .fip-table .fip-ledger { color: var(--fip-muted); font-size: 11px; }
         .fip-table tr.fip-total td {
             font-weight: 700; font-size: 13px; border-top: 2px solid var(--fip-text); border-bottom: none; padding-top: 10px;
         }
         .fip-table tr.fip-credit td { color: var(--fip-ok); }
-        .fip-table .fip-rownum { color: #94a3b8; padding-top: 11px; }
+        .fip-table .fip-rownum { color: var(--fip-faint); padding-top: 11px; }
         .fip-group-head td {
             background: var(--fip-surface); font-size: 10.5px; font-weight: 700;
             text-transform: uppercase; letter-spacing: .04em; color: var(--fip-muted);
@@ -1943,16 +1999,135 @@
             transition: border-color .15s ease, background .15s ease;
         }
         .fip-cell:hover { border-color: var(--fip-border); background: var(--fip-bg); }
-        .fip-cell:focus { border-color: var(--fip-accent); background: var(--fip-bg); outline: none; box-shadow: 0 0 0 3px rgba(29,78,216,.10); }
+        .fip-cell:focus { border-color: var(--fip-accent); background: var(--fip-bg); outline: none; box-shadow: 0 0 0 3px var(--fip-ring); }
         .fip-cell-num { text-align: right; font-variant-numeric: tabular-nums; }
         .fip-line-total { padding-top: 11px; font-variant-numeric: tabular-nums; }
         .fip-row-del {
-            border: none; background: none; cursor: pointer; color: #cbd5e1;
+            border: none; background: none; cursor: pointer; color: var(--fip-border-strong);
             font-size: 15px; line-height: 1; padding: 4px 5px; border-radius: 4px;
         }
-        .fip-row-del:hover { background: #fef2f2; color: var(--fip-danger); }
+        .fip-row-del:hover { background: var(--fip-bad-bg); color: var(--fip-danger); }
         tr.fip-removed { opacity: .4; }
         tr.fip-removed .fip-cell { text-decoration: line-through; }
+        /* ---- template steps, sections, kept input ---- */
+        .fip-steps { display: flex; gap: 6px; list-style: none; margin: 0 0 9px; padding: 0; font-size: 11px; font-weight: 600; color: var(--fip-faint); }
+        .fip-steps li { display: flex; align-items: center; gap: 6px; }
+        .fip-steps li + li::before { content: ''; width: 18px; height: 1px; background: var(--fip-border-strong); margin-right: 2px; }
+        .fip-steps span {
+            display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+            border: 1px solid var(--fip-border-strong); font-size: 10px; background: var(--fip-bg);
+        }
+        .fip-steps li.is-active { color: var(--fip-accent); }
+        .fip-steps li.is-active span { background: var(--fip-accent); border-color: var(--fip-accent); color: #fff; }
+        .fip-steps li.is-done { color: var(--fip-ok); }
+        .fip-steps li.is-done span { background: var(--fip-ok-bg); border-color: var(--fip-ok-border); color: var(--fip-ok); }
+
+        .fip-secnav {
+            position: sticky; top: -18px; z-index: 3; display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+            margin: -18px -22px 14px; padding: 10px 22px; background: var(--fip-bg);
+            border-bottom: 1px solid var(--fip-border);
+        }
+        .fip-secnav button {
+            border: 1px solid var(--fip-border); background: var(--fip-surface); color: var(--fip-muted);
+            border-radius: 99px; padding: 3px 10px; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; flex: none;
+            transition: background .15s, color .15s, border-color .15s;
+        }
+        .fip-secnav button:hover { color: var(--fip-text); border-color: var(--fip-border-strong); }
+        .fip-secnav button.is-active { background: var(--fip-accent-soft); color: var(--fip-accent); border-color: var(--fip-accent-border); }
+
+        .fip-draft {
+            display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 9px 12px;
+            border: 1px solid var(--fip-accent-border); background: var(--fip-accent-soft); color: var(--fip-accent);
+            border-radius: 9px; font-size: 12.5px;
+        }
+        .fip-draft > div { flex: 1; }
+        .fip-draft > span { font-size: 15px; }
+        .fip-draft-hint { cursor: default; }
+        .fip-linkbtn { display: inline-block; margin-top: 5px; padding: 0; border: none; background: none; font: inherit; font-size: 11.5px;
+                       color: var(--fip-accent); cursor: pointer; }
+        .fip-linkbtn:hover { text-decoration: underline; }
+
+        /* ---- review screen: whole descriptions, ledger to choose ---- */
+        .fip-table-edit { table-layout: fixed; width: 100%; }
+        .fip-table-edit td.num .fip-cell-num { min-width: 0; width: 100%; }
+        textarea.fip-cell-desc { resize: none; overflow: hidden; line-height: 1.4; min-height: 30px; font: inherit; display: block; width: 100%; }
+        .fip-ledger select.fip-cell-ledger {
+            width: auto; max-width: 100%; margin-top: 3px; padding: 2px 22px 2px 6px; height: auto; font-size: 11px;
+            color: var(--fip-muted); background-color: transparent; border: 1px solid transparent; border-radius: 5px; cursor: pointer;
+        }
+        .fip-ledger select.fip-cell-ledger:hover, .fip-ledger select.fip-cell-ledger:focus { border-color: var(--fip-border-strong); color: var(--fip-text); background-color: var(--fip-bg); }
+
+        /* ---- a little more finish ---- */
+        .fip-root .fip-btn { transition: background .15s, border-color .15s, box-shadow .15s, transform .05s; }
+        .fip-root .fip-btn:active:not(:disabled) { transform: translateY(1px); }
+        .fip-root .fip-btn:focus-visible, .fip-root button:focus-visible { outline: 2px solid var(--fip-accent); outline-offset: 2px; }
+        .fip-modal-body { scrollbar-width: thin; scrollbar-color: var(--fip-border-strong) transparent; }
+        .fip-card { transition: border-color .2s; }
+        .fip-card:focus-within { border-color: var(--fip-accent-border); }
+
+        /* ---- client templates from an offer ---- */
+        .fip-overlay .fip-modal.fip-modal-wide { width: 1040px; max-width: 96vw; }
+        .fip-banner.fip-banner-quiet { background: var(--fip-accent-soft); border-color: var(--fip-accent-border); color: var(--fip-text); }
+        .fip-ownclient { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--fip-border); }
+        .fip-ownclient:last-child { border-bottom: none; }
+        .fip-ownclient > div { flex: 1; min-width: 0; }
+        .fip-ownclient span { display: block; font-size: 11.5px; color: var(--fip-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .fip-ed-table { width: 100%; margin-bottom: 8px; }
+        .fip-ed-table th.num, .fip-ed-table td.num { text-align: right; width: 96px; }
+        .fip-ed-table th.ctr, .fip-ed-table td.ctr { text-align: center; width: 58px; }
+        .fip-ed-table td { padding: 4px 4px; vertical-align: middle; }
+        .fip-ed-table input:not([type="checkbox"]), .fip-ed-table select { width: 100%; padding: 5px 7px; font-size: 12.5px; }
+        .fip-ed-table select { max-width: 230px; }
+        .fip-pricecell { display: flex; align-items: center; gap: 4px; }
+        .fip-pricecell input { text-align: right; }
+        .fip-printed { font-style: normal; width: 14px; flex: none; font-size: 12px; text-align: center; }
+        .fip-printed.is-ok { color: var(--fip-ok); }
+        .fip-printed.is-warn { color: var(--fip-warn-text); font-weight: 700; }
+        .fip-printed.is-unknown { color: var(--fip-faint); font-weight: 700; }
+        .fip-docgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px 14px; margin-bottom: 8px; }
+        .fip-docpair { display: grid; grid-template-columns: 1fr 118px; gap: 6px; }
+        .fip-docpair input { width: 100%; }
+
+        /* ---- dark: as FitOn's own dark theme, or chosen with ◐ in the panel ---- */
+        html.fip-theme-dark .fip-root {
+            color-scheme: dark;
+            --fip-bg: #161b22;
+            --fip-surface: #1c222c;
+            --fip-border: #2b3340;
+            --fip-text: #e6e9ef;
+            --fip-muted: #9aa5b4;
+            --fip-accent: #6d97ff;
+            --fip-accent-soft: rgba(109,151,255,.13);
+            --fip-danger: #f87171;
+            --fip-warn-bg: rgba(234,179,8,.10);
+            --fip-warn-border: rgba(234,179,8,.38);
+            --fip-warn-text: #facc15;
+            --fip-ok: #4ade80;
+            --fip-border-strong: #3a4352;
+            --fip-hover: #262d39;
+            --fip-subtle: #1f252f;
+            --fip-faint: #6c7788;
+            --fip-accent-hover: #4f7df0;
+            --fip-accent-border: rgba(109,151,255,.38);
+            --fip-ok-bg: rgba(74,222,128,.10);
+            --fip-ok-border: rgba(74,222,128,.32);
+            --fip-ok-text: #86efac;
+            --fip-ok-flash: rgba(74,222,128,.22);
+            --fip-ok-line: #22c55e;
+            --fip-bad-bg: rgba(248,113,113,.10);
+            --fip-bad-border: rgba(248,113,113,.35);
+            --fip-danger-hover: #fca5a5;
+            --fip-info-bg: rgba(56,189,248,.13);
+            --fip-cost: #fbbf24;
+            --fip-cost-bar: #eab308;
+            --fip-ring: rgba(109,151,255,.28);
+            --fip-scrim: rgba(0,0,0,.62);
+            --fip-shadow: 0 4px 6px -1px rgba(0,0,0,.35), 0 12px 28px -6px rgba(0,0,0,.55);
+            --fip-shadow-lg: 0 24px 60px -12px rgba(0,0,0,.7);
+        }
+        html.fip-theme-dark .fip-root .fip-btn-primary { background: #3b6ef0; }
+        html.fip-theme-dark .fip-root .fip-btn-primary:hover:not(:disabled) { background: #4f7df0; }
+        html.fip-theme-dark .fip-root select option { background: #161b22; color: #e6e9ef; }
     `;
     document.head.appendChild(styleElem);
 
@@ -2263,6 +2438,140 @@
     }
 
     /* =========================================================================
+       WHAT WAS TYPED IN A WINDOW - kept, and put back
+       -------------------------------------------------------------------------
+       Everything filled in on the template window is kept: going back from the
+       review screen opens the window as it was, and a window shut by accident
+       (Esc, a click beside it) opens again with the same input on the same
+       shipment. Each field is known by what it is (id, name, class, data-key,
+       its place among its likes), so rows drawn afresh - the routes under the
+       destinations - find their values again.
+       ========================================================================= */
+    const SNAP_FIELDS = 'input, select, textarea';
+    function fieldKeys(root) {
+        const seen = {};
+        return [...root.querySelectorAll(SNAP_FIELDS)]
+            .filter(e => e.type !== 'file' && e.type !== 'button' && !e.closest('[data-nosnap]'))
+            .map(e => {
+                const sig = [e.tagName, e.id, e.name, e.className, e.dataset.key || '', e.dataset.val || '',
+                             e.dataset.seq || '', /^(checkbox|radio)$/.test(e.type) ? e.value : ''].join('|');
+                seen[sig] = (seen[sig] || 0) + 1;
+                return { e, k: `${sig}#${seen[sig]}` };
+            });
+    }
+    function modalSnapshot(root) {
+        return fieldKeys(root).map(({ e, k }) => ({ k, v: e.value, c: !!e.checked }));
+    }
+    // only = which fields to put back now (the ones that draw other fields go first)
+    function modalRestore(root, fields, only) {
+        const by = new Map((fields || []).map(x => [x.k, x]));
+        let n = 0;
+        fieldKeys(root).forEach(({ e, k }) => {
+            const x = by.get(k);
+            if (!x || (only && !only(e))) return;
+            if (/^(checkbox|radio)$/.test(e.type)) { if (e.checked !== x.c) { e.checked = x.c; n++; } }
+            else if (e.value !== x.v) { e.value = x.v; n++; }
+        });
+        return n;
+    }
+
+    /* A draft per window and shipment. Only for a page that names its
+       shipment: input from one shipment must never turn up on another. */
+    const DRAFT_HOURS = 24;
+    const draftKey = name => `fiton_draft_${name}`;
+    const draftShipment = () => (/\d{4,}/.test(shipmentKey()) ? shipmentKey() : '');
+    function saveDraft(name, fields) {
+        const shipment = draftShipment();
+        if (!shipment) return;
+        try { localStorage.setItem(draftKey(name), JSON.stringify({ at: Date.now(), shipment, fields })); } catch (e) {}
+    }
+    function loadDraft(name) {
+        try {
+            const d = JSON.parse(localStorage.getItem(draftKey(name)) || 'null');
+            if (!d || !d.shipment || d.shipment !== draftShipment()) return null;
+            if (Date.now() - d.at > DRAFT_HOURS * 3600 * 1000) { localStorage.removeItem(draftKey(name)); return null; }
+            return d;
+        } catch (e) { return null; }
+    }
+    function clearDraft(name) { try { localStorage.removeItem(draftKey(name)); } catch (e) {} }
+    const timeOf = at => new Date(at).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+
+    /* The steps of a template run, on top of each window: where you are, and
+       that there is a way back. */
+    function stepsHtml(active, nl) {
+        const names = nl ? ['Invullen', 'Controleren', 'Boeken'] : ['Fill in', 'Review', 'Book'];
+        return `<ol class="fip-steps">${names.map((n, i) =>
+            `<li class="${i < active ? 'is-done' : i === active ? 'is-active' : ''}"><span>${i < active ? '✓' : i + 1}</span>${n}</li>`).join('')}</ol>`;
+    }
+
+    /* A long window gets a row of its sections on top, to jump to. */
+    function addSectionNav(overlay) {
+        const body = overlay.querySelector('.fip-modal-body');
+        const cards = [...body.querySelectorAll(':scope > .fip-card')].filter(c => c.querySelector('.fip-card-title'));
+        if (cards.length < 4) return;
+        const nav = document.createElement('nav');
+        nav.className = 'fip-secnav';
+        nav.setAttribute('data-nosnap', '');
+        cards.forEach((card, i) => {
+            const title = card.querySelector('.fip-card-title').childNodes[0].textContent.trim();
+            if (!title) return;
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = title.length > 26 ? title.split(/\s+/).slice(0, 3).join(' ') + '…' : title;
+            b.title = title;
+            b.addEventListener('click', () => {
+                body.scrollTo({ top: topOf(card) - nav.offsetHeight - 8, behavior: 'smooth' });
+            });
+            card.dataset.sec = i;
+            b.dataset.sec = i;
+            nav.appendChild(b);
+        });
+        body.prepend(nav);
+        const topOf = el => el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
+        const mark = () => {
+            const y = body.scrollTop + nav.offsetHeight + 24;
+            let cur = cards[0];
+            cards.forEach(c => { if (topOf(c) <= y) cur = c; });
+            nav.querySelectorAll('button').forEach(b => {
+                const on = b.dataset.sec === cur.dataset.sec;
+                if (on && !b.classList.contains('is-active')) nav.scrollTo({ left: b.offsetLeft - 22, behavior: 'smooth' });
+                b.classList.toggle('is-active', on);
+            });
+        };
+        body.addEventListener('scroll', mark, { passive: true });
+        mark();
+    }
+
+    /* =========================================================================
+       THEME - light, dark, or as FitOn is
+       ========================================================================= */
+    const THEME_KEY = 'fiton_theme';
+    const THEMES = ['auto', 'light', 'dark'];
+    const themePref = () => { try { const v = localStorage.getItem(THEME_KEY); return THEMES.includes(v) ? v : 'auto'; } catch (e) { return 'auto'; } };
+    function pageIsDark() {
+        // FitOn's dark theme paints its body or the APEX page wrapper; the first that is not transparent says
+        const nodes = [document.querySelector('.t-Body-content'), document.querySelector('.t-Body'), document.body, document.documentElement];
+        for (const n of nodes) {
+            if (!n) continue;
+            const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/.exec(getComputedStyle(n).backgroundColor || '');
+            if (!m || (m[4] !== undefined && parseFloat(m[4]) < 0.5)) continue;
+            const [r, g, b] = [m[1], m[2], m[3]].map(Number);
+            return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.4;
+        }
+        return false;
+    }
+    function applyTheme() {
+        const pref = themePref();
+        const dark = pref === 'dark' || (pref === 'auto' && pageIsDark());
+        document.documentElement.classList.toggle('fip-theme-dark', dark);
+        const b = document.getElementById('fip-theme');
+        if (b) {
+            b.textContent = pref === 'auto' ? '◐' : pref === 'dark' ? '☾' : '☀';
+            b.title = `Thema: ${pref === 'auto' ? 'zoals FitOn' : pref === 'dark' ? 'donker' : 'licht'} (klik om te wisselen)`;
+        }
+    }
+
+    /* =========================================================================
        CONFIG MODAL
        ========================================================================= */
 
@@ -2345,15 +2654,33 @@
         overlay.addEventListener('fip-close', () => window.removeEventListener('resize', onWindowResize));
     }
 
-    function showConfigModal(templateType, callback) {
+    function showConfigModal(templateType, callback, restore) {
         if (document.querySelector('.fip-overlay')) return;
         const cfg = CLIENTS[templateType];
         if (!cfg) return;
         const nl = cfg.lang === 'nl';
         const t = (nlText, enText) => (nl ? nlText : enText);
         const presets = loadPresets(templateType);
-        const preset = (presets[0] && presets[0].opts) || {};
+        const stored = (presets[0] && presets[0].opts) || {};
         const exp = expiredRates();
+
+        /* Carrier charges already on this shipment as cost lines, offered as
+           net net revenue lines. Ticked when it is certainly this shipment. */
+        const carrierSrc = carrierCostsForRevenue();
+        const carrierSure = carrierSrc.how === 'live' || carrierSrc.how === 'matched';
+        /* The other costs say what to bill (see REVENUE FROM THE COSTS ON THE
+           SHIPMENT) - only when they are certainly this shipment's. */
+        const factsHere = shipmentFactsHere();
+        const costPlan = carrierSure ? costsToTemplate(templateType, carrierSrc, nl, factsHere && factsHere.how === 'matched' ? factsHere : null) : null;
+        const preset = Object.assign({}, stored);
+        if (costPlan) {
+            const { optionsFromCosts, ...fromCosts } = costPlan.preset;
+            Object.assign(preset, fromCosts);
+            if (optionsFromCosts) {
+                const base = stored.options || Object.fromEntries((cfg.options || []).filter(o => o.defaultQty).map(o => [o.key, o.defaultQty]));
+                preset.options = Object.assign({}, base, optionsFromCosts);
+            }
+        }
 
         const destList = (DESTINATIONS[templateType] || []).map(d => {
             const checked = preset.destIds ? preset.destIds.includes(d.id) : !!d.checked;
@@ -2369,9 +2696,6 @@
         const pv = (key, fallback) => (preset[key] !== undefined ? preset[key] : fallback);
         const ck = (key, fallback) => (pv(key, fallback) ? 'checked' : '');
 
-        /* Carrier charges already on this shipment as cost lines, offered as
-           net net revenue lines. Ticked when it is certainly this shipment. */
-        const carrierSrc = carrierCostsForRevenue();
         /* Expected THC stands in until the carrier's invoice is booked; once
            a real line of that carrier is there, its expected lines are left
            out, or the client pays the THC twice. */
@@ -2380,7 +2704,6 @@
         const carrierLines = carrierAll.filter(l => !isExpectedCost(l.desc) || !invoicedCarriers.has(l.carrier.name));
         const carrierOthers = (carrierSrc.lines || []).length - carrierAll.length;
         const carrierReplaced = carrierAll.length - carrierLines.length;
-        const carrierSure = carrierSrc.how === 'live' || carrierSrc.how === 'matched';
         const carrierRows = carrierLines.map(l => Object.assign(carrierCostAsRevenue(l, nl), { from: l }));
         const carrierAt = carrierSrc.at ? new Date(carrierSrc.at).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' }) : '';
         const carrierWho = carrierSrc.shipmentNo || (carrierSrc.seqs && carrierSrc.seqs[0]) || '';
@@ -2409,6 +2732,35 @@
                         <div class="fip-hint">${t('Gelezen', 'Read')}${carrierWho ? ' ' + t('van zending', 'from shipment') + ' ' + esc(carrierWho) : ''}${carrierAt ? ' ' + t('om', 'at') + ' ' + carrierAt : ''} · ${t('tegen inkoopprijs, op het eigen grootboek', 'at cost, on their own ledger')}${carrierOthers > 0 ? ' · ' + carrierOthers + ' ' + t('andere kostenregel(s) zijn niet van een rederij en worden niet overgenomen', 'other cost line(s) are not from a carrier and are not taken over') : ''}${carrierReplaced > 0 ? ' · ' + carrierReplaced + ' ' + t('regel(s) verwachte kosten overgeslagen: de factuur van die rederij staat er al', 'expected-cost line(s) left out: that carrier has invoiced') : ''}</div>`}
                     </div>`;
 
+        const costCard = (() => {
+            if (!costPlan || !costPlan.notes.length) return '';
+            const firstOther = carrierRows.length;
+            // in the card's own order, so every box sits beside its own line
+            const boxed = costPlan.notes.map(n => n.line).filter((l, i, all) => all.indexOf(l) === i
+                && (costPlan.unknown.includes(l) || costPlan.passOn.includes(l)));
+            boxed.forEach(l => carrierRows.push(Object.assign(carrierCostAsRevenue(l, nl), { from: l, other: true, carrier: l.creditor || '' })));
+            const icon = { used: '✓', covered: '≈', skip: '–', unknown: '?' };
+            let k = firstOther;
+            const rows = costPlan.notes.map(n => {
+                const l = n.line;
+                const name = esc(chargeFromCostDesc(l.desc) || l.desc || l.ledgerText || '—');
+                const passOn = costPlan.passOn.includes(l);
+                const tick = (n.kind === 'unknown' && costPlan.unknown.includes(l)) || passOn
+                    ? `<label class="fip-cc-other"><input type="checkbox" class="cc-use cc-other" data-i="${k}"${passOn ? ' checked' : ''}><input type="hidden" class="cc-price" data-i="${k}" value="${Number(carrierRows[k].price).toFixed(2)}"><input type="hidden" class="cc-desc" data-i="${k++}" value="${esc(carrierRows[k - 1].desc)}"> ${t('net net doorbelasten', 'pass on net net')}</label>` : '';
+                return `<div class="fip-costmap is-${n.kind}"><span class="fip-costmap-i">${icon[n.kind]}</span>
+                    <span class="fip-costmap-src"><b>${esc(l.creditor || '')}</b> ${name}${l.amount ? ` <span class="fip-price">${money(l.amount)}</span>` : ''}</span>
+                    <span class="fip-costmap-to">→ ${esc(n.what)}</span>${tick}</div>`;
+            }).join('');
+            return `
+                <div class="fip-card" id="cost-plan">
+                    <div class="fip-card-title">${t('Ingevuld uit de kosten van deze zending', 'Filled in from this shipment\'s costs')}</div>
+                    <div class="fip-hint" style="margin:0 0 8px;">${t('Tegen de prijzen uit de offerte; de kosten zeggen alleen wát er gefactureerd wordt. Controleer en pas aan waar nodig.',
+                        'At the offer prices; the costs only say what is billed. Check and change where needed.')}</div>
+                    ${rows}
+                    <div class="fip-hint">${t('✓ ingevuld · ≈ zit al in een tarief · – al op de omzet · ? niet in de offerte', '✓ filled in · ≈ covered by a rate · – already on the revenue side · ? not in the offer')}</div>
+                </div>`;
+        })();
+
         const optionalDocs = (cfg.options && cfg.options.length) ? `
             <div class="fip-card">
                 <div class="fip-card-title">${t('Optionele documenten en toeslagen', 'Optional documents &amp; surcharges')}</div>
@@ -2432,14 +2784,17 @@
         <div class="fip-modal" role="dialog" aria-modal="true">
             <div class="fip-modal-head">
                 <div>
+                    ${stepsHtml(0, nl)}
                     <h3>${esc(cfg.name)}</h3>
                     <p>${esc(cfg.subtitle)} · ${t('alle bedragen in', 'all amounts in')} ${CURRENCY_CODE}</p>
                 </div>
-                <button class="fip-modal-close" id="modal-cancel" title="${t('Sluiten', 'Close')} (Esc)">&times;</button>
+                <button class="fip-modal-close" id="modal-cancel" title="${t('Sluiten — je invoer blijft bewaard', 'Close — your input is kept')} (Esc)">&times;</button>
             </div>
 
             <div class="fip-modal-body">
+                <div class="fip-draft" id="modal-draft" data-nosnap style="display:none;"></div>
                 ${exp.transport ? `<div class="fip-banner"><span>⚠</span><div><b>${t('Let op: tariefgeldigheid verlopen.', 'Note: rate validity expired.')}</b> ${t(`Transporttarieven waren geldig t/m ${VALIDITY.transport}.`, `Transport rates were valid until ${VALIDITY.transport}.`)}</div></div>` : ''}
+                ${costCard}
 
                 <div class="fip-card">
                     <div class="fip-card-title">${t('Zending', 'Shipment')}</div>
@@ -2710,7 +3065,7 @@
                     .filter(i => parseFloat(i.value) > 0).length;
             }
             const carrierEl = $('carrier-count');
-            const carrierUsed = document.querySelectorAll('.cc-use:checked').length;
+            const carrierUsed = document.querySelectorAll('.cc-use:checked:not(.cc-other)').length;
             if (carrierEl) carrierEl.textContent = carrierUsed;
             const outlayEl = $('outlay-count');
             if (outlayEl) {
@@ -2740,7 +3095,8 @@
                 const id = cb.value, name = cb.getAttribute('data-name');
                 // A destination the offer quotes a fixed Maut or Tol for starts with it.
                 const dd = (DESTINATIONS[templateType] || []).find(x => x.id === id) || {};
-                const prev = existing[id] || { maut: (dd.maut || 0).toFixed(2), toll: (dd.toll || 0).toFixed(2), diesel: '' };
+                const seed = (costPlan && costPlan.routeSeed[id]) || {};
+                const prev = existing[id] || { maut: (seed.maut || dd.maut || 0).toFixed(2), toll: (seed.toll || dd.toll || 0).toFixed(2), diesel: seed.diesel || '' };
                 return `
                 <div class="fip-route" data-val="${id}" data-name="${esc(name)}">
                     <div class="fip-route-name" title="${esc(name)}">${i + 1}. ${esc(name)}</div>
@@ -2881,12 +3237,50 @@
                 + list.map(pr => `<option value="${esc(pr.name)}">${esc(pr.name)}</option>`).join('');
         });
 
+        const formBody = overlay.querySelector('.fip-modal-body');
         $('modal-submit').addEventListener('click', () => {
             const opts = collectOpts();
             if (!opts.destChoices.length) return;
+            const fields = modalSnapshot(formBody);
+            saveDraft(templateType, fields);
             close();
-            callback(opts);
+            callback(opts, fields);
         });
+
+        /* Input kept: from the review screen (restore), or from an earlier go
+           on this shipment (the draft). Destinations first - they draw the
+           route rows whose Maut, Tol and diesel come next. */
+        const kept = restore || loadDraft(templateType);
+        if (kept && kept.fields) {
+            modalRestore(formBody, kept.fields, e => e.name === 'modal-dest');
+            rebuildRoutes();
+            modalRestore(formBody, kept.fields, e => e.name !== 'modal-dest' && e.id !== 'dest-filter');
+            $('modal-min-kg-container').style.display = $('modal-min-kg-keurloon').checked ? 'block' : 'none';
+            const note = $('modal-draft');
+            note.innerHTML = `<span>↺</span><div>${restore
+                ? t('Terug uit het overzicht — je invoer staat er nog.', 'Back from the review — your input is still here.')
+                : t(`Je invoer van ${timeOf(kept.at)} voor deze zending is teruggezet.`, `Your input from ${timeOf(kept.at)} for this shipment is back.`)}</div>
+                <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" id="draft-reset">${t('Opnieuw beginnen', 'Start over')}</button>`;
+            note.style.display = '';
+            $('draft-reset').addEventListener('click', () => {
+                discardDraft = true;
+                clearDraft(templateType);
+                close();
+                showConfigModal(templateType, callback);
+            });
+        }
+        let draftTimer = null, discardDraft = false;
+        const keepDraft = () => {
+            clearTimeout(draftTimer);
+            draftTimer = setTimeout(() => saveDraft(templateType, modalSnapshot(formBody)), 300);
+        };
+        overlay.addEventListener('input', keepDraft);
+        overlay.addEventListener('change', keepDraft);
+        overlay.addEventListener('fip-close', () => {
+            clearTimeout(draftTimer);
+            if (!discardDraft && overlay.isConnected) saveDraft(templateType, modalSnapshot(formBody));
+        });
+        addSectionNav(overlay);
 
         if ($('modal-min-kg-keurloon').checked) $('modal-min-kg-container').style.display = 'block';
         overlay.addEventListener('keydown', e => {
@@ -3137,16 +3531,17 @@
         wagon: 'wagon number', trailer: 'trailer number', plate: 'licence plate', cmr: 'CMR number' };
 
     const REASON_EN = {
-        invoiceOnShipment: a => `Invoice ${a.invoice} is already on this shipment`
-            + (a.count ? ` (${a.count} line${a.count === 1 ? '' : 's'}, together ${money(a.sum)})` : '')
-            + (a.quote ? `: "${a.quote}"` : ''),
-        amountOnShipment: a => `Possibly booked already: a cost line of ${a.amount != null ? money(a.amount) : ''} is already on this shipment`
-            + (a.quote ? ` — "${a.quote}"` : ''),
-        transportTotalOnShipment: a => `Possibly booked already: ${a.by === 'unit' ? `the costs of ${a.unit || 'this transport'}` : `costs of ${a.creditor || 'this creditor'}`} are on this shipment already — `
-            + `${a.count} line${a.count === 1 ? '' : 's'}, together ${money(a.sum)}; ${a.unit || 'this transport'} comes to ${money(a.total)}`,
+        invoiceOnShipment: a => `Skipped: invoice ${a.invoice} is already on this shipment`
+            + (a.count ? ` — ${a.count} cost line${a.count === 1 ? '' : 's'} with this invoice number, together ${money(a.sum)}` : '')
+            + (a.quote ? `. ${a.count === 1 ? 'That line' : 'For example'}: ${a.quote}.` : '.'),
+        amountOnShipment: a => `Skipped, possibly booked already: ${a.unit || 'this transport'} comes to ${a.amount != null ? money(a.amount) : ''} on this invoice, `
+            + `and the shipment already has one cost line of exactly that amount` + (a.quote ? `: ${a.quote}.` : '.'),
+        transportTotalOnShipment: a => `Skipped, possibly booked already: ${a.unit || 'this transport'} comes to ${money(a.total)} on this invoice, and the shipment already has `
+            + `${a.count} cost line${a.count === 1 ? '' : 's'} ${a.by === 'unit' ? `naming ${a.unit || 'it'}` : `from ${a.creditor || 'this creditor'}`} together ${money(a.sum)}`
+            + (a.quote ? `: ${a.quote}.` : '.'),
         amountsOnShipment: a => a.count > 1
-            ? `Possibly booked already: all ${a.count} amounts of this invoice are already on this shipment`
-            : `Possibly booked already: the amount ${a.amount != null ? money(a.amount) : ''} of this invoice is already on this shipment`,
+            ? `Skipped, possibly booked already: all ${a.count} amounts of ${a.unit || 'this transport'} on this invoice${a.amounts ? ` (${a.amounts})` : ''} are already cost lines on this shipment.`
+            : `Skipped, possibly booked already: the amount ${a.amount != null ? money(a.amount) : ''} of ${a.unit || 'this transport'} is already a cost line on this shipment.`,
         pageStuck: a => a.known
             ? `Not booked: on page ${a.page} booking made no progress for ${a.seconds || 30} seconds — the rest of the invoice went ahead`
             : `Not booked: ${a.shipment ? `shipment ${a.shipment}` : 'this shipment'} opens on page ${a.page}, which the extension does not know yet (an export shipment, for instance) — book it by hand; the rest of the invoice went ahead`,
@@ -3373,6 +3768,9 @@
                         <tbody>${rows}</tbody>
                     </table>
                 </div>
+                ${groupsOf[1].n ? `<div class="fip-hint" style="margin:8px 0 0;"><b>Overgeslagen terwijl het wél geboekt moet worden?</b>
+                    Lees de factuur opnieuw in en zet onder Boeken <i>Ook boeken als dezelfde bedragen al op de zending staan</i> aan;
+                    vink dan alleen die zending aan.</div>` : ''}
                 <div class="fip-ask-actions">
                     <span class="fip-hint" style="margin-right:auto;">Kopiëren geeft een uitgeschreven rapport,
                         klaar om door te sturen.</span>
@@ -3486,8 +3884,12 @@
     /* The same company, however FitOn and the creditor list spell it:
        "HURKENS TRANSPORT BV" is "Hurkens Transport B.V.". Its own words count,
        not the legal form, and the first of them has to be there. */
+    /* Nor the place or the trade: "Lineage Rotterdam Cool Port" and "Lineage
+       Rotterdam Maasvlakte" are two creditors, and "Rotterdam" made them one. */
     const LEGAL_WORDS = new Set(['bv', 'b v', 'nv', 'vof', 'gmbh', 'co', 'kg', 'ltd', 'limited', 'llc', 'inc',
-        'sa', 'sas', 'srl', 'spa', 'ag', 'the', 'and', 'en', 'van', 'de', 'der', 'den', 'het', 'cv']);
+        'sa', 'sas', 'srl', 'spa', 'ag', 'the', 'and', 'en', 'van', 'de', 'der', 'den', 'het', 'cv',
+        'rotterdam', 'amsterdam', 'antwerpen', 'antwerp', 'hamburg', 'nederland', 'netherlands', 'holland', 'benelux',
+        'europe', 'international', 'int', 'group', 'holding']);
     function creditorWords(name) {
         return creditorKey(String(name || '').replace(/\bb\.\s?v\.?/ig, ' ')).split(' ')
             .filter(x => x.length >= 3 && !LEGAL_WORDS.has(x));
@@ -3504,10 +3906,19 @@
         const clean = t => String(t || '').replace(/\s+/g, ' ').trim();
         const all = (costLines || []).map(l => {
             const text = clean(l.text || [l.ledgerText, l.desc, l.creditor].filter(Boolean).join(' '));
-            return { text, amount: round2(Number(l.amount) || 0), amounts: moneyIn(text), creditor: clean(l.creditor) };
+            return { text, amount: round2(Number(l.amount) || 0), amounts: moneyIn(text), creditor: clean(l.creditor),
+                     ledger: clean(l.ledgerText).replace(/\s*\((common|duty\/vat)\)\s*$/i, ''), desc: clean(l.desc), byColumn: !!l.byColumn };
         }).filter(r => r.amount && !isExpectedCost(r.text));
         if (!all.length) return null;
-        const quote = r => `"${r.text.slice(0, 90)}"`;
+        /* A cost row as a person reads it - who, which ledger, what it says,
+           how much - not the row's cells run together ("MANUAL Lineage ...
+           Veterinarian Inspection Fee (Common) EXP 1.000 Lu"). */
+        const quote = r => {
+            if (!r.creditor && !r.ledger && !r.desc) return `"${r.text.slice(0, 90)}"`;
+            const desc = r.desc && r.desc !== '-' ? `"${r.desc.length > 70 ? r.desc.slice(0, 67) + '…' : r.desc}"` : '(zonder omschrijving)';
+            return [r.creditor, r.ledger, desc, money(r.amount)].filter(Boolean).join(' · ');
+        };
+        const quotes = (group, n) => group.slice(0, n || 3).map(quote).join('; ') + (group.length > (n || 3) ? `; en nog ${group.length - (n || 3)}` : '');
         const near = (a, b) => Math.abs(a - b) < 0.005;
         const sum = rows => round2(rows.reduce((a, r) => a + r.amount, 0));
 
@@ -3559,8 +3970,9 @@
                     return { partial: { missing, present: lines.length - missing.length, total: lines.length } };
                 }
                 const hit = hits[0];
-                return { text: `Factuur ${invoice} staat al op deze zending (${hits.length} regel${hits.length === 1 ? '' : 's'}, samen ${money(sum(hits))}): ${quote(hit)}`,
-                         code: 'invoiceOnShipment', args: { invoice, quote: hit.text.slice(0, 90), count: hits.length, sum: sum(hits) } };
+                return { text: `Overgeslagen: factuur ${invoice} staat al op deze zending — ${hits.length} kostenregel${hits.length === 1 ? '' : 's'} met dit factuurnummer, samen ${money(sum(hits))}. `
+                             + `${hits.length === 1 ? 'Die regel' : 'Bijvoorbeeld'}: ${quote(hit)}.`,
+                         code: 'invoiceOnShipment', args: { invoice, quote: quote(hit), count: hits.length, sum: sum(hits) } };
             }
         }
         if (!total) return null;
@@ -3568,10 +3980,11 @@
         // 2. This transport's lines added up.
         const similar = v => Math.abs(v - total) <= SIMILAR(total);
         const totalReason = (group, how, by) => ({
-            text: `Mogelijk al geboekt: ${how} ${group.length === 1 ? 'staat' : 'staan'} al op deze zending — `
-                + `${group.length} regel${group.length === 1 ? '' : 's'}, samen ${money(sum(group))}; ${who} komt op ${money(total)}`,
+            text: `Overgeslagen, mogelijk al geboekt: ${who} komt op deze factuur op ${money(total)}, en op de zending staan al `
+                + `${group.length} kostenregel${group.length === 1 ? '' : 's'} ${by === 'unit' ? `met ${who} in de omschrijving` : `van ${creditor}`} `
+                + `die samen ${money(sum(group))} ${group.length === 1 ? 'is' : 'zijn'}: ${quotes(group)}.`,
             code: 'transportTotalOnShipment',
-            args: { unit: transportName(item), creditor, count: group.length, sum: sum(group), total, by }
+            args: { unit: transportName(item), creditor, count: group.length, sum: sum(group), total, by, quote: quotes(group) }
         });
         const creditor = ctx.creditorName;
         const ours = rows.filter(namesUs);
@@ -3594,12 +4007,13 @@
         }
 
         // 3. The total on one row, or every amount of it there.
-        const has = (r, v) => near(r.amount, v) || r.amounts.some(a => near(a, v));
+        // the Amount column when FitOn shows one; Price, Expected or Real are not the line's amount
+        const has = (r, v) => near(r.amount, v) || (!r.byColumn && r.amounts.some(a => near(a, v)));
         const several = lines.length >= 2;
         const asOne = rows.find(r => has(r, total) && (several || fromCreditor(r)));
         if (asOne) {
-            return { text: `Mogelijk al geboekt: er staat al een kostenregel van ${money(total)} op deze zending — ${quote(asOne)}`,
-                     code: 'amountOnShipment', args: { amount: total, quote: asOne.text.slice(0, 90) } };
+            return { text: `Overgeslagen, mogelijk al geboekt: ${who} komt op deze factuur op ${money(total)}, en op de zending staat al één kostenregel van precies dat bedrag: ${quote(asOne)}.`,
+                     code: 'amountOnShipment', args: { amount: total, quote: quote(asOne), unit: transportName(item) } };
         }
         if (lines.length) {
             const pool = rows.slice();
@@ -3610,8 +4024,11 @@
                 return true;
             });
             if (found) {
-                return { text: `Mogelijk al geboekt: ${several ? `alle ${lines.length} bedragen` : `het bedrag ${money(lines[0].amount)}`} van deze factuur staan al op deze zending`,
-                         code: 'amountsOnShipment', args: { count: lines.length, amount: lines[0].amount } };
+                const amounts = lines.slice(0, 6).map(l => money(l.amount)).join(', ') + (lines.length > 6 ? ', …' : '');
+                return { text: several
+                            ? `Overgeslagen, mogelijk al geboekt: alle ${lines.length} bedragen van ${who} op deze factuur (${amounts}) staan al als kostenregels op deze zending.`
+                            : `Overgeslagen, mogelijk al geboekt: het bedrag ${money(lines[0].amount)} van ${who} staat al als kostenregel van ${creditor} op deze zending.`,
+                         code: 'amountsOnShipment', args: { count: lines.length, amount: lines[0].amount, unit: transportName(item), amounts } };
             }
         }
         return null;
@@ -3619,10 +4036,17 @@
 
     /* The list under the entry form: every saved line of this shipment, the
        same list the "row(s) 1 - 3 of 3" counter belongs to. */
+    /* This run's own list: the Revenues region for revenue, Costs for cost -
+       never the other one, nor "Additional Surcharges Road" (see getSavedRowCount). */
     function listRowsOnPage() {
-        const region = costRegionRows();
-        if (region.length) return region;
+        const own = MODE === 'revenue' ? 'revenue' : 'cost';
+        const regions = [...document.querySelectorAll('.t-Region')];
+        const rowsOf = list => [...new Set(list.flatMap(r => [...r.querySelectorAll('tbody tr')]))];
+        const mine = rowsOf(regions.filter(r => LIST_TITLES[own].test(regionTitle(r)) && !NOT_THIS_LIST.test(regionTitle(r))));
+        if (mine.length) return mine.map(tr => tr.innerText || tr.textContent || '');
+        const skip = regions.filter(r => NOT_THIS_LIST.test(regionTitle(r)) || LIST_TITLES[own === 'cost' ? 'revenue' : 'cost'].test(regionTitle(r)));
         return Array.from(document.querySelectorAll('table tbody tr'))
+            .filter(tr => !skip.some(r => r.contains(tr)))
             .map(tr => (tr.innerText || tr.textContent || '').replace(/\s+/g, ' ').trim())
             .filter(t => moneyIn(t).length);
     }
@@ -3745,9 +4169,11 @@
             if (byId) return byId;
         }
         const hay = ' ' + ledgerKey(s) + ' ';
-        return LEDGER_LIST
-            .filter(l => ledgerKey(l.name) && hay.includes(' ' + ledgerKey(l.name) + ' '))
-            .sort((a, b) => b.name.length - a.name.length)[0] || null;
+        // its FitOn name, and the name it had before FitOn renamed it (GGB Entry, now CHED Document)
+        const hit = l => [l.name, ...(l.aliases || [])].filter(n => ledgerKey(n) && hay.includes(' ' + ledgerKey(n) + ' '))
+            .sort((a, b) => b.length - a.length)[0] || '';
+        return LEDGER_LIST.map(l => ({ l, n: hit(l) })).filter(x => x.n)
+            .sort((a, b) => b.n.length - a.n.length).map(x => x.l)[0] || null;
     }
 
     /* Is this creditor a shipping line? With the creditor column read on its
@@ -3826,6 +4252,7 @@
             const qty = num(pick(tds, 'qty'));
             const price = num(pick(tds, 'price'));
             let amount = num(pick(tds, 'amount'));
+            const byColumn = amount !== null;
             if (amount === null && qty !== null && price !== null) amount = round2(qty * price);
             if (amount === null) amount = amounts.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
             if (!amount) return;
@@ -3840,6 +4267,7 @@
                 qty: split ? round3(qty) : 1,
                 price: split ? round2(price) : round2(amount),
                 amount: round2(amount),
+                byColumn,                           // the Amount column, not a figure found somewhere in the row
                 text: text.slice(0, 240)            // the duplicate check reads invoice and container in it
             });
         });
@@ -3847,7 +4275,16 @@
         // "row(s) 1 - 15 of 22": the rest is on another page of the region
         const count = /(\d+)\s*[-–]\s*(\d+)\s*of\s*(\d+)/i.exec(regionText);
         const partial = !!count && parseInt(count[3], 10) > trs.length;
-        return { lines, partial, columns: Object.keys(colOf) };
+        /* What is on the revenue side already, so a cost that has been
+           invoiced to the client (the duty, often) is not offered again. */
+        const revRegion = [...doc.querySelectorAll('.t-Region')].find(r => {
+            const title = r.querySelector('.t-Region-title');
+            return title && /^(revenues?|omzet|opbrengsten)\b/i.test((title.textContent || '').trim());
+        });
+        const revenueRows = revRegion ? [...revRegion.querySelectorAll('tbody tr')]
+            .map(tr => cellText(tr)).filter(t => moneyIn(t).length && !/^sum\s*:/i.test(t))
+            .map(t => ({ text: t.slice(0, 200), amounts: moneyIn(t) })) : [];
+        return { lines, partial, columns: Object.keys(colOf), revenueRows };
     }
 
     function loadShipmentCosts() {
@@ -3940,6 +4377,209 @@
             : (nl ? 'Extra toeslagen rederij' : 'Extra carrier surcharges'));
         return { ledgerId: ledger.id, ledgerName: ledger.name, desc, qty: line.qty || 1, price: line.price,
                  carrier: line.carrier ? line.carrier.name : '', guessedLedger: !line.ledger };
+    }
+
+    /* =========================================================================
+       REVENUE FROM THE COSTS ON THE SHIPMENT
+       -------------------------------------------------------------------------
+       The costs a shipment carries say most of what the client is billed for:
+       a checkpoint certificate is a CHED and the use of the inspection point,
+       the veterinary inspection gives the net weight, the trucker's line names
+       where the box went, his diesel line the percentage of the month. So the
+       template window starts from them - at the client's own offer prices,
+       never at the cost price; the costs only say WHAT to bill.
+         - a carrier's lines go net net, as before (Rederijkosten uit de inkoop)
+         - what the offer prices: filled in (GGB, NVWA weight, destination,
+           diesel, toll, ECT/RWG, waiting hours, seal, extra stop...)
+         - what the offer's transport rate already covers: left out, and said
+           (extra stop at the checkpoint where the offer has no rate for it,
+           pre-announcement costs, the Delta surcharge and handling beyond the
+           standard ECT surcharge)
+         - what the revenue side already has (the duty, invoiced): left out
+         - anything else: listed, unticked, to pass on net net if wanted
+       Nothing is booked before the window has been seen.
+       ========================================================================= */
+    const COST_STOP_WORDS = new Set(['terminal', 'rotterdam', 'trucking', 'transport', 'naar', 'via', 'keurpunt',
+        'checkpoint', 'empty', 'depot', 'pick', 'hours', 'free', 'vrij', 'lossing', 'unloading', 'uithalen', 'leeg',
+        'retour', 'lokaal', 'delta', 'euromax', 'maasvlakte', 'container', 'kosten', 'costs', 'charges', 'incl', 'excl',
+        'toeslagen', 'surcharges', 'from', 'with', 'hrs', 'uur', 'and', 'the']);
+    const placeWords = text => (normalise(text).match(/[a-zà-ÿ]{4,}/g) || []).filter(w => !COST_STOP_WORDS.has(w));
+
+    /* The terminal the box came off or went back to, from the container page
+       (Terminal: RWG). Only for the shipment this page belongs to. */
+    function terminalsOf(facts) {
+        const names = ((facts && facts.containers) || []).map(c => String(c.terminal || '')).filter(Boolean);
+        return {
+            names,
+            rwg: names.some(n => /\brwg\b|world gateway/i.test(n)),
+            ect: names.some(n => /\bect\b|delta|euromax/i.test(n))
+        };
+    }
+
+    function costsToTemplate(templateType, src, nl, facts) {
+        const cfg = CLIENTS[templateType];
+        const t = (a, b) => (nl ? a : b);
+        const out = { preset: {}, routeSeed: {}, notes: [], unknown: [], passOn: [] };
+        if (!cfg || !src || !(src.lines || []).length) return out;
+        const dests = DESTINATIONS[templateType] || [];
+        const findOpt = re => (cfg.options || []).find(o => re.test(o.key) || re.test(o.desc));
+        const baseHas = re => (cfg.base || []).some(b => re.test(b.desc));
+        const options = {};
+        const setOpt = (opt, n) => { options[opt.key] = Math.max(options[opt.key] || 0, n || 1); };
+        const note = (line, kind, what) => out.notes.push({ line, kind, what });
+        let ggb = 0, nettKg = 0, waiting = 0, fuelPct = '', destId = '', toll = 0, maut = 0, sawRide = false;
+        const revAmounts = (src.revenueRows || []).flatMap(r => r.amounts || []);
+        const invoiced = v => revAmounts.some(a => Math.abs(a - v) < 0.005);
+
+        // an expected cost only counts while its creditor has not invoiced
+        const lines = src.lines.filter(l => !l.carrier);
+        const invoicedBy = new Set(lines.filter(l => !isExpectedCost(l.desc)).map(l => creditorKey(l.creditor)));
+        const usable = lines.filter(l => !isExpectedCost(l.desc) || !invoicedBy.has(creditorKey(l.creditor)));
+
+        usable.forEach(l => {
+            const d = chargeFromCostDesc(l.desc) || l.desc || '';
+            const text = `${d} ${l.ledgerText || ''}`;
+            const led = l.ledger ? l.ledger.id : '';
+            const qty = Number(l.qty) || 1, amount = Number(l.amount) || 0;
+            if (led === LEDGER.duty.id || /\b(duty|invoerrecht)/i.test(text)) {
+                if (invoiced(amount)) return note(l, 'skip', t('staat al op de omzet', 'already on the revenue side'));
+                out.preset.outlays = Object.assign(out.preset.outlays || {}, { importDuties: round2(((out.preset.outlays || {}).importDuties || 0) + amount) });
+                return note(l, 'used', t('Invoerrechten, net net', 'Import duties, net net'));
+            }
+            if (led === LEDGER.vat.id) {
+                if (invoiced(amount)) return note(l, 'skip', t('staat al op de omzet', 'already on the revenue side'));
+                out.preset.outlays = Object.assign(out.preset.outlays || {}, { importVat: round2(((out.preset.outlays || {}).importVat || 0) + amount) });
+                return note(l, 'used', t('BTW bij invoer, net net', 'Import VAT, net net'));
+            }
+            if (/certificate|certificaat|checkpoint costs|keurpuntkosten|gebruik keurpunt|use of inspection point/i.test(text)) {
+                const n = Math.max(1, Math.round(qty));
+                ggb += n;
+                return note(l, 'used', t(`${n} GGB / CHED en gebruik keurpunt`, `${n} CHED and use of inspection point`));
+            }
+            if (led === LEDGER.nvwa.id || /veterinary inspection|nvwa|keurloon/i.test(text)) {
+                const price = Number(l.price) || 0;
+                const kg = Math.abs(price - NVWA.rate * 1000) < 0.05 ? qty * 1000
+                         : Math.abs(price - NVWA.rate) < 0.0005 ? qty : amount / NVWA.rate;
+                nettKg += Math.round(kg);
+                return note(l, 'used', t(`netto gewicht ${Math.round(kg)} kg`, `net weight ${Math.round(kg)} kg`));
+            }
+            if (/extra stop|multis[th]op|tweede stop|stop (keurpunt|checkpoint)|keuren te/i.test(text)) {
+                const opt = findOpt(/multis[th]op|extra ?stop|stop (keurpunt|checkpoint)/i);
+                if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
+                if (baseHas(/stop/i)) return note(l, 'covered', t('vaste regel in de template', 'fixed line of the template'));
+                return note(l, 'covered', t('zit in het transporttarief', 'included in the transport rate'));
+            }
+            if (/voormeld|pre-?announc|aanmeldkosten/i.test(text)) {
+                return note(l, 'covered', t('zit in het transporttarief', 'included in the transport rate'));
+            }
+            const isRide = led === LEDGER.trucking.id;      // "ECT Delta NIJKERK Cetem" is the ride, not a surcharge
+            if (isRide) sawRide = true;
+            /* An offer that passes the terminal surcharges on net net (Ter
+               Maten): the trucker's terminal lines go over at cost, ticked. */
+            const terminalLine = !isRide && (/\b(rwg|ect|delta|euromax|apm)\b/i.test(d) && /toeslag|surcharge|handling|piek|peak/i.test(d)
+                || /maasvlakte[\s-]*(terminal|toeslag|surcharge)|(toeslag|surcharge)[\s-]*maasvlakte/i.test(d));
+            if (terminalLine && cfg.terminalSurchargesNetNet) {
+                out.passOn.push(l);
+                return note(l, 'used', t('terminaltoeslag, net net volgens de offerte', 'terminal surcharge, net net as per the offer'));
+            }
+            /* A trucker's terminal lines, as Lemm writes them:
+                 "Delta handlingkosten"  - the box off or back at ECT Delta:
+                                           the ECT (Terminal) surcharge, 23,50
+                 "Delta-toeslag"         - a Maasvlakte terminal: the offer's
+                                           Surcharge Maasvlakte Terminals
+                 "RWG toeslag"           - the RWG (Terminal) surcharge, 31,00 */
+            if (!isRide && /\brwg\b/i.test(d)) {
+                out.preset.includeRwg = true;
+                return note(l, 'used', t('RWG (Terminal) toeslag, vast tarief', 'RWG (Terminal) surcharge, standard rate'));
+            }
+            if (!isRide && (/\b(ect|delta|euromax)\b/i.test(d) && /handling/i.test(d) || /\bect\b/i.test(d))) {
+                out.preset.includeEct = true;
+                return note(l, 'used', t('ECT Delta (Terminal) toeslag, vast tarief', 'ECT Delta (Terminal) surcharge, standard rate'));
+            }
+            if (!isRide && (/\b(delta|euromax|apm|maasvlakte)\b[\s-]*(toeslag|surcharge)|(toeslag|surcharge)[\s-]*maasvlakte|maasvlakte[\s-]*terminal/i.test(d))) {
+                const opt = findOpt(/maasvlakte/i);
+                if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
+                const fixed = (cfg.base || []).find(b => /maasvlakte/i.test(b.desc));
+                if (fixed) return note(l, 'covered', `${fixed.desc}, ${t('vaste regel', 'fixed line')}`);
+                if (cfg.maasvlakteIncluded) return note(l, 'covered', t('Surcharge Maasvlakte Terminals zit in het transporttarief',
+                    'Surcharge Maasvlakte Terminals is included in the transport rate'));
+                out.unknown.push(l);
+                return note(l, 'unknown', t('Surcharge Maasvlakte Terminals — deze template heeft er nog geen tarief voor',
+                    'Surcharge Maasvlakte Terminals — this template has no rate for it yet'));
+            }
+            if (led === LEDGER.fuel.id || /diesel|fuel|brandstof/i.test(text)) {
+                // "35% van vrachtprijs 675,00" is the trucker's share worked out on booking, not the client's rate
+                const m = /(\d{1,2}(?:[.,]\d+)?)\s*%/.exec(text.replace(/\d+(?:[.,]\d+)?%\s*van vrachtprijs\s*[\d.,]*/i, ''));
+                if (m) { fuelPct = m[1].replace(',', '.') + '%'; return note(l, 'used', t(`dieseltoeslag ${fuelPct}`, `fuel surcharge ${fuelPct}`)); }
+                return note(l, 'covered', t('dieseltoeslag volgens de template', 'fuel surcharge as in the template'));
+            }
+            if (led === LEDGER.toll.id || /\btol\b|toll|maut/i.test(text)) {
+                // the line's own word decides, not the ledger "Toll/Maut Surcharge"
+                const isMaut = /maut/i.test(d) && !/\btol\b|toll/i.test(d);
+                if (isMaut) maut = round2(maut + amount); else toll = round2(toll + amount);
+                return note(l, 'used', `${isMaut ? 'Maut (DE)' : t('Tol (NL)', 'Toll (NL)')} ${money(amount)}, net net`);
+            }
+            if (led === LEDGER.waiting.id || /wacht|waiting/i.test(text)) {
+                waiting = round2(waiting + qty);
+                return note(l, 'used', t(`${String(qty).replace('.', ',')} wachturen`, `${qty} waiting hours`));
+            }
+            if (/\bseal\b|zegel|verzegel/i.test(text)) {
+                const opt = findOpt(/zegel|seal/i);
+                if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
+            }
+            if (/printing|handing over documents|documents to driver|afwikkeling|customs document/i.test(text)) {
+                const opt = findOpt(/print/i);
+                if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
+                if (baseHas(/afwikkeling|customs document|documentatie/i)) return note(l, 'covered', t('afwikkeling documentatie, vaste regel', 'handling of documents, fixed line'));
+            }
+            if (/gen-?set/i.test(text) && cfg.genset) {
+                out.preset.includeGenset = true;
+                return note(l, 'used', cfg.genset.desc);
+            }
+            if (led === LEDGER.trucking.id || /trucking|transport|vracht|\brit\b/i.test(text)) {
+                const words = placeWords(text);
+                const scored = dests.map(x => ({ x, n: placeWords(`${x.label} ${x.desc}`).filter(w => words.includes(w)).length }))
+                    .filter(s => s.n > 0).sort((a, b) => b.n - a.n);
+                if (scored.length && (scored.length === 1 || scored[0].n > scored[1].n)) {
+                    destId = scored[0].x.id;
+                    return note(l, 'used', `${t('bestemming', 'destination')} ${scored[0].x.label} (${money(scored[0].x.price)})`);
+                }
+                return note(l, 'unknown', t('bestemming niet herkend — kies hem hieronder', 'destination not recognised — pick it below'));
+            }
+            out.unknown.push(l);
+            note(l, 'unknown', t('niet in de offerte', 'not in the offer'));
+        });
+
+        /* The terminal on the shipment (the container page) says which
+           terminal surcharge applies: RWG 31,00, ECT Delta 23,50. Known, it
+           decides, and what it does not name is switched off; unknown, the
+           cost lines tick what they show and the rest stays as the template has it. */
+        const term = cfg.terminalSurchargesNetNet ? { names: [] } : terminalsOf(facts);
+        if (term.rwg && !out.preset.includeRwg) {
+            out.preset.includeRwg = true;
+            out.notes.push({ line: { creditor: t('Zending', 'Shipment'), desc: `Terminal ${term.names.join(', ')}`, amount: 0 }, kind: 'used',
+                what: t('RWG (Terminal) toeslag, vast tarief', 'RWG (Terminal) surcharge, standard rate') });
+        }
+        if (term.ect && !out.preset.includeEct) {
+            out.preset.includeEct = true;
+            out.notes.push({ line: { creditor: t('Zending', 'Shipment'), desc: `Terminal ${term.names.join(', ')}`, amount: 0 }, kind: 'used',
+                what: t('ECT Delta (Terminal) toeslag, vast tarief', 'ECT Delta (Terminal) surcharge, standard rate') });
+        }
+        if (term.names.length && sawRide) {
+            if (!out.preset.includeEct) out.preset.includeEct = false;
+            if (!out.preset.includeRwg) out.preset.includeRwg = false;
+        }
+        if (ggb) out.preset.ggbEntries = ggb;
+        if (nettKg) out.preset.nettKg = nettKg;
+        if (waiting) out.preset.waitingHours = waiting;
+        if (destId) {
+            out.preset.destIds = [destId];
+            out.routeSeed[destId] = { toll, maut, diesel: fuelPct };
+        } else if (fuelPct) {
+            out.preset.dieselInput = fuelPct;
+        }
+        if (Object.keys(options).length) out.preset.optionsFromCosts = options;
+        return out;
     }
 
     /* =========================================================================
@@ -4948,14 +5588,19 @@
 
     function creditorPopup() {
         const all = [...document.querySelectorAll('.ui-dialog, .a-PopupLOV-dialog')]
-            .filter(d => shown(d) && d.querySelector('table'));
+            .filter(d => shown(d) && d.querySelector('table, [role="option"], li[data-id]'));
         return all[all.length - 1] || null;
     }
     /* Each creditor row carries its seq as data-id (the same thing the manual
        console script read). Fall back to any body row if that ever changes. */
     const popupRows = dlg => {
         const withId = [...dlg.querySelectorAll('tr[data-id]')].filter(tr => tr.querySelector('td'));
-        return withId.length ? withId : [...dlg.querySelectorAll('tbody tr')].filter(tr => tr.querySelector('td') && !tr.querySelector('th'));
+        if (withId.length) return withId;
+        const body = [...dlg.querySelectorAll('tbody tr')].filter(tr => tr.querySelector('td') && !tr.querySelector('th'));
+        if (body.length) return body;
+        // a popup with one column (the ledgers) is a list, not a table: one item per row
+        return [...dlg.querySelectorAll('[role="option"], li[data-id], li[data-return]')]
+            .filter((li, i, all) => !all.some(o => o !== li && o.contains(li)));
     };
     const popupShowMore = dlg => {
         const btn = dlg.querySelector('.a-GV-loadMoreButton, .a-GV-loadMore button');
@@ -4987,7 +5632,7 @@
     }
 
     const cellText = c => (c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim().replace(/^-$/, '');
-    const dataCells = tr => [...tr.children].filter(c => c.tagName === 'TD' && !isSelectorCell(c));
+    const dataCells = tr => (tr.tagName === 'TR' ? [...tr.children].filter(c => c.tagName === 'TD' && !isSelectorCell(c)) : [tr]);
 
     /* The APEX grid draws its heading twice - a visible header table and a
        hidden copy that sizes the columns - so the dialog holds 20 headings for
@@ -5084,15 +5729,9 @@
         const before = input.value;
 
         if (creditorPopup()) throw new Error('Er staat al een venster open. Sluit dat eerst.');
-        const opener = document.getElementById(input.id + '_lov_btn')
-            || (input.parentElement && input.parentElement.querySelector('button'))
-            || input;
         progress('crediteurvenster openen…');
-        opener.click();
-
-        let dlg = null;
-        const opened = await waitFor(() => { dlg = creditorPopup(); return dlg && popupRows(dlg).length; }, 10000, 200);
-        if (!opened) throw new Error('Het crediteurvenster ging niet open of bleef leeg.');
+        const dlg = await openFieldPopup(input);
+        if (!dlg) throw new Error('Het crediteurvenster ging niet open of bleef leeg.');
 
         let partial = false;
         for (let round = 0; round < 400; round++) {
@@ -5159,6 +5798,248 @@
             setStatus('Crediteuren niet ververst', 'error', 100);
             setSubStatus('');
             await fipTell(e.message, 'Crediteuren verversen');
+        }
+    }
+
+    /* =========================================================================
+       LEDGERS FROM FITON
+       -------------------------------------------------------------------------
+       The ledger names in this script are FitOn's as they were. FitOn renames
+       them now and then - 4962 VET Check is "Veterinarian Inspection Fee" now,
+       4961 GGB Entry "CHED Document" - and a cost row under the new name was
+       no longer recognised. "Grootboeken verversen" reads the ledger popup of
+       an entry form, the same way "Crediteuren verversen" reads the creditor
+       one: popup open, Show More until the end, rows read by their headings,
+       popup shut. Nothing on the line itself is touched. Known numbers keep
+       their place and take FitOn's name (the old one is still recognised);
+       ledgers the script did not know join the list to choose from.
+       ========================================================================= */
+    const ledgerFieldId = () => F().ledger || 'P673_LEDGER_SEQ';
+    const LEDGER_POPUP_COLUMNS = [
+        ['id',    /^(seq|id|nr\.?|number|nummer|ledger\s*(seq|id|nr|no|code)|code)$/i],
+        ['group', /group|groep|category|categorie|soort/i],
+        ['name',  /ledger|grootboek|name|naam|omschrijving|description/i]
+    ];
+    // "Common - Trucking Costs" and "Trucking Costs (Common)" are one ledger; the cost list writes the latter
+    function ledgerDisplayName(name, group) {
+        const n = String(name || '').replace(/\s+/g, ' ').trim();
+        const m = /^(common|duty\s*\/\s*vat)\s*-\s*(.+)$/i.exec(n);
+        if (m) return `${m[2].trim()} (${/common/i.test(m[1]) ? 'Common' : 'DUTY/VAT'})`;
+        if (group && !/\(.+\)\s*$/.test(n)) return `${n} (${/duty|vat/i.test(group) ? 'DUTY/VAT' : group.trim()})`;
+        return n;
+    }
+    function readLedgerPopup(dlg) {
+        const rows = popupRows(dlg);
+        const width = rows.length ? dataCells(rows[0]).length : 0;
+        const headers = popupHeaders(dlg, width);
+        const map = {}, used = new Set();
+        headers.forEach((h, i) => {
+            const hit = LEDGER_POPUP_COLUMNS.find(([key, re]) => !used.has(key) && re.test(h));
+            if (hit) { map[hit[0]] = i; used.add(hit[0]); }
+        });
+        const sample = rows.slice(0, 3).map(tr => ({
+            attrs: ['data-return', 'data-value', 'data-id'].map(a => `${a}=${tr.getAttribute(a) || ''}`).join(' '),
+            cells: dataCells(tr).map(cellText)
+        }));
+        const list = [];
+        let misaligned = 0;
+        rows.forEach(tr => {
+            const cells = dataCells(tr).map(cellText);
+            if (headers.length && cells.length !== headers.length) { misaligned++; return; }
+            const get = key => (map[key] !== undefined ? cells[map[key]] || '' : '');
+            const inner = tr.querySelector('[data-return], [data-value], [data-id]');
+            const id = [tr, inner].filter(Boolean).flatMap(e => ['data-return', 'data-value', 'data-id'].map(a => e.getAttribute(a))).concat(get('id'))
+                .map(v => String(v || '').trim()).find(v => /^\d{3,6}$/.test(v));
+            const name = ledgerDisplayName(get('name') || cells.find(c => /[A-Za-z]{3}/.test(c)) || '', get('group'));
+            if (id && name && !list.some(x => x.id === id)) list.push({ id, name });
+        });
+        return { headers, map, list, misaligned, sample };
+    }
+    /* A number read from the wrong attribute would put every line on a wrong
+       ledger. Most of the ledgers this script knows must be there under their
+       own number, and most of those still sharing a word with the name known. */
+    function checkLedgerIds(list) {
+        const words = n => (ledgerKey(n).match(/[a-z]{4,}/g) || []);
+        const known = LEDGER_LIST.filter((l, i, all) => all.findIndex(x => x.id === l.id) === i);
+        const present = known.filter(k => list.some(x => x.id === k.id));
+        const renamed = [], agree = [];
+        present.forEach(k => {
+            const fresh = list.find(x => x.id === k.id);
+            if (ledgerKey(fresh.name) === ledgerKey(k.name)) { agree.push(k); return; }
+            if (words(fresh.name).some(w => words(k.name).includes(w))) agree.push(k);
+            renamed.push({ id: k.id, from: k.name, to: fresh.name });
+        });
+        const ok = present.length >= known.length * 0.5 && agree.length >= present.length * 0.5;
+        return { ok, known: known.length, present: present.length, agree: agree.length, renamed };
+    }
+    function applyFitonLedgers(list) {
+        if (!Array.isArray(list)) return;
+        list.forEach(f => {
+            if (!f || !f.id || !f.name) return;
+            const same = Object.values(LEDGER).concat(LEDGER_LIST).filter(l => l.id === f.id);
+            if (!same.length) { LEDGER_LIST.push({ id: f.id, name: f.name, fromFitOn: true }); return; }
+            same.forEach(l => {
+                if (l.name === f.name) return;
+                l.aliases = [...new Set([...(l.aliases || []), l.name])];
+                l.name = f.name;
+            });
+        });
+    }
+    function loadFitonLedgers() {
+        return new Promise(resolve => {
+            try {
+                chrome.storage.local.get(['fitonLedgers'], d => {
+                    if (d && Array.isArray(d.fitonLedgers) && d.fitonLedgers.length) {
+                        applyFitonLedgers(d.fitonLedgers);
+                        log(`Ledgers from FitOn: ${d.fitonLedgers.length}`);
+                    }
+                    resolve();
+                });
+            } catch (e) { resolve(); }
+        });
+    }
+
+    /* FitOn draws the ledger list as a dropdown under the field, not as a
+       dialog: any click or focus outside it shuts it. So it is opened only once
+       the click on our own button has finished (opened during that click, the
+       same click reaches the page next and counts as a click outside), more
+       rows come by Show More or by scrolling to the bottom, and should it shut
+       anyway, it is opened again and the reading goes on - rows already read
+       are kept. */
+    const popupScroller = dlg => [dlg, ...dlg.querySelectorAll('*')].find(e => {
+        if (e.scrollHeight <= e.clientHeight + 4) return false;
+        const oy = getComputedStyle(e).overflowY;
+        return oy === 'auto' || oy === 'scroll';
+    }) || null;
+    // the field names its popup: aria-controls="PopupLov_673_P673_LEDGER_SEQ_dlg"
+    function popupOfField(input) {
+        const el = document.getElementById(input.getAttribute('aria-controls') || '');
+        const dlg = el && (el.closest('.ui-dialog') || el);
+        return dlg && shown(dlg) && popupRows(dlg).length ? dlg : null;
+    }
+    async function openFieldPopup(input) {
+        await sleep(300);
+        const opener = document.getElementById(input.id + '_lov_btn')
+            || (input.parentElement && input.parentElement.querySelector('button'))
+            || input;
+        opener.click();
+        let dlg = null;
+        // the empty choice ("-") is there before the rows have come in
+        const named = d => popupRows(d).some(r => /[A-Za-z]{3}/.test(cellText(r)));
+        const opened = await waitFor(() => { dlg = popupOfField(input) || creditorPopup(); return dlg && named(dlg); }, 10000, 200);
+        return opened ? dlg : null;
+    }
+    function closeFieldPopup(dlg) {
+        const closeBtn = (dlg.closest('.ui-dialog') || dlg).querySelector('.ui-dialog-titlebar-close');
+        if (closeBtn && shown(closeBtn)) { closeBtn.click(); return; }
+        const esc = target => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+        if (document.activeElement && dlg.contains(document.activeElement)) esc(document.activeElement);
+        if (dlg.isConnected && shown(dlg)) esc(dlg);
+    }
+
+    async function refreshLedgersFromFitOn(onProgress) {
+        const progress = onProgress || (() => {});
+        const input = document.getElementById(ledgerFieldId());
+        if (!input) throw new Error('Geen grootboekveld op deze pagina. Open een kosten- of omzetregel en probeer het daar.');
+        const before = input.value;
+        if (creditorPopup()) throw new Error('Er staat al een venster open. Sluit dat eerst.');
+        progress('grootboekvenster openen…');
+        let dlg = await openFieldPopup(input);
+        if (!dlg) {
+            const el = document.getElementById(input.getAttribute('aria-controls') || '');
+            const seen = `aria-expanded=${input.getAttribute('aria-expanded')}, venster ${el ? `#${el.id} gevonden (${el.querySelectorAll('*').length} elementen): ${el.outerHTML.replace(/\s+/g, ' ').slice(0, 400)}` : 'niet gevonden'}`;
+            log('Ledger popup not found', seen);
+            throw new Error(`Het grootboekvenster ging niet open of bleef leeg.\n\nGezien: ${seen}`);
+        }
+
+        const byId = new Map();
+        let read = null, reopened = 0, partial = false;
+        const take = () => {
+            read = readLedgerPopup(dlg);
+            read.list.forEach(x => byId.set(x.id, x));
+        };
+        take();
+        for (let round = 0; round < 200; round++) {
+            if (!dlg.isConnected || !shown(dlg)) {
+                if (reopened >= 2) { partial = true; break; }
+                reopened++;
+                log(`Ledger popup shut while reading (${byId.size} read); opening it again`);
+                progress(`grootboekvenster opnieuw openen… (${byId.size} gelezen)`);
+                dlg = await openFieldPopup(input);
+                if (!dlg) { partial = true; break; }
+                take();
+            }
+            const count = popupRows(dlg).length;
+            const more = popupShowMore(dlg);
+            const scroller = more ? null : popupScroller(dlg);
+            if (!more && !scroller) break;
+            progress(`${byId.size} grootboeken geladen…`);
+            if (more) more.click();
+            else {
+                scroller.scrollTop = scroller.scrollHeight;
+                scroller.dispatchEvent(new Event('scroll'));
+            }
+            // a list that loads on scrolling never says it has reached the end: no new rows in a while is the end
+            const grew = await waitFor(() => !dlg.isConnected || popupRows(dlg).length > count || (more && !popupShowMore(dlg)), more ? 15000 : 4000, 250);
+            if (!dlg.isConnected || !shown(dlg)) continue;
+            if (!grew) { if (more) partial = true; break; }
+            await sleep(150);
+            take();
+        }
+        if (dlg.isConnected && popupShowMore(dlg)) partial = true;
+        progress('grootboeken uitlezen…');
+        if (dlg.isConnected) {
+            take();
+            closeFieldPopup(dlg);
+            await waitFor(() => !creditorPopup(), 3000, 100);
+        }
+        read.list = [...byId.values()];
+        if (input.value !== before) log('WARNING: ledger field changed while reading the list', { before, after: input.value });
+
+        const check = checkLedgerIds(read.list);
+        const result = { headers: read.headers, map: read.map, rows: read.list.length, misaligned: read.misaligned, sample: read.sample, check, partial };
+        if (!read.list.length) {
+            const first = popupRows(dlg)[1] || popupRows(dlg)[0];
+            result.error = 'Geen grootboeken kunnen lezen (geen nummer of naam per rij gevonden).'
+                + (first ? `\n\nEen rij: ${first.outerHTML.replace(/\s+/g, ' ').slice(0, 400)}` : '');
+            return result;
+        }
+        if (!check.ok) {
+            result.error = `De gelezen nummers kloppen niet met de bekende grootboeken (${check.present} van ${check.known} gevonden), dus er is niets opgeslagen.`;
+            return result;
+        }
+        const added = read.list.filter(f => !LEDGER_LIST.some(l => l.id === f.id)).length;
+        await new Promise(res => chrome.storage.local.set({ fitonLedgers: read.list,
+            fitonLedgersMeta: { at: Date.now(), read: read.list.length, renamed: check.renamed.length, added, partial } }, res));
+        applyFitonLedgers(read.list);
+        result.meta = { read: read.list.length, added, renamed: check.renamed };
+        log('Ledgers refreshed from FitOn', result.meta);
+        return result;
+    }
+
+    async function runLedgerRefresh() {
+        setStatus('Grootboeken verversen', 'running', 10);
+        try {
+            const r = await refreshLedgersFromFitOn(t => setSubStatus(t));
+            setSubStatus('');
+            if (r.error) {
+                setStatus('Grootboeken niet ververst', 'error', 100);
+                log('Ledger refresh refused', r);
+                await fipTell(`${r.error}\n\nKolommen: ${r.headers.join(' | ') || '(geen)'}\n\nDraai fiton.refreshLedgers() in de console en stuur de uitvoer door.`, 'Grootboeken verversen');
+                return;
+            }
+            const m = r.meta;
+            setStatus(`${m.read} grootboeken opgeslagen`, 'done', 100);
+            const renamed = m.renamed.slice(0, 8).map(x => `${x.id}: ${x.from} → ${x.to}`).join('\n');
+            await fipTell(`${m.read} grootboeken gelezen uit FitOn: ${m.added} nieuw voor de extensie, ${m.renamed.length} met een nieuwe naam.`
+                + (renamed ? `\n\n${renamed}${m.renamed.length > 8 ? `\n… en nog ${m.renamed.length - 8}` : ''}` : '')
+                + '\n\nDe oude namen worden ook nog herkend.'
+                + (r.partial ? '\n\nLet op: "Show More" bleef hangen, dus mogelijk is niet alles gelezen. Probeer het nog een keer.' : ''),
+                'Grootboeken verversen');
+        } catch (e) {
+            setStatus('Grootboeken niet ververst', 'error', 100);
+            setSubStatus('');
+            await fipTell(e.message, 'Grootboeken verversen');
         }
     }
 
@@ -5872,14 +6753,18 @@
         });
 
         const fontToCmap = new Map();            // resource name (F1) -> table
+        const pageFonts = new Map();             // content stream object -> its page's names -> tables
         if (cmapByObject.size) {
             const fontObjToCmap = new Map();
             for (const m of whole.matchAll(/\/ToUnicode\s+(\d+)\s+\d+\s+R/g)) {
                 const table = cmapByObject.get(parseInt(m[1], 10));
                 if (!table) continue;
                 // the font this table belongs to is the object it is written in,
-                // so look back for the nearest object header
-                const before = whole.slice(Math.max(0, m.index - 2500), m.index);
+                // so look back for the nearest object header. A font that carries
+                // its widths (/W [...]) can run to tens of thousands of characters
+                // before its /ToUnicode: Cory's own offers (Word, CID TrueType) lost
+                // half their text when the look-back stopped at 2500.
+                const before = whole.slice(Math.max(0, m.index - 80000), m.index);
                 const heads = [...before.matchAll(/(\d+)\s+\d+\s+obj/g)];
                 if (heads.length) fontObjToCmap.set(parseInt(heads[heads.length - 1][1], 10), table);
             }
@@ -5889,7 +6774,40 @@
                     if (table) fontToCmap.set('/' + pair[1], table);
                 }
             }
-            log(`Glyph tables: ${cmapByObject.size} found, ${fontToCmap.size} linked to a font`);
+            /* Font names are a page's own: Cory's offers call a font /F3 on
+               page 1 and another one /F3 on page 3. One list for the whole
+               document let the last page decide, and half the text of the first
+               pages came out as "PÙî:èj1ô2eÙ". So each page's content gets the
+               names its own page gives. */
+            const objBody = id => {
+                const m = new RegExp(`(?:^|[^0-9])${id}\\s+0\\s+obj\\b`).exec(whole);
+                if (!m) return '';
+                const end = whole.indexOf('endobj', m.index);
+                return whole.slice(m.index, end > 0 ? Math.min(end, m.index + 200000) : m.index + 20000);
+            };
+            const fontsIn = body => {
+                let dict = /\/Font\s*<<([^>]*)>>/.exec(body);
+                if (!dict) { const ref = /\/Font\s+(\d+)\s+\d+\s+R/.exec(body); if (ref) dict = /<<([^>]*)>>/.exec(objBody(ref[1])); }
+                const names = new Map();
+                if (dict) for (const pair of dict[1].matchAll(/\/([A-Za-z0-9#+.-]+)\s+(\d+)\s+\d+\s+R/g)) {
+                    const table = fontObjToCmap.get(parseInt(pair[2], 10));
+                    if (table) names.set('/' + pair[1], table);
+                }
+                return names;
+            };
+            for (const pm of whole.matchAll(/\/Type\s*\/Page(?![a-zA-Z])/g)) {
+                const before = whole.slice(Math.max(0, pm.index - 20000), pm.index);
+                const heads = [...before.matchAll(/(\d+)\s+\d+\s+obj\b/g)];
+                if (!heads.length) continue;
+                const body = objBody(heads[heads.length - 1][1]);
+                let names = fontsIn(body);
+                if (!names.size) { const res = /\/Resources\s+(\d+)\s+\d+\s+R/.exec(body); if (res) names = fontsIn(objBody(res[1])); }
+                if (!names.size) continue;
+                const contents = /\/Contents\s*\[([^\]]*)\]/.exec(body) || /\/Contents\s+(\d+\s+\d+\s+R)/.exec(body);
+                if (!contents) continue;
+                for (const c of contents[1].matchAll(/(\d+)\s+\d+\s+R/g)) pageFonts.set(parseInt(c[1], 10), names);
+            }
+            log(`Glyph tables: ${cmapByObject.size} found, ${fontToCmap.size} linked to a font, ${pageFonts.size} page stream(s) with their own names`);
         }
 
         const allTables = [...cmapByObject.values()];
@@ -5901,11 +6819,11 @@
            specification behind the invoice that restates the same amounts, and
            those must not be read as more charges - see parseInvoiceRows. */
         let sheet = 0;
-        streams.forEach(({ content }) => {
+        streams.forEach(({ obj, content }) => {
             if (!/\bTJ\b|\bTj\b/.test(content)) return;
             sheet++;
 
-            let frags = pdfFragments(content, fontToCmap);
+            let frags = pdfFragments(content, pageFonts.get(obj) || fontToCmap);
 
             /* Linking fonts to their tables relies on the resource dictionary
                being written in a way we can follow, which is not always so. If
@@ -6090,7 +7008,10 @@
         { re: /crossdock|overladen/i,                                          led: () => LEDGER.crossdock },
         { re: /storage|opslag|warehouse storage/i,                             led: () => LEDGER.storage },
         { re: /duty|invoerrecht|douanerecht/i,                                 led: () => LEDGER.duty },
-        { re: /\bvat\b|\bbtw\b(?!-)/i,                                         led: () => LEDGER.vat },
+        // Lineage: "Energy Surcharge 0% VAT" - booked on Extra Costs, as in FitOn so far
+        { re: /energy\s*(surcharge|toeslag|fee|charge)|energie\s*(toeslag|kosten)/i, led: () => LEDGER.extraCosts },
+        // a VAT charge, not a line that only states its rate ("0% VAT", "excl. BTW", "VAT exempt")
+        { re: /(?<!%\s*|\b(?:excl|incl|ex|zero|no|non|z)\.?\s*-?\s*)\b(?:vat|btw)\b(?!-|\s*(?:excl|incl|free|exempt|vrij|rate|code|%))/i, led: () => LEDGER.vat },
         { re: /anti.?dumping/i,                                                led: () => LEDGER.antiDumping },
 
         // transport
@@ -6465,6 +7386,33 @@
         return merged;
     }
 
+    /* The ride a trucker lists per transport, named on its freight line so the
+       booking says what was driven: "VRACHTPRIJS - Uithalen RWG Maasvlakte
+       Terminal Rotterdam, Keuren Kloosterboer Maasvlakte, Lossen Nordfrost
+       Herne, Inleveren ECT Delta Terminal Rotterdam". */
+    const ROUTE_STOP = /^\s*(uithalen|ophalen|laden|beladen|keuren|lossen|leeg retour|inleveren|afleveren|leveren)\s+([A-Za-z].{2,90})$/i;
+    const FREIGHT_LINE = /^(vrachtprijs|vracht|ritprijs|transport(prijs|kosten)?|trucking)\b/i;
+    const FUEL_LINE = /^(brandstof\s*toeslag|brandstoftoeslag|fuel\s*surcharge|dieseltoeslag|diesel\s*toeslag)\b/i;
+    const ROUTE_LEGAL = /\s*\b(gmbh\s*&\s*co\.?\s*kg|gmbh|b\.\s?v\.?|bv|n\.\s?v\.?|nv|ltd|s\.a\.)(?=\s|$)/gi;
+    function routeOfStops(stops) {
+        // capitals read as words, short codes stay: "RWG", "ECT", "MV II" - but "Deep Sea", "Herne"
+        const cap = w => w[0].toUpperCase() + w.slice(1).toLowerCase();
+        const nice = t => t.split(/\s+/).filter(Boolean).map(w => {
+            if (/^(sea|the|and|bay|van|der|den|het)$/i.test(w)) return cap(w);
+            if (w.length > 3 && (w === w.toUpperCase() || /^[a-z]/.test(w)) && /[A-Za-z]/.test(w)) return cap(w);
+            return w;
+        }).join(' ');
+        return stops.map(({ step, place }) => {
+            // "RWG MAASVLAKTE TERMINAL - ROTTERDAM # MAASVLAKTE": the name, then the town
+            const cut = place.lastIndexOf(' - ');
+            let name = cut > 0 ? place.slice(0, cut) : place;
+            const town = cut > 0 ? place.slice(cut + 3).split('#')[0].trim() : '';
+            name = name.replace(ROUTE_LEGAL, '').replace(/\s+/g, ' ').trim();
+            const where = town && !name.toUpperCase().includes(town.toUpperCase()) ? `${name} ${town}` : name;
+            return `${step[0].toUpperCase()}${step.slice(1).toLowerCase()} ${nice(where)}`;
+        }).join(', ');
+    }
+
     function structuredParse(allRows) {
         const rows = mergeOrphanAmountRows(allRows);
         /* The charge named once in the header, for a row that names none of
@@ -6566,6 +7514,15 @@
 
             // A row that names a unit but carries no amount introduces a new group.
             if (!inColumn.length) {
+                /* Hurkens lists the ride under the Ref line, before the
+                   charges: "Uithalen RWG MAASVLAKTE TERMINAL - ROTTERDAM",
+                   "Keuren ...", "Lossen ...", "Inleveren ...". Kept with the
+                   block, to name on its freight line (see routeOfStops). */
+                const stop = ROUTE_STOP.exec(row.raw);
+                if (stop && current && !current.lines.length && !unit) {
+                    (current.route = current.route || []).push({ step: stop[1], place: stop[2].trim() });
+                    return;
+                }
                 if (unit) {
                     const rest = row.raw.replace(unit.text, '');
                     const rm = new RegExp(SHIPMENT_ID_RE.source).exec(rest) || REF_ANY.exec(rest);
@@ -6732,6 +7689,10 @@
             for (let k = rowIndex + 1; k <= rowIndex + 2 && k < rows.length; k++) {
                 const below = rows[k];
                 if (moneyCellsOf(below).length) break;
+                /* ...the line right under it, not a scrap from the foot of the
+                   page: Hurkens' last charge (VRACHTPRIJS) took "rgp" along, a
+                   piece of the stamp 200 points lower. */
+                if (row.y !== undefined && below.y !== undefined && Math.abs(below.y - row.y) > 24) break;
                 const tail = below.raw.trim();
                 if (!wordy(tail)) continue;                     // "C2 EUR" between the figures and the wrap
                 const cutOff = /\b(?:at|for|of|to|in|on|per|and|&|-)$/i.test(desc);
@@ -6798,6 +7759,20 @@
             });
         });
 
+        groups.forEach(g => {
+            const freight = g.lines.find(l => FREIGHT_LINE.test(l.desc)) || (g.route && g.lines.find(l => l.isTransportRow));
+            if (!freight) return;
+            if (g.route && g.route.length) freight.route = routeOfStops(g.route);
+            /* The fuel surcharge is a share of the freight: 236,25 on 675,00
+               is 35%. Said on the line, the rate can be checked against the
+               trucker's agreed percentage at a glance. One fuel line only, and
+               a share that can be one. */
+            const fuel = g.lines.filter(l => l !== freight && FUEL_LINE.test(l.desc));
+            if (fuel.length === 1 && freight.amount > 0) {
+                const pct = Math.round(fuel[0].amount / freight.amount * 1000) / 10;
+                if (pct > 0 && pct <= 100) fuel[0].share = `${String(pct).replace('.', ',')}% van vrachtprijs ${freight.amount.toFixed(2).replace(".", ",")}`;
+            }
+        });
         const result = groups.filter(g => g.lines.length);
         result.labelledTotals = labelledTotals;
         result.skippedVat = skippedVat;
@@ -7161,7 +8136,10 @@
                     if (/[A-Za-z]{3}/.test(t) && !/:/.test(t) && t.length <= 80 && !isTotalDesc(t)) nameAbove = t;
                     return;
                 }
-                // the first row without an amount after a charge ends the table, unless taught otherwise
+                /* the first row without an amount after a charge ends the table, unless taught
+                   otherwise - a row of figures only (OOCL's "0.00", the VAT % on its own
+                   baseline between two charges) is not the end of anything */
+                if (!/[a-z]{3}/i.test(t)) return;
                 if (!tpl.endKey && seenCharge) close();
                 nameAbove = '';
                 return;
@@ -7253,10 +8231,34 @@
     const hasDigits = t => /\d{3}/.test(String(t || ''));
 
     // The label beside or above the cell holding the number, as a spot.
+    /* An invoice number as printed, put together: OOCL prints "513 26425LK"
+       for 51326425LK. The pieces at the end that carry a digit belong to the
+       number; a word in front ("Nr. 5047969") does not. */
+    function invoiceValue(text) {
+        const tokens = String(text || '').trim().replace(/^[:#.\s]+/, '').split(/\s+/).filter(Boolean);
+        const out = [];
+        for (let i = tokens.length - 1; i >= 0 && out.length < 3; i--) {
+            if (!/^[A-Z0-9][A-Z0-9\/-]*$/i.test(tokens[i]) || !/\d/.test(tokens[i])) break;
+            out.unshift(tokens[i]);
+        }
+        return out.length ? out.join('') : (tokens.pop() || '');
+    }
+
+    /* Rows that stand on the same line of the page as row ri: OOCL and Cosco
+       print "INVOICE NO." a point and a half below its number, which makes it
+       another row to us. Pasted text has no positions, so there only ri. */
+    function sameLineRows(rows, ri) {
+        const out = [rows[ri]];
+        for (let k = ri - 2; k <= ri + 2; k++) {
+            if (k === ri || !rows[k] || !rows[ri].y || !rows[k].y) continue;
+            if (Math.abs(rows[k].y - rows[ri].y) <= 2.5) out.push(rows[k]);
+        }
+        return out;
+    }
+
     function spotOfCell(rows, ri, cell) {
-        const row = rows[ri];
         const wordy = c => /[a-zà-ÿ]{2}/i.test(c.text) && layoutKey(c.text);
-        const left = row.cells.filter(c => c.x < cell.x - 1 && wordy(c)).sort((a, b) => b.x - a.x)[0];
+        const left = sameLineRows(rows, ri).flatMap(r => r.cells).filter(c => c.x < cell.x - 1 && wordy(c)).sort((a, b) => b.x - a.x)[0];
         if (left) return { key: layoutKey(left.text), dir: 'right', x: left.x };
         for (let k = 1; k <= 2; k++) {
             const up = rows[ri - k];
@@ -7291,7 +8293,7 @@
     function readSpot(rows, spot) {
         if (!spot || !spot.key) return '';
         const isLabel = c => layoutKey(c.text) === spot.key;
-        const clean = t => String(t || '').trim().replace(/^[:#.\s]+/, '').split(/\s+/).pop();
+        const clean = invoiceValue;
         for (let ri = 0; ri < rows.length; ri++) {
             const label = rows[ri].cells.filter(isLabel).sort((a, b) => Math.abs(a.x - spot.x) - Math.abs(b.x - spot.x))[0];
             if (!label) continue;
@@ -7299,7 +8301,9 @@
                 const inCell = /([A-Z0-9][A-Z0-9\/-]{3,})\s*$/i.exec(label.text.trim());
                 if (inCell && hasDigits(inCell[1])) return inCell[1];
             } else if (spot.dir === 'right') {
-                const next = rows[ri].cells.filter(c => c.x > label.x + 1 && hasDigits(c.text)).sort((a, b) => a.x - b.x)[0];
+                // on its own row first, then on the rows of the same line
+                const next = rows[ri].cells.filter(c => c.x > label.x + 1 && hasDigits(c.text)).sort((a, b) => a.x - b.x)[0]
+                    || sameLineRows(rows, ri).slice(1).flatMap(r => r.cells).filter(c => c.x > label.x + 1 && hasDigits(c.text)).sort((a, b) => a.x - b.x)[0];
                 if (next) return clean(next.text);
                 // "Factuurnr.: 5047969" in one cell
                 const inCell = /[:\s]\s*([A-Z0-9][A-Z0-9\/-]{3,})\s*$/i.exec(label.text);
@@ -7601,7 +8605,8 @@
                 }
                 // Yang Ming sets "Invoice No.   :   1420429B" with the colon in a cell of its own
                 const next = beside.sort((a, b) => a.x - b.x).find(c => !/^[:\-–.]+$/.test(c.text.trim()));
-                if (next && valueRe.test(next.text.trim())) return next.text.trim();
+                const value = next ? invoiceValue(next.text) : '';
+                if (value && valueRe.test(value)) return value;
             }
             return '';
         };
@@ -7921,14 +8926,23 @@
             else if (amounts(o) !== amounts(t)) diffs.push(`${label(t)}: zelfde totaal, andere regels (${o.lines.length} tegen ${t.lines.length})`);
         });
         left.forEach(o => diffs.push(`${label(o)} (${money(o.total)}) staat alleen in de eigen lezing`));
-        if (own.invoiceNo && ai.invoiceNo && squashId(own.invoiceNo) !== squashId(ai.invoiceNo)) {
-            diffs.push(`factuurnummer: eigen lezing ${own.invoiceNo}, Gemini ${ai.invoiceNo}`);
-        }
+        // the invoice number is offered on its own, for approval (see settleGemini)
         return diffs;
     }
 
     function parseServiceSpec(text) {
         return parseInvoiceRows(rowsFromText(text));
+    }
+
+    // The ride (freight line) or the share of the freight (fuel line) goes
+    // behind the line's own name - after the ledger is chosen, so a place on it
+    // ("Delta", "Container Services") never picks one.
+    const DESC_MAX = 256;
+    function withRoute(desc, line) {
+        const detail = line && (line.route || line.share);
+        if (!detail || !desc.includes(line.desc)) return desc;
+        const full = `${desc} - ${detail}`;
+        return full.length <= DESC_MAX ? full : full.slice(0, DESC_MAX - 3).replace(/[\s,]+\S*$/, '') + '...';
     }
 
     function buildSpecItems(transport, o) {
@@ -7955,7 +8969,7 @@
                 const led = ledgerForSpecLine(l.desc, l);
                 items.push({
                     ledgerId: led.id, ledgerName: led.name,
-                    desc: describe(l.desc), qty: l.qty, price: l.unitPrice,
+                    desc: withRoute(describe(l.desc), l), qty: l.qty, price: l.unitPrice,
                     group: 'Specificatie', guessedLedger: guessedLine(l),
                     creditorSeq: o.creditorSeq || null, creditorName: o.creditorName || ''
                 });
@@ -8370,6 +9384,12 @@
             const problems = checkGemini(ai, d.aiText, own);
             const diffs = compareReadings(own, ai);
             d.aiParsed = ai;
+            /* The invoice number Gemini read, where ours is missing or differs:
+               offered with a button, never put in by itself. Only a number that
+               is printed on the document (spaces aside), unless it is a scan. */
+            const aiNo = String(ai.invoiceNo || '').trim();
+            const printed = !/\d[.,]\d{2}\b/.test(d.aiText) || squashId(d.aiText).includes(squashId(aiNo));
+            d.aiInvoice = aiNo && printed && squashId(aiNo).length >= 4 && squashId(aiNo) !== squashId(d.invoiceNo) ? aiNo : '';
             const ownHas = (own.transports || []).length > 0;
             if (ownHas && !diffs.length) { d.ai = { status: 'agree' }; return; }
             if (!problems.length) {
@@ -8387,15 +9407,11 @@
             d.reading = which;
             d.error = p.transports.length ? null : (which === 'ai' ? 'Gemini vond geen kostenregels' : d.ownError);
             if (which === 'ai') {
-                const printed = !d.aiText || squashId(d.aiText).includes(squashId(p.invoiceNo));
-                if (p.invoiceNo && (!d.invoiceNo || printed)) d.invoiceNo = p.invoiceNo;
                 if (!d.creditorSeq && p.creditor) {
                     d.creditorSeq = p.creditor.seq || '';
                     d.creditorName = p.creditor.name || '';
                     d.creditorHint = `Herkend via Gemini: ${p.creditor.name}`;
                 }
-            } else if (d.ownInvoiceNo !== undefined) {
-                d.invoiceNo = d.ownInvoiceNo;
             }
             const onThisPage = tr => [tr.ref, transportName(tr)].some(v => v && pageText.includes(v));
             const anyOnPage = p.transports.some(onThisPage);
@@ -8412,6 +9428,15 @@
             const btn = (which, label) => ` <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-reading="${d.id}|${which}">${label}</button>`;
             const line = (tone, html) => `<div class="fip-hint fip-gemini"${tone ? ` style="color:var(--fip-${tone}-text)"` : ''}>✧ ${html}</div>`;
             const manual = d.reading && d.readingByHand ? ' (zelf gekozen)' : '';
+            const invoiceLine = d.aiInvoice && squashId(d.aiInvoice) !== squashId(d.invoiceNo)
+                ? line('warn', d.invoiceNo
+                    ? `Gemini leest factuurnummer <b>${esc(d.aiInvoice)}</b>, de eigen lezing ${esc(d.invoiceNo)}.`
+                      + ` <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-aiinv="${d.id}">Nummer van Gemini gebruiken</button>`
+                    : `Gemini vond factuurnummer <b>${esc(d.aiInvoice)}</b>.`
+                      + ` <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-aiinv="${d.id}">Overnemen</button>`)
+                : d.aiInvoiceTaken ? line('', `Factuurnummer van Gemini overgenomen; bij het boeken onthoudt de extensie waar het staat.`) : '';
+            return statusLine() + invoiceLine;
+            function statusLine() {
             switch (a.status) {
                 case 'pending': return line('', 'Gemini leest mee…');
                 case 'agree':   return line('', 'Gemini leest hetzelfde ✓');
@@ -8429,6 +9454,7 @@
                     ? line('warn', `Gemini's lezing staat${manual}, al klopt die niet:${list(a.problems)}` + btn('own', 'Eigen lezing gebruiken'))
                     : line('warn', `Ook Gemini kwam er niet uit:${list(a.problems)}` + (d.aiParsed && d.aiParsed.transports.length ? btn('ai', "Gemini's lezing toch gebruiken") : ''));
                 default: return '';
+            }
             }
         }
 
@@ -8587,7 +9613,7 @@
                     const spot = spotOfCell(rows, +rowEl.getAttribute('data-r'), cell);
                     if (!spot) return fipTell('Naast of boven dit nummer staat geen label om het aan te herkennen. Overslaan kan ook.');
                     invoiceSpot = spot;
-                    d.invoiceNo = readSpot(rows, spot) || cell.text.trim();
+                    d.invoiceNo = readSpot(rows, spot) || invoiceValue(cell.text);
                 }
                 step++;
                 paint();
@@ -8637,7 +9663,7 @@
             const tr = d && d.parsed.transports[parseInt(i, 10)];
             return tr ? { d, i: parseInt(i, 10), j: parseInt(j, 10), tr, line: tr.lines[parseInt(j, 10)] } : null;
         };
-        const LEDGER_CHOICES = [...new Map(Object.values(LEDGER).map(l => [l.id, l])).values()]
+        const LEDGER_CHOICES = [...new Map(LEDGER_LIST.map(l => [l.id, l])).values()]
             .sort((a, b) => a.name.localeCompare(b.name, 'nl'));
         const ledgerOptions = chosen => LEDGER_CHOICES.map(l =>
             `<option value="${l.id}" ${l.id === chosen ? 'selected' : ''}>${esc(l.id)} · ${esc(l.name)}</option>`).join('');
@@ -8903,6 +9929,12 @@
             if (del) { removeDoc(del); return; }
             const teach = e.target.getAttribute && e.target.getAttribute('data-teach');
             if (teach) { const d = docs.find(x => x.id === teach); if (d) teachLayout(d); return; }
+            const aiInv = e.target.getAttribute && e.target.getAttribute('data-aiinv');
+            if (aiInv) {
+                const d = docs.find(x => x.id === aiInv);
+                if (d && d.aiInvoice) { d.invoiceNo = d.aiInvoice; d.aiInvoice = ''; d.aiInvoiceTaken = true; renderDocs(); renderResults(); }
+                return;
+            }
             const reading = e.target.getAttribute && e.target.getAttribute('data-reading');
             if (reading) {
                 const [id, which] = reading.split('|');
@@ -8991,7 +10023,7 @@
             used.forEach(learnLedgers);
             // an invoice number typed by hand: remember where it stood
             used.forEach(d => {
-                if (!d.rows || !d.creditorSeq || !d.invoiceNo || d.invoiceNo === d.parsed.invoiceNo) return;
+                if (!d.rows || !d.creditorSeq || !d.invoiceNo || d.invoiceNo === (d.ownParsed || d.parsed).invoiceNo) return;
                 const spot = spotOfValue(d.rows, d.invoiceNo);
                 if (spot) saveInvoiceSpot(d.creditorSeq, spot, d.creditorName);
             });
@@ -9110,7 +10142,7 @@
         $('spec-text').focus();
     }
 
-    function showCostModal(callback) {
+    function showCostModal(callback, restore) {
         if (document.querySelector('.fip-overlay')) return;
 
         let prefs = {};
@@ -9125,13 +10157,15 @@
         <div class="fip-modal">
             <div class="fip-modal-head">
                 <div>
+                    ${stepsHtml(0, true)}
                     <h3>Kosten boeken — carriertemplate</h3>
                     <p>Bedragen per carrier en containertype · bron: <span id="rates-source">${esc(RATES_META.source)}</span>${RATES_META.version ? ' v' + esc(String(RATES_META.version)) : ''}</p>
                 </div>
-                <button class="fip-modal-close" id="cost-cancel" title="Sluiten (Esc)">&times;</button>
+                <button class="fip-modal-close" id="cost-cancel" title="Sluiten — je invoer blijft bewaard (Esc)">&times;</button>
             </div>
 
             <div class="fip-modal-body">
+                <div class="fip-draft" id="cost-draft" data-nosnap style="display:none;"></div>
                 <div class="fip-card">
                     <div class="fip-card-title">Zending</div>
                     <div class="fip-grid">
@@ -9329,21 +10363,658 @@
                 carrier: o.carrier, containerType: o.containerType, containers: o.containers,
                 combine: o.combine, descMode: o.descMode, setCreditor: o.setCreditor
             }));
+            const fields = modalSnapshot(costBody);
+            saveDraft('cost', fields);
             close();
-            callback(o, items);
+            callback(o, items, fields);
         });
 
         paintCharges();
+        // as on the template window: carrier and type draw the amounts, so they go back first
+        const costBody = overlay.querySelector('.fip-modal-body');
+        const kept = restore || loadDraft('cost');
+        if (kept && kept.fields) {
+            modalRestore(costBody, kept.fields, e => e.id === 'cost-carrier' || e.id === 'cost-type' || e.id === 'cost-setcreditor');
+            paintCharges();
+            modalRestore(costBody, kept.fields);
+            refresh();
+            const note = $('cost-draft');
+            note.innerHTML = `<span>↺</span><div>${restore ? 'Terug uit het overzicht — je invoer staat er nog.'
+                : `Je invoer van ${timeOf(kept.at)} voor deze zending is teruggezet.`}</div>
+                <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" id="cost-draft-reset">Opnieuw beginnen</button>`;
+            note.style.display = '';
+            $('cost-draft-reset').addEventListener('click', () => {
+                discardDraft = true;
+                clearDraft('cost');
+                close();
+                showCostModal(callback);
+            });
+        }
+        let draftTimer = null, discardDraft = false;
+        const keepDraft = () => {
+            clearTimeout(draftTimer);
+            draftTimer = setTimeout(() => saveDraft('cost', modalSnapshot(costBody)), 300);
+        };
+        overlay.addEventListener('input', keepDraft);
+        overlay.addEventListener('change', keepDraft);
+        overlay.addEventListener('fip-close', () => {
+            clearTimeout(draftTimer);
+            if (!discardDraft && overlay.isConnected) saveDraft('cost', modalSnapshot(costBody));
+        });
         $('cost-invoice').focus();
+    }
+
+    /* =========================================================================
+       CLIENT TEMPLATES FROM AN OFFER
+       -------------------------------------------------------------------------
+       A new client no longer needs a new version of the extension. Gemini
+       reads the offer (PDF) into the parts a template is made of - transport
+       per destination, documentation, fixed lines, options, coldstore and
+       terminal rates per unit, diesel - and the editor shows it all, every
+       price marked by whether it is printed in the offer's own text. Nothing
+       is kept until Opslaan. The template then sits in the client list like
+       the built-in ones, per person in chrome.storage.local; Exporteren and
+       Importeren pass it to a colleague. Without Gemini the same editor starts
+       empty, to fill in by hand.
+       ========================================================================= */
+    const CUSTOM_KEY = 'customClients';
+    let CUSTOM_CLIENTS = {};
+    const ledgerById = id => Object.values(LEDGER).find(l => l.id === String(id))
+        || LEDGER_LIST.find(l => l.id === String(id)) || LEDGER.misc;
+
+    /* Which ledger a rate in an offer books on. Offers word things the way
+       templates do, not the way invoices do, so these come first; the invoice
+       rules after them. */
+    const OFFER_LEDGER_RULES = [
+        [/uitvoer|export/i,                                                   'exportDoc'],
+        [/t1 closure|closure|afmelden t1|afmelden/i,                          'closureTransit'],
+        [/\bt1\b|transit|opslagdocument|re-?export/i,                         'transit'],
+        // "Import direct representation (incl 3 HS codes)" is the declaration, not the extra codes
+        [/direct(e)? (representation|vertegenwoordiging)|invoeraangifte|import (declaration|clearance|customs)|aangifte ten invoer/i, 'importDoc'],
+        [/hs.?code/i,                                                         'extraHsCodes'],
+        [/courier|koerier/i,                                                  'courier'],
+        [/no.?show/i,                                                         'noShow'],
+        [/cancel|annuler/i,                                                   'cancellation'],
+        [/extra stop|multishop|multi.?stop/i,                                 'extraStop'],
+        [/maasvlakte|terminal (surcharge|toeslag)|terminaltoeslag|delta|euromax|\brwg\b/i, 'trucking'],
+        [/customs inspection|douane.?inspectie|intervention customs|scan/i,   'customsInsp'],
+        // "Printing documents at the inspection point" is documentation, wherever it is done
+        [/print|documentat|license|licentie|seal|zegel|verzegel|kopie|copy/i, 'docs'],
+        [/intervention nvwa|inspection appointment|aanmelden|inspectie|keurpunt|inspection point|checkpoint/i, 'vet'],
+        [/plug.?in/i,                                                         'plugIn'],
+        [/in.?(en|and|\/|-).?(uit|out)|in- en uitslag|outtake|intake/i,       'warehouseInOut'],
+        [/overladen|crossdock|cross.?dock/i,                                  'crossdock'],
+        [/storage|opslag/i,                                                   'warehouseStorage'],
+        [/shunt|afzetten|opzetten|off and on chassis|container handling/i,    'containerHandling'],
+        [/handling/i,                                                         'handling']
+    ];
+    function offerLedger(desc) {
+        const hit = OFFER_LEDGER_RULES.find(([re, key]) => re.test(desc) && LEDGER[key]);
+        if (hit) return LEDGER[hit[1]];
+        const rule = SPEC_LEDGER_RULES.find(r => r.re.test(desc));
+        return rule ? rule.led() : LEDGER.misc;
+    }
+
+    // Every amount in a text, read the Dutch way and the English way ("12.50,-", "1.269,75", "€85", "35,-")
+    function amountsInText(text) {
+        const out = new Set();
+        (String(text || '').match(/\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,5})?/g) || []).forEach(tok => {
+            const nl = parseFloat(tok.replace(/\./g, '').replace(',', '.'));
+            const en = parseFloat(tok.replace(/,/g, ''));
+            const plain = parseFloat(tok.replace(',', '.'));
+            [nl, en, plain].forEach(v => { if (isFinite(v)) out.add(Math.round(v * 100) / 100); });
+        });
+        return out;
+    }
+
+    /* How much of a PDF's text came out as words. Some offers (Word exports
+       with subset fonts) read as "PÙî:èj1ô2eÙÙÙ" on most lines: then a price
+       not found in the text says nothing about the offer. Share of the lines
+       with text that read as words and figures. */
+    function textQuality(text) {
+        // a space some fonts leave out of their table comes through as Ù or ß
+        const lines = String(text || '').split('\n').map(l => l.replace(/[Ùß]/g, ' ').trim()).filter(l => l.length >= 3);
+        if (!lines.length) return 0;
+        const wordy = w => /^[A-Za-z0-9€$£%&()'’"“”.,:;\/+\-–—#@*!?]+$/.test(w) && (/\d/.test(w) || /[aeiouy]/i.test(w) || w.length <= 3);
+        const good = lines.filter(l => {
+            const words = l.split(/\s+/).filter(Boolean);
+            return words.filter(wordy).length >= words.length * 0.8;
+        });
+        return Math.round(good.length / lines.length * 100) / 100;
+    }
+
+    function clientFromStore(rec) {
+        const c = rec.cfg || {};
+        const nl = c.lang === 'nl';
+        const priced = (x, extra) => (x && isFinite(Number(x.price)) && x.desc ? Object.assign({ desc: x.desc, price: Number(x.price) }, extra || {}) : null);
+        return {
+            name: c.name, subtitle: c.subtitle || '', lang: nl ? 'nl' : 'en', custom: true,
+            ggb: priced(c.ggb) || { price: 0, desc: 'CHED / CVED' },
+            inspectionPoint: priced(c.inspectionPoint) || { price: 0, desc: nl ? 'Gebruik keurpunt' : 'Use of inspection point' },
+            copyChed: priced(c.copyChed, { defaultQty: 0 }),
+            afterHours: priced(c.afterHours),
+            catchCerts: false,
+            genset: priced(c.genset, { defaultChecked: false }),
+            plugin: c.plugin && priced(c.plugin) ? Object.assign(priced(c.plugin), { label: c.plugin.desc }) : null,
+            chassis: priced(c.chassis),
+            waiting: priced(c.waiting) || { price: 0, desc: nl ? 'Wachturen' : 'Waiting hours' },
+            dieselDefault: c.dieselDefault || '0%',
+            dieselIncluded: 0,
+            fixedFuelBase: 0,
+            nvwaPerKgLine: false,
+            nvwaDesc: kg => (nl ? `Netto gewicht: ${kg} kg` : `Net weight: ${kg} kg`),
+            options: (c.options || []).map(o => {
+                const ledger = ledgerById(o.ledgerId);
+                return { key: o.key, ledger, desc: o.desc, price: Number(o.price) || 0, perCtr: !!o.perCtr,
+                         fuelBase: ledger.id === LEDGER.trucking.id };
+            }),
+            debtorHints: (c.debtorHints || []).filter(Boolean),
+            extras: (c.extras || []).map(x => ({ group: x.group || (nl ? 'Overig' : 'Other'), key: x.key, ledger: ledgerById(x.ledgerId),
+                                                 desc: x.desc, price: Number(x.price) || 0, unit: x.unit || (nl ? 'stuk' : 'unit') })),
+            base: (c.base || []).map(b => ({ ledger: ledgerById(b.ledgerId), desc: b.desc, qty: 1.000, price: Number(b.price) || 0, perCtr: !!b.perCtr }))
+        };
+    }
+    function installCustomClients(map) {
+        Object.keys(CUSTOM_CLIENTS).forEach(k => { delete CLIENTS[k]; delete DESTINATIONS[k]; });
+        CUSTOM_CLIENTS = {};
+        Object.entries(map || {}).forEach(([key, rec]) => {
+            if (!rec || !rec.cfg || !rec.cfg.name || (CLIENTS[key] && !CLIENTS[key].custom)) return;
+            try {
+                CLIENTS[key] = clientFromStore(rec);
+                DESTINATIONS[key] = (rec.destinations || []).map((d, i) => ({
+                    id: d.id || `${key}_${i + 1}`, price: Number(d.price) || 0, label: d.label, desc: d.desc || d.label,
+                    foreign: !!d.foreign, fuelIncluded: !!d.fuelIncluded,
+                    maut: Number(d.maut) || 0, toll: Number(d.toll) || 0
+                }));
+                CUSTOM_CLIENTS[key] = rec;
+            } catch (e) { log('Custom client unreadable', key, e); }
+        });
+    }
+    function loadCustomClients() {
+        return new Promise(resolve => {
+            try {
+                chrome.storage.local.get([CUSTOM_KEY], d => {
+                    installCustomClients(d && d[CUSTOM_KEY]);
+                    if (Object.keys(CUSTOM_CLIENTS).length) log(`Own client templates: ${Object.keys(CUSTOM_CLIENTS).length}`);
+                    resolve();
+                });
+            } catch (e) { resolve(); }
+        });
+    }
+    function storeCustomClients() {
+        return new Promise(res => chrome.storage.local.set({ [CUSTOM_KEY]: CUSTOM_CLIENTS }, res));
+    }
+    async function saveCustomClient(key, rec) {
+        const all = Object.assign({}, CUSTOM_CLIENTS, { [key]: rec });
+        installCustomClients(all);
+        await storeCustomClients();
+        refreshClientSelector(key);
+    }
+    async function deleteCustomClient(key) {
+        const all = Object.assign({}, CUSTOM_CLIENTS);
+        delete all[key];
+        installCustomClients(all);
+        await storeCustomClients();
+        refreshClientSelector();
+    }
+    function refreshClientSelector(select) {
+        const sel = document.getElementById('template-selector');
+        if (!sel) return;
+        const keep = select || sel.value;
+        sel.innerHTML = `<option value="">Selecteer klant…</option>`
+            + Object.keys(CLIENTS).map(k => `<option value="${k}">${esc(CLIENTS[k].name)}${CLIENTS[k].custom ? ' · eigen' : ''}</option>`).join('');
+        if (CLIENTS[keep]) sel.value = keep;
+        sel.dispatchEvent(new Event('change'));
+    }
+    const slugOf = name => normalise(String(name || '')).replace(/\b(gmbh|co|kg|bv|b v|nv|ag|ltd|sa|srl|spa|inc)\b/g, ' ')
+        .replace(/[^a-z0-9]+/g, '').slice(0, 24) || 'klant';
+    function newClientKey(name) {
+        const base = `c_${slugOf(name)}`;
+        let key = base, n = 2;
+        while (CLIENTS[key]) key = `${base}${n++}`;
+        return key;
+    }
+
+    /* Gemini's reading as a template to edit. Nothing in it is trusted yet:
+       the editor marks every price against the offer's own text. */
+    function templateFromOffer(ai, fileName) {
+        const a = ai || {};
+        const nl = /^(nl|dutch|nederlands)/i.test(a.language || '');
+        const num = v => (v === null || v === undefined || v === '' || !isFinite(Number(v)) ? null : Number(v));
+        const pr = x => (x && x.description && num(x.price) !== null ? { desc: String(x.description).trim(), price: num(x.price) } : null);
+        const where = [a.clientCity, a.clientCountry].filter(Boolean).join(', ');
+        const subtitle = [where, a.offerDate ? `${nl ? 'offerte' : 'offer'} ${a.offerDate}` : '',
+                          num(a.paymentDays) ? (nl ? `betaling ${num(a.paymentDays)} dagen` : `payment ${num(a.paymentDays)} days`) : '']
+            .filter(Boolean).join(' · ');
+        const charges = (a.charges || []).filter(c => c && c.description && num(c.price) !== null);
+        const line = (c, i, prefix) => ({ key: `${prefix}${i + 1}`, desc: String(c.description).trim(), price: num(c.price),
+                                         perCtr: !!c.perContainer, ledgerId: offerLedger(c.description).id });
+        const legal = /\s*\b(gmbh\s*&\s*co\.?\s*kg|gmbh|b\.?v\.?|n\.?v\.?|ag|ltd|s\.a\.|srl|spa)\.?\s*$/i;
+        return {
+            cfg: {
+                name: String(a.clientName || '').trim(),
+                subtitle,
+                lang: nl ? 'nl' : 'en',
+                debtorHints: a.clientName ? [String(a.clientName).replace(legal, '').trim()] : [],
+                dieselDefault: num(a.dieselPercent) !== null ? `${num(a.dieselPercent)}%` : '',
+                ggb: pr(a.ched), inspectionPoint: pr(a.inspectionPoint), copyChed: pr(a.copyChed), afterHours: pr(a.afterHours),
+                waiting: pr(a.waitingHour), genset: pr(a.genset), chassis: pr(a.chassisDay), plugin: pr(a.pluginDay),
+                base: charges.filter(c => c.always).map((c, i) => line(c, i, 'b')),
+                options: charges.filter(c => !c.always).map((c, i) => line(c, i, 'o')),
+                extras: (a.perUnit || []).filter(x => x && x.description && num(x.price) !== null).map((x, i) => ({
+                    key: `x${i + 1}`, group: x.group || '', desc: String(x.description).trim(), price: num(x.price),
+                    unit: x.unit || '', ledgerId: offerLedger(x.description).id }))
+            },
+            destinations: (a.transport || []).filter(t => t && t.destination && num(t.price) !== null).map(t => ({
+                label: String(t.destination).trim(),
+                desc: (nl ? 'Transport Rotterdam terminal – ' : 'Trucking Rotterdam terminal – ') + String(t.destination).trim()
+                      + (t.condition ? ` (${t.condition})` : ''),
+                // a "TOL" for a German destination is the Maut the template bills as such
+                price: num(t.price), maut: num(t.maut) || (t.abroad ? num(t.toll) || 0 : 0), toll: t.abroad && !num(t.maut) ? 0 : num(t.toll) || 0,
+                foreign: !!t.abroad, fuelIncluded: !!t.includesFuel })),
+            netNet: (a.netNetItems || []).filter(Boolean),
+            source: { file: fileName || '', at: Date.now(), model: a._model || '' }
+        };
+    }
+
+    function geminiReadOffer(doc) {
+        return new Promise((resolve, reject) => {
+            try {
+                chrome.runtime.sendMessage({ type: 'geminiReadOffer', doc }, res => {
+                    const err = chrome.runtime.lastError;
+                    if (err) return reject(new Error(err.message));
+                    if (!res || !res.ok) return reject(new Error((res && res.error) || 'geen antwoord'));
+                    resolve(res.data);
+                });
+            } catch (e) { reject(e); }
+        });
+    }
+
+    function downloadJson(name, data) {
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+
+    /* The first window: an offer to read, or a template of your own to edit,
+       pass on or remove. */
+    function showOfferImport() {
+        if (document.querySelector('.fip-overlay')) return;
+        const overlay = document.createElement('div');
+        overlay.className = 'fip-overlay fip-root';
+        const own = () => Object.entries(CUSTOM_CLIENTS).sort((a, b) => a[1].cfg.name.localeCompare(b[1].cfg.name, 'nl'));
+        const ownList = () => own().length ? own().map(([key, rec]) => `
+            <div class="fip-ownclient" data-key="${esc(key)}">
+                <div><b>${esc(rec.cfg.name)}</b><span>${esc(rec.cfg.subtitle || '')}${rec.source && rec.source.file ? ` · ${esc(rec.source.file)}` : ''}</span></div>
+                <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-act="edit">Bewerken</button>
+                <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-act="export" title="Als bestand, om aan een collega te geven">Exporteren</button>
+                <button type="button" class="fip-btn fip-btn-danger fip-btn-sm" data-act="delete" title="Verwijderen">&times;</button>
+            </div>`).join('') : '<div class="fip-empty">Nog geen eigen klanttemplates.</div>';
+        overlay.innerHTML = `
+        <div class="fip-modal" role="dialog" aria-modal="true" style="max-width:680px;">
+            <div class="fip-modal-head">
+                <div>
+                    <h3>Klanttemplate uit offerte</h3>
+                    <p>Gemini leest de offerte; jij controleert en slaat op. Daarna staat de klant in de lijst zoals de ingebouwde.</p>
+                </div>
+                <button class="fip-modal-close" id="offer-close" title="Sluiten (Esc)">&times;</button>
+            </div>
+            <div class="fip-modal-body">
+                <div class="fip-card">
+                    <div class="fip-card-title">Offerte inlezen</div>
+                    <label class="fip-drop" id="offer-drop" style="display:block; cursor:pointer;">
+                        <input type="file" id="offer-file" accept="application/pdf,.pdf" style="display:none;">
+                        <div style="font-size:22px;">📄</div>
+                        <b>Sleep hier de offerte</b> of <span class="fip-drop-link">kies een PDF</span>
+                        <div class="fip-hint" id="offer-gemini-state"></div>
+                    </label>
+                    <div class="fip-hint" id="offer-status" style="margin-top:8px;"></div>
+                    <div style="display:flex; gap:8px; margin-top:10px;">
+                        <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" id="offer-empty">Leeg beginnen</button>
+                        <label class="fip-btn fip-btn-ghost fip-btn-sm" style="cursor:pointer;">Importeren…
+                            <input type="file" id="offer-import" accept="application/json,.json" style="display:none;"></label>
+                    </div>
+                </div>
+                <div class="fip-card">
+                    <div class="fip-card-title">Eigen klanttemplates <span class="fip-count" id="own-count">${own().length}</span></div>
+                    <div id="own-list">${ownList()}</div>
+                </div>
+            </div>
+        </div>`;
+        document.body.appendChild(overlay);
+        const $ = id => overlay.querySelector('#' + id);
+        const close = () => {
+            overlay.dispatchEvent(new Event('fip-close'));
+            if (overlay.parentNode) overlay.remove();
+            document.removeEventListener('keydown', onKey);
+        };
+        function onKey(e) { if (e.key === 'Escape') close(); }
+        document.addEventListener('keydown', onKey);
+        $('offer-close').addEventListener('click', close);
+        overlay.addEventListener('mousedown', e => { if (e.target === overlay) close(); });
+        $('offer-gemini-state').textContent = GEMINI_ON
+            ? 'Gemini staat aan: de offerte wordt meteen gelezen.'
+            : 'Gemini staat uit (Instellingen → Gemini). Je kunt wel leeg beginnen en zelf invullen.';
+        const say = (text, tone) => { const s = $('offer-status'); s.textContent = text || ''; s.style.color = tone === 'err' ? 'var(--fip-danger)' : ''; };
+        const repaint = () => { $('own-list').innerHTML = ownList(); $('own-count').textContent = own().length; };
+
+        async function readOffer(file) {
+            if (!file) return;
+            if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { say('Dat is geen PDF.', 'err'); return; }
+            if (!GEMINI_ON) { say('Gemini staat uit. Zet hem aan onder Instellingen → Gemini, of begin leeg.', 'err'); return; }
+            say(`${file.name} lezen…`);
+            try {
+                const buffer = await file.arrayBuffer();
+                let text = '';
+                try { const r = await pdfToRows(buffer.slice(0)); text = ((r.rows || r) || []).map(x => x.raw).join('\n'); } catch (e) { log('Offer text unreadable', e); }
+                const quality = textQuality(text);
+                say('✧ Gemini leest de offerte… (dat duurt meestal 10 tot 40 seconden)');
+                const ai = await geminiReadOffer({ base64: bytesToBase64(buffer), mimeType: 'application/pdf' });
+                const draft = templateFromOffer(ai, file.name);
+                if (!draft.cfg.name && !draft.destinations.length && !draft.cfg.base.length) {
+                    say('Gemini vond in dit document geen tarieven. Is het wel een offerte?', 'err');
+                    return;
+                }
+                close();
+                showClientEditor(draft, { text: quality > 0.1 ? text : '', quality, fromGemini: true });
+            } catch (e) {
+                say(`Gemini kon de offerte niet lezen: ${e.message}`, 'err');
+            }
+        }
+        $('offer-file').addEventListener('change', e => readOffer(e.target.files[0]));
+        const drop = $('offer-drop');
+        drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('is-over'); });
+        drop.addEventListener('dragleave', () => drop.classList.remove('is-over'));
+        drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('is-over'); readOffer(e.dataTransfer.files[0]); });
+        $('offer-empty').addEventListener('click', () => {
+            close();
+            showClientEditor({ cfg: { name: '', subtitle: '', lang: 'nl', debtorHints: [], base: [], options: [], extras: [] },
+                               destinations: [], source: { file: '', at: Date.now() } }, {});
+        });
+        $('offer-import').addEventListener('change', async e => {
+            const file = e.target.files[0];
+            if (!file) return;
+            try {
+                const data = JSON.parse(await file.text());
+                const list = data && data.type === 'fiton-client-template' ? (data.templates || []) : [];
+                if (!list.length || list.some(t => !t.record || !t.record.cfg || !t.record.cfg.name)) throw new Error('geen klanttemplate van deze extensie');
+                for (const t of list) {
+                    let key = t.key && /^c_[a-z0-9]+$/.test(t.key) ? t.key : newClientKey(t.record.cfg.name);
+                    if (CLIENTS[key] && !CLIENTS[key].custom) key = newClientKey(t.record.cfg.name);
+                    if (CUSTOM_CLIENTS[key]) {
+                        const go = await fipAsk({ title: 'Bestaat al', message: `${t.record.cfg.name} staat al bij je eigen templates. Vervangen door die uit het bestand?`, okLabel: 'Vervangen', cancelLabel: 'Overslaan' });
+                        if (!go) continue;
+                    }
+                    await saveCustomClient(key, t.record);
+                }
+                repaint();
+                say(`${list.length} template(s) uit ${file.name} gelezen.`);
+            } catch (err) { say(`Niet geïmporteerd: ${err.message}`, 'err'); }
+            e.target.value = '';
+        });
+        $('own-list').addEventListener('click', async e => {
+            const btn = e.target.closest('[data-act]');
+            if (!btn) return;
+            const key = btn.closest('[data-key]').dataset.key;
+            const rec = CUSTOM_CLIENTS[key];
+            if (!rec) return;
+            if (btn.dataset.act === 'edit') { close(); showClientEditor(JSON.parse(JSON.stringify(rec)), { key }); }
+            if (btn.dataset.act === 'export') {
+                downloadJson(`klanttemplate-${slugOf(rec.cfg.name)}.json`, { type: 'fiton-client-template', version: 1, templates: [{ key, record: rec }] });
+            }
+            if (btn.dataset.act === 'delete') {
+                const go = await fipAsk({ title: 'Template verwijderen?', message: `${rec.cfg.name} verdwijnt uit de klantenlijst. Exporteer hem eerst als je hem wilt bewaren.`, okLabel: 'Verwijderen', cancelLabel: 'Annuleren', tone: 'danger' });
+                if (!go) return;
+                await deleteCustomClient(key);
+                repaint();
+            }
+        });
+    }
+
+    /* The editor: everything a template is made of, each price checked against
+       the offer when there is one. */
+    function showClientEditor(draft, opts) {
+        if (document.querySelector('.fip-overlay')) return;
+        const o = opts || {};
+        const c = draft.cfg;
+        const printed = o.text ? amountsInText(o.text) : null;
+        // with only part of the text readable, a price not found in it is unknown, not wrong
+        const partial = printed && (o.quality === undefined ? false : o.quality < 0.85);
+        const ledgerChoices = [...new Map(LEDGER_LIST.map(l => [l.id, l])).values()].sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+        const ledgerSel = id => `<select data-f="ledgerId">${ledgerChoices.map(l => `<option value="${l.id}" ${l.id === String(id) ? 'selected' : ''}>${esc(l.name)} · ${l.id}</option>`).join('')}</select>`;
+        const v = x => (x === null || x === undefined ? '' : esc(String(x)));
+        const price = (val, extra) => `<span class="fip-pricecell"><input type="number" step="0.01" min="0" data-f="price" value="${v(val)}" ${extra || ''}><i class="fip-printed"></i></span>`;
+        const del = '<button type="button" class="fip-row-del" data-del title="Regel verwijderen">&times;</button>';
+        const destRow = d => `<tr data-row="dest">
+            <td><input data-f="label" value="${v(d.label)}" placeholder="Bijv. Venlo"></td>
+            <td><input data-f="desc" value="${v(d.desc)}"></td>
+            <td class="num">${price(d.price)}</td>
+            <td class="num"><input type="number" step="0.01" min="0" data-f="maut" value="${d.maut ? v(d.maut) : ''}" placeholder="0"></td>
+            <td class="num"><input type="number" step="0.01" min="0" data-f="toll" value="${d.toll ? v(d.toll) : ''}" placeholder="0"></td>
+            <td class="ctr"><input type="checkbox" data-f="foreign" ${d.foreign ? 'checked' : ''} title="Buitenland"></td>
+            <td class="ctr"><input type="checkbox" data-f="fuelIncluded" ${d.fuelIncluded ? 'checked' : ''} title="Diesel zit in de prijs"></td>
+            <td>${del}</td></tr>`;
+        const lineRow = (kind, l) => `<tr data-row="${kind}">
+            <td><input data-f="desc" value="${v(l.desc)}"></td>
+            <td class="num">${price(l.price)}</td>
+            <td class="ctr"><input type="checkbox" data-f="perCtr" ${l.perCtr ? 'checked' : ''} title="Per container"></td>
+            <td>${ledgerSel(l.ledgerId || offerLedger(l.desc || '').id)}</td>
+            <td>${del}</td></tr>`;
+        const unitRow = x => `<tr data-row="extra">
+            <td><input data-f="group" value="${v(x.group)}" placeholder="Bijv. Frigocare"></td>
+            <td><input data-f="desc" value="${v(x.desc)}"></td>
+            <td class="num">${price(x.price)}</td>
+            <td><input data-f="unit" value="${v(x.unit)}" placeholder="pallet, dag…" style="width:80px;"></td>
+            <td>${ledgerSel(x.ledgerId || offerLedger(x.desc || '').id)}</td>
+            <td>${del}</td></tr>`;
+        const DOC_FIELDS = [
+            ['ggb', 'GGB / CHED per certificaat', 'CHED / CVED'],
+            ['inspectionPoint', 'Gebruik keurpunt', c.lang === 'nl' ? 'Gebruik keurpunt' : 'Use of inspection point'],
+            ['copyChed', 'Kopie CHED (optioneel)', c.lang === 'nl' ? 'Kopie GGB / CVED' : 'Copy CHED / CVED'],
+            ['afterHours', 'Keurpunt na 17:00 (optioneel)', c.lang === 'nl' ? 'Toeslag keurpunt na 17:00 uur' : 'Inspection point after 17:00 hrs'],
+            ['waiting', 'Wachtuur', c.lang === 'nl' ? 'Wachturen' : 'Waiting hours'],
+            ['genset', 'Gen-set (optioneel)', 'Gen-Set'],
+            ['chassis', 'Chassishuur per dag (optioneel)', c.lang === 'nl' ? 'Chassishuur per dag' : 'Chassis rental per day'],
+            ['plugin', 'Plug-in per dag coldstore (optioneel)', 'Plug-in']
+        ];
+        const docRow = ([key, label, fallback]) => {
+            const x = c[key] || {};
+            return `<div class="fip-field fip-docfield" data-doc="${key}">
+                <label>${esc(label)}</label>
+                <div class="fip-docpair"><input type="text" data-f="desc" value="${v(x.desc)}" placeholder="${esc(fallback)}">${price(x.price, 'placeholder="—"')}</div>
+            </div>`;
+        };
+        const table = (id, heads, rows, addLabel) => `
+            <table class="fip-table fip-ed-table" id="${id}"><thead><tr>${heads.map(h => `<th class="${h[1] || ''}">${h[0]}</th>`).join('')}</tr></thead>
+            <tbody>${rows}</tbody></table>
+            <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-add="${id}">+ ${addLabel}</button>`;
+
+        const overlay = document.createElement('div');
+        overlay.className = 'fip-overlay fip-root';
+        overlay.innerHTML = `
+        <div class="fip-modal fip-modal-wide" role="dialog" aria-modal="true">
+            <div class="fip-modal-head">
+                <div>
+                    <h3>${o.key ? 'Klanttemplate bewerken' : 'Nieuwe klanttemplate'}</h3>
+                    <p>${o.fromGemini ? `✧ Gelezen door Gemini${draft.source && draft.source.file ? ` uit ${esc(draft.source.file)}` : ''} — controleer alles, vooral wat met ⚠ gemarkeerd is.` : 'Vul de tarieven uit de offerte in.'}</p>
+                </div>
+                <button class="fip-modal-close" id="ed-cancel" title="Sluiten (Esc)">&times;</button>
+            </div>
+            <div class="fip-modal-body">
+                ${printed ? `<div class="fip-banner fip-banner-quiet"><span>✓</span><div>Elke prijs is vergeleken met de tekst van de offerte: <b>✓</b> staat erin, ${partial
+                    ? `<b>?</b> niet gevonden — de tekst van deze PDF is maar voor ${Math.round(o.quality * 100)}% leesbaar, dus die zelf nakijken.`
+                    : '<b>⚠</b> niet gevonden — die zelf nakijken.'}</div></div>` : o.fromGemini ? `<div class="fip-banner"><span>⚠</span><div>De offerte heeft geen leesbare tekst (scan?): de prijzen konden niet worden nagekeken. Controleer ze allemaal met de offerte ernaast.</div></div>` : ''}
+                ${draft.netNet && draft.netNet.length ? `<div class="fip-banner fip-banner-quiet"><span>ⓘ</span><div>Volgens nacalculatie (geen vast bedrag, zit al in het template als "net net per outlay"): ${draft.netNet.map(esc).join(', ')}</div></div>` : ''}
+                <div class="fip-card">
+                    <div class="fip-card-title">Klant</div>
+                    <div class="fip-grid">
+                        <div class="fip-field"><label>Naam (zoals debiteur in FitOn)</label><input type="text" id="ed-name" value="${v(c.name)}" placeholder="Bijv. Vossko GmbH & Co. KG"></div>
+                        <div class="fip-field"><label>Onderschrift</label><input type="text" id="ed-subtitle" value="${v(c.subtitle)}" placeholder="Plaats, land · offerte datum · betaling"></div>
+                        <div class="fip-field"><label>Taal van de regels</label><select id="ed-lang"><option value="nl" ${c.lang === 'nl' ? 'selected' : ''}>Nederlands</option><option value="en" ${c.lang !== 'nl' ? 'selected' : ''}>Engels</option></select></div>
+                        <div class="fip-field"><label>Dieseltoeslag</label><input type="text" id="ed-diesel" value="${v(c.dieselDefault)}" placeholder="bijv. 20%"><div class="fip-hint">Over de transportprijs, aan te passen per rit</div></div>
+                        <div class="fip-field" style="grid-column:1/-1;"><label>Herkennen aan (debiteur op de pagina, komma's ertussen)</label><input type="text" id="ed-hints" value="${v((c.debtorHints || []).join(', '))}"></div>
+                    </div>
+                </div>
+                <div class="fip-card">
+                    <div class="fip-card-title">Transport per bestemming <span class="fip-count" data-count="ed-dest"></span></div>
+                    ${table('ed-dest', [['Bestemming'], ['Omschrijving op de factuur'], ['Prijs', 'num'], ['Maut', 'num'], ['Tol', 'num'], ['Buitenl.', 'ctr'], ['Incl. diesel', 'ctr'], ['']],
+                            (draft.destinations || []).map(destRow).join(''), 'bestemming')}
+                </div>
+                <div class="fip-card">
+                    <div class="fip-card-title">Documentatie, keurpunt &amp; uren</div>
+                    <div class="fip-docgrid">${DOC_FIELDS.map(docRow).join('')}</div>
+                    <div class="fip-hint">Leeg = staat niet in de offerte. NVWA (per kg, min/max) rekent de extensie zelf.</div>
+                </div>
+                <div class="fip-card">
+                    <div class="fip-card-title">Vaste regels — op elke zending <span class="fip-count" data-count="ed-base"></span></div>
+                    ${table('ed-base', [['Omschrijving'], ['Prijs', 'num'], ['Per ctr', 'ctr'], ['Grootboek'], ['']], (c.base || []).map(l => lineRow('base', l)).join(''), 'vaste regel')}
+                </div>
+                <div class="fip-card">
+                    <div class="fip-card-title">Opties — alleen als van toepassing <span class="fip-count" data-count="ed-opt"></span></div>
+                    ${table('ed-opt', [['Omschrijving'], ['Prijs', 'num'], ['Per ctr', 'ctr'], ['Grootboek'], ['']], (c.options || []).map(l => lineRow('opt', l)).join(''), 'optie')}
+                </div>
+                <div class="fip-card">
+                    <div class="fip-card-title">Coldstore &amp; terminal — per eenheid <span class="fip-count" data-count="ed-extra"></span></div>
+                    ${table('ed-extra', [['Groep'], ['Omschrijving'], ['Prijs', 'num'], ['Per'], ['Grootboek'], ['']], (c.extras || []).map(unitRow).join(''), 'tarief per eenheid')}
+                </div>
+            </div>
+            <div class="fip-modal-foot">
+                <div class="fip-foot-total"><span id="ed-summary"></span><strong id="ed-check"></strong></div>
+                <button type="button" class="fip-btn fip-btn-ghost" id="ed-back">${o.key ? 'Annuleren' : '← Andere offerte'}</button>
+                <button type="button" class="fip-btn fip-btn-primary" id="ed-save">Opslaan</button>
+            </div>
+        </div>`;
+        document.body.appendChild(overlay);
+        enableModalResize(overlay, 'fiton_modal_size_offer');
+        const $ = id => overlay.querySelector('#' + id);
+        let dirty = false;
+
+        const close = () => {
+            overlay.dispatchEvent(new Event('fip-close'));
+            if (overlay.parentNode) overlay.remove();
+            document.removeEventListener('keydown', onKey);
+        };
+        const leave = async () => {
+            if (dirty || (o.fromGemini && !o.key)) {
+                document.removeEventListener('keydown', onKey);
+                const go = await fipAsk({ title: 'Niet opgeslagen', message: 'Deze template is nog niet opgeslagen. Weggooien?', okLabel: 'Weggooien', cancelLabel: 'Terug', tone: 'danger' });
+                document.addEventListener('keydown', onKey);
+                if (!go) return false;
+            }
+            close();
+            return true;
+        };
+        function onKey(e) { if (e.key === 'Escape') leave(); }
+        document.addEventListener('keydown', onKey);
+        $('ed-cancel').addEventListener('click', leave);
+        $('ed-back').addEventListener('click', async () => { if (await leave() && !o.key) showOfferImport(); });
+
+        // ✓ printed in the offer, ⚠ not found in it
+        function mark() {
+            let found = 0, missing = 0;
+            overlay.querySelectorAll('.fip-pricecell').forEach(cell => {
+                const inp = cell.querySelector('input'); const i = cell.querySelector('.fip-printed');
+                const val = parseFloat(inp.value);
+                if (!printed || inp.value === '' || !isFinite(val)) { i.textContent = ''; i.className = 'fip-printed'; i.title = ''; return; }
+                const ok = printed.has(Math.round(val * 100) / 100);
+                ok ? found++ : missing++;
+                i.textContent = ok ? '✓' : partial ? '?' : '⚠';
+                i.className = 'fip-printed ' + (ok ? 'is-ok' : partial ? 'is-unknown' : 'is-warn');
+                i.title = ok ? 'Staat in de offerte' : partial ? 'Niet gevonden in het leesbare deel van de offerte - nakijken'
+                             : 'Dit bedrag staat niet in de tekst van de offerte - nakijken';
+            });
+            overlay.querySelectorAll('[data-count]').forEach(n => { n.textContent = overlay.querySelectorAll(`#${n.dataset.count} tbody tr`).length; });
+            const dests = overlay.querySelectorAll('#ed-dest tbody tr').length;
+            $('ed-summary').textContent = `${dests} bestemming(en) · ${overlay.querySelectorAll('#ed-base tbody tr, #ed-opt tbody tr, #ed-extra tbody tr').length} tarieven`;
+            $('ed-check').textContent = !printed ? '' : !missing ? `✓ alle ${found} prijzen staan in de offerte`
+                : partial ? `✓ ${found} gevonden · ? ${missing} niet na te kijken` : `⚠ ${missing} prijs/prijzen niet in de offerte`;
+            $('ed-check').style.color = missing ? 'var(--fip-warn-text)' : 'var(--fip-ok)';
+        }
+        overlay.addEventListener('input', () => { dirty = true; mark(); });
+        overlay.addEventListener('change', () => { dirty = true; });
+        overlay.addEventListener('click', e => {
+            const d = e.target.closest('[data-del]');
+            if (d) { d.closest('tr').remove(); dirty = true; mark(); return; }
+            const add = e.target.closest('[data-add]');
+            if (!add) return;
+            const tb = overlay.querySelector(`#${add.dataset.add} tbody`);
+            const html = add.dataset.add === 'ed-dest' ? destRow({}) : add.dataset.add === 'ed-extra' ? unitRow({}) : lineRow(add.dataset.add === 'ed-base' ? 'base' : 'opt', {});
+            tb.insertAdjacentHTML('beforeend', html);
+            const first = tb.lastElementChild.querySelector('input');
+            if (first) first.focus();
+            dirty = true; mark();
+        });
+
+        function collect() {
+            const rows = id => [...overlay.querySelectorAll(`#${id} tbody tr`)].map(tr => {
+                const r = {};
+                tr.querySelectorAll('[data-f]').forEach(f => { r[f.dataset.f] = f.type === 'checkbox' ? f.checked : f.value.trim(); });
+                return r;
+            });
+            const n = x => (x === '' || x === undefined || !isFinite(parseFloat(x)) ? null : Math.round(parseFloat(x) * 100) / 100);
+            const lang = $('ed-lang').value;
+            const cfg = { name: $('ed-name').value.trim(), subtitle: $('ed-subtitle').value.trim(), lang,
+                          debtorHints: $('ed-hints').value.split(',').map(s => s.trim()).filter(Boolean),
+                          dieselDefault: (() => { const d = $('ed-diesel').value.trim(); return d ? (/%$/.test(d) ? d : `${d}%`) : '0%'; })() };
+            overlay.querySelectorAll('[data-doc]').forEach(f => {
+                const desc = f.querySelector('[data-f="desc"]').value.trim() || f.querySelector('[data-f="desc"]').placeholder;
+                const p = n(f.querySelector('[data-f="price"]').value);
+                cfg[f.dataset.doc] = p === null ? null : { desc, price: p };
+            });
+            cfg.base = rows('ed-base').filter(r => r.desc && n(r.price) !== null).map((r, i) => ({ key: `b${i + 1}`, desc: r.desc, price: n(r.price), perCtr: !!r.perCtr, ledgerId: r.ledgerId }));
+            cfg.options = rows('ed-opt').filter(r => r.desc && n(r.price) !== null).map((r, i) => ({ key: `o${i + 1}`, desc: r.desc, price: n(r.price), perCtr: !!r.perCtr, ledgerId: r.ledgerId }));
+            cfg.extras = rows('ed-extra').filter(r => r.desc && n(r.price) !== null).map((r, i) => ({ key: `x${i + 1}`, group: r.group, desc: r.desc, price: n(r.price), unit: r.unit, ledgerId: r.ledgerId }));
+            const destinations = rows('ed-dest').filter(r => r.label && n(r.price) !== null).map((r, i) => ({
+                id: `d${i + 1}`, label: r.label, desc: r.desc || r.label, price: n(r.price), maut: n(r.maut) || 0, toll: n(r.toll) || 0,
+                foreign: !!r.foreign, fuelIncluded: !!r.fuelIncluded }));
+            return { cfg, destinations, source: draft.source || { at: Date.now() } };
+        }
+
+        $('ed-save').addEventListener('click', async () => {
+            const rec = collect();
+            const problems = [];
+            if (!rec.cfg.name) problems.push('een naam');
+            if (!rec.destinations.length) problems.push('minstens één bestemming met prijs (het template begint bij de rit)');
+            if (problems.length) { await fipTell(`Nog nodig: ${problems.join(' en ')}.`, 'Opslaan'); return; }
+            const warn = [];
+            if (!rec.cfg.ggb) warn.push('geen prijs voor GGB / CHED');
+            if (!rec.cfg.inspectionPoint) warn.push('geen prijs voor gebruik keurpunt');
+            const missing = overlay.querySelectorAll('.fip-printed.is-warn').length;
+            if (missing) warn.push(`${missing} prijs/prijzen staan niet in de tekst van de offerte`);
+            const unknown = overlay.querySelectorAll('.fip-printed.is-unknown').length;
+            if (unknown) warn.push(`${unknown} prijs/prijzen konden niet worden nagekeken`);
+            if (warn.length) {
+                document.removeEventListener('keydown', onKey);
+                const go = await fipAsk({ title: 'Toch opslaan?', message: `Let op: ${warn.join('; ')}.\n\nJe kunt de template later nog bewerken.`, okLabel: 'Opslaan', cancelLabel: 'Terug' });
+                document.addEventListener('keydown', onKey);
+                if (!go) return;
+            }
+            rec.source = Object.assign({}, rec.source, { savedAt: Date.now() });
+            const key = o.key || newClientKey(rec.cfg.name);
+            await saveCustomClient(key, rec);
+            close();
+            panelMessage(`Klanttemplate "${rec.cfg.name}" opgeslagen — hij staat in de klantenlijst. Start template om hem te gebruiken.`, 'ok');
+        });
+        mark();
+        addSectionNav(overlay);
+        const first = $('ed-name');
+        if (first && !first.value) first.focus();
     }
 
     /* =========================================================================
        PREVIEW MODAL
        ========================================================================= */
 
-    function showPreview(templateType, items, warnings, onConfirm) {
+    function showPreview(templateType, items, warnings, onConfirm, opts) {
         if (document.querySelector('.fip-overlay')) return;
-        const cfg = CLIENTS[templateType];
+        const onBack = opts && opts.onBack;
+        let edited = false;
+        // cost lines need no client: then the screen is in Dutch and names none
+        const cfg = CLIENTS[templateType] || { lang: 'nl', name: MODE === 'cost' ? 'Kosten' : '' };
         const nl = cfg.lang === 'nl';
         const t = (a, b) => (nl ? a : b);
 
@@ -9354,13 +11025,25 @@
         const lineTotal = r => r.qty * r.price;
         const grandTotal = () => rows.reduce((sum, r) => sum + lineTotal(r), 0);
 
+        /* The ledger can be changed here, from FitOn's list as the extension
+           knows it (Grootboeken verversen keeps that list current). */
+        const ledgerChoices = [...new Map(LEDGER_LIST.map(l => [l.id, l])).values()]
+            .sort((a, b) => a.name.localeCompare(b.name, 'nl'));
+        const ledgerSelect = r => {
+            const known = ledgerChoices.some(l => l.id === String(r.ledgerId));
+            return `<select class="fip-cell fip-cell-ledger" data-field="ledger" title="${t('Grootboek', 'Ledger')}">
+                ${known ? '' : `<option value="${esc(String(r.ledgerId))}" selected>${esc(r.ledgerName)}</option>`}
+                ${ledgerChoices.map(l => `<option value="${l.id}" ${l.id === String(r.ledgerId) ? 'selected' : ''}>${esc(l.name)} · ${l.id}</option>`).join('')}
+            </select>`;
+        };
+
         function rowHtml(r, idx) {
             return `
             <tr data-idx="${idx}" class="${r.price < 0 ? 'fip-credit' : ''}">
                 <td class="fip-rownum">${idx + 1}</td>
                 <td>
-                    <input class="fip-cell fip-cell-desc" data-field="desc" value="${esc(r.desc || '')}">
-                    <div class="fip-ledger">${esc(r.ledgerName)}${r.isOutlay ? ' · <span class="fip-tag">outlay</span>' : ''}</div>
+                    <textarea class="fip-cell fip-cell-desc" data-field="desc" rows="1" maxlength="256">${esc(r.desc || '')}</textarea>
+                    <div class="fip-ledger">${ledgerSelect(r)}${r.isOutlay ? ' <span class="fip-tag">outlay</span>' : ''}</div>
                 </td>
                 <td class="num"><input class="fip-cell fip-cell-num" data-field="qty" type="number" step="0.001" value="${r.qty}"></td>
                 <td class="num"><input class="fip-cell fip-cell-num" data-field="price" type="number" step="0.01" value="${r.price}"></td>
@@ -9389,6 +11072,7 @@
         <div class="fip-modal">
             <div class="fip-modal-head">
                 <div>
+                    ${stepsHtml(1, nl)}
                     <h3>${MODE === 'cost' ? t('Controleer kostenregels', 'Review cost lines') : t('Controleer factuurregels', 'Review invoice lines')}</h3>
                     <p>${esc(cfg.name)} · <span id="preview-count">${rows.length}</span> ${t('regels', 'lines')} · ${CURRENCY_CODE} ·
                        ${t('velden zijn aanpasbaar', 'fields are editable')}</p>
@@ -9418,7 +11102,7 @@
                 </div>
                 ${MODE === 'cost' ? `<button type="button" class="fip-btn fip-btn-ghost" id="preview-zero">${t('Prijzen leegmaken', 'Clear prices')}</button>` : ''}
                 <button type="button" class="fip-btn fip-btn-ghost" id="preview-copy">${t('Kopieer', 'Copy')}</button>
-                <button type="button" class="fip-btn fip-btn-ghost" id="preview-back">${t('Terug', 'Back')}</button>
+                <button type="button" class="fip-btn fip-btn-ghost" id="preview-back" title="${onBack ? t('Terug naar het invulscherm, met je invoer', 'Back to the form, with your input') : ''}">${onBack ? '← ' : ''}${t('Terug', 'Back')}</button>
                 <button type="button" class="fip-btn fip-btn-primary" id="preview-confirm">${t('Boek regels', 'Book lines')}</button>
             </div>
         </div>`;
@@ -9443,13 +11127,24 @@
             overlay.querySelector('#preview-count').textContent = live().length;
         }
 
+        // a description shows whole: the box grows with its text
+        const fit = ta => { ta.style.height = 'auto'; ta.style.height = `${ta.scrollHeight + 2}px`; };
+        overlay.querySelectorAll('.fip-cell-desc').forEach(fit);
+        overlay.addEventListener('change', e => {
+            const sel = e.target.closest('.fip-cell-ledger');
+            if (!sel) return;
+            const r = rows[parseInt(sel.closest('tr[data-idx]').getAttribute('data-idx'), 10)];
+            const l = ledgerChoices.find(x => x.id === sel.value);
+            if (l) { r.ledgerId = l.id; r.ledgerName = l.name; edited = true; }
+        });
         overlay.addEventListener('input', e => {
             const cell = e.target.closest('.fip-cell');
-            if (!cell) return;
+            if (!cell || cell.classList.contains('fip-cell-ledger')) return;
+            edited = true;
             const tr = cell.closest('tr[data-idx]');
             const r = rows[parseInt(tr.getAttribute('data-idx'), 10)];
             const field = cell.getAttribute('data-field');
-            if (field === 'desc') r.desc = cell.value;
+            if (field === 'desc') { r.desc = cell.value; fit(cell); }
             else {
                 const v = parseFloat(cell.value);
                 r[field] = isNaN(v) ? 0 : v;
@@ -9463,7 +11158,9 @@
             const tr = del.closest('tr[data-idx]');
             const r = rows[parseInt(tr.getAttribute('data-idx'), 10)];
             r.removed = !r.removed;
+            edited = true;
             del.innerHTML = r.removed ? '&#8630;' : '&times;';
+            del.title = r.removed ? t('Regel terugzetten', 'Put the line back') : t('Regel verwijderen', 'Remove line');
             refresh();
         });
 
@@ -9488,7 +11185,24 @@
         }
 
         overlay.querySelector('#preview-close').addEventListener('click', close);
-        overlay.querySelector('#preview-back').addEventListener('click', close);
+        overlay.querySelector('#preview-back').addEventListener('click', async () => {
+            if (!onBack) { close(); return; }
+            /* The lines are made again from the window, so what was changed here
+               goes. Said before it happens, not after. */
+            if (edited) {
+                document.removeEventListener('keydown', onKey);
+                const go = await fipAsk({
+                    title: t('Terug naar het invulscherm?', 'Back to the form?'),
+                    message: t('Wat je hier in de regels hebt aangepast (omschrijving, aantal, prijs, grootboek, verwijderd) gaat verloren: de regels worden opnieuw gemaakt uit het invulscherm. Je invoer daar blijft staan.',
+                               'What you changed in these lines here (description, quantity, price, ledger, removed) is lost: the lines are made again from the form. Your input there stays.'),
+                    okLabel: t('Terug', 'Back'), cancelLabel: t('Blijven', 'Stay')
+                });
+                document.addEventListener('keydown', onKey);
+                if (!go) return;
+            }
+            close();
+            onBack();
+        });
         overlay.querySelector('#preview-confirm').addEventListener('click', () => {
             const final = live().map(r => ({
                 ledgerId: r.ledgerId, ledgerName: r.ledgerName, desc: r.desc,
@@ -9907,7 +11621,17 @@
                 }, tp.saveWait, 120);
 
                 if (!saved && pageIsLeaving()) { isProcessing = false; return; }
-                if (!saved && getSavedRowCount() !== null) {
+                /* FitOn answering Create with the saved record (Apply Changes,
+                   Create Next) has saved it, whatever a count says. And a list
+                   that holds fewer rows after Create than before is not this
+                   run's list: booking the line again on its word would book it
+                   twice. From here on the count is not trusted. */
+                const countNow = getSavedRowCount();
+                const onSavedRecord = !getCreateButton() && !!getCreateNextButton() && isEditForm();
+                if (!saved && (onSavedRecord || (countNow !== null && countNow < state.rowsBefore))) {
+                    log(`Count did not rise (${state.rowsBefore} -> ${countNow}) but ${onSavedRecord ? 'the saved record is shown' : 'the count went down'} - taken as saved, count no longer used`);
+                    state.countUnsure = true;
+                } else if (!saved && countNow !== null) {
                     state.saveRetries = (state.saveRetries || 0) + 1;
                     log(`Line did not save (list still at ${getSavedRowCount()} rows) - retrying`);
 
@@ -9939,10 +11663,15 @@
             }
 
             // --- drift guard: the queue must never run ahead of the list ---
-            const rowsNow = getSavedRowCount();
+            const rowsNow = state.countUnsure ? null : getSavedRowCount();
             if (rowsNow !== null && state.rowsAtStart !== null && state.rowsAtStart !== undefined) {
                 const booked = rowsNow - state.rowsAtStart;
-                if (state.currentIndex - booked > 1) {
+                if (booked < 0) {
+                    // fewer rows than at the start: this count is some other list's
+                    log(`Row count below the start (${rowsNow} < ${state.rowsAtStart}) - count no longer used`);
+                    state.countUnsure = true;
+                    localStorage.setItem('fiton_automation_queue', JSON.stringify(state));
+                } else if (state.currentIndex - booked > 1) {
                     isProcessing = false;
                     setStatus('Gestopt: teller liep vooruit op de lijst', 'error', pct);
                     finishRun(state, 'error',
@@ -10008,7 +11737,7 @@
 
         // --- run complete: verify against the list before declaring success ---
         if (state.currentIndex >= state.items.length) {
-            const rowsNow = getSavedRowCount();
+            const rowsNow = state.countUnsure ? null : getSavedRowCount();
             const booked = (rowsNow !== null && state.rowsAtStart !== null && state.rowsAtStart !== undefined)
                 ? rowsNow - state.rowsAtStart : null;
             /* Beyond the counter: which lines are there. A line FitOn refused
@@ -10104,7 +11833,7 @@
             return;
         }
 
-        const rowsBefore = getSavedRowCount();
+        const rowsBefore = state.countUnsure ? null : getSavedRowCount();
         state.currentIndex++;
         state.waitingForCreateNext = true;
         state.createNextRetries = 0;
@@ -10196,6 +11925,7 @@
                 <span class="fip-dot"></span>
                 <span class="fip-panel-title">Factuurregels</span>
                 <span class="fip-ver" id="fip-ver">v${VERSION} · ${CURRENCY_CODE}</span>
+                <button class="fip-collapse" id="fip-theme" title="Thema">◐</button>
                 <button class="fip-collapse" id="fip-collapse" title="In-/uitklappen">−</button>
             </div>
             <div class="fip-panel-body">
@@ -10206,8 +11936,10 @@
                 <span class="fip-label">Klant</span>
                 <select id="template-selector">
                     <option value="">Selecteer klant…</option>
-                    ${Object.keys(CLIENTS).map(k => `<option value="${k}">${esc(CLIENTS[k].name)}</option>`).join('')}
+                    ${Object.keys(CLIENTS).map(k => `<option value="${k}">${esc(CLIENTS[k].name)}${CLIENTS[k].custom ? ' · eigen' : ''}</option>`).join('')}
                 </select>
+                <button type="button" class="fip-linkbtn" id="offer-client-btn" title="Een klanttemplate maken uit een offerte (met Gemini) of zelf invullen">+ Nieuwe klant uit offerte</button>
+                <div class="fip-detected is-quiet fip-draft-hint" id="fip-draft-hint" style="display:none;"></div>
                 <div class="fip-update" id="fip-update" style="display:none;"></div>
                 <div class="fip-detected" id="fip-detected" style="display:none;"></div>
                 <div class="fip-detected is-quiet" id="fip-pagehint" style="display:none;"></div>
@@ -10224,6 +11956,7 @@
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="spec-import-btn" style="margin-top:6px; display:none;">Facturen inlezen</button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="report-btn" style="margin-top:6px; display:none;">Laatste rapport</button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="cred-refresh-btn" style="margin-top:6px; display:none;">Crediteuren verversen</button>
+                <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="ledger-refresh-btn" style="margin-top:6px; display:none;">Grootboeken verversen</button>
                 <button class="fip-btn fip-btn-ghost fip-btn-block fip-btn-sm" id="learn-fields-btn" style="margin-top:6px;">Velden leren</button>
                 <div class="fip-message" id="fip-message" style="display:none;"></div>
                 <div class="fip-status">
@@ -10310,6 +12043,32 @@
         }
         selector.addEventListener('change', clearPanelMessage);
 
+        /* ---- input kept on this shipment, waiting for the template window ---- */
+        function refreshDraftHint() {
+            const hint = document.getElementById('fip-draft-hint');
+            if (!hint) return;
+            const name = MODE === 'cost' ? 'cost' : selector.value;
+            const d = name && pageKind() === 'entry' ? loadDraft(name) : null;
+            hint.textContent = d ? `↺ Bewaarde invoer van ${timeOf(d.at)} voor deze zending — Start template zet hem terug` : '';
+            hint.style.display = d ? 'flex' : 'none';
+        }
+        selector.addEventListener('change', refreshDraftHint);
+        container.addEventListener('mouseenter', refreshDraftHint);
+        setInterval(refreshDraftHint, 2000);
+        refreshDraftHint();
+
+        const offerBtn = document.getElementById('offer-client-btn');
+        if (offerBtn) offerBtn.addEventListener('click', () => { clearPanelMessage(); showOfferImport(); });
+
+        const themeBtn = document.getElementById('fip-theme');
+        if (themeBtn) themeBtn.addEventListener('click', () => {
+            const next = THEMES[(THEMES.indexOf(themePref()) + 1) % THEMES.length];
+            try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+            applyTheme();
+        });
+        applyTheme();
+        setTimeout(applyTheme, 1500);       // FitOn may paint its theme after we are in
+
         /* ---- resume an interrupted run ---- */
         function refreshResume() {
             const btn = document.getElementById('resume-btn');
@@ -10371,22 +12130,27 @@
                 processQueue();
             };
 
+            // the review screen leads back to the window, with everything still filled in
             if (MODE === 'cost') {
-                showCostModal((opts, items) => {
+                const openCost = restore => showCostModal((opts, items, fields) => {
                     const warnings = [];
                     if (!opts.invoiceNo) warnings.push('Geen factuurnummer ingevuld — de omschrijving valt terug op de kostensoort.');
                     if (opts.combine) warnings.push('Alle kosten staan op één THC-regel; controleer of dat klopt met de carrierfactuur.');
                     if (!items.some(i => i.creditorSeq)) warnings.push('De crediteur wordt niet automatisch ingesteld — controleer dat de juiste crediteur openstaat.');
-                    showPreview(selected, items, warnings, startRun);
-                });
+                    showPreview(selected, items, warnings, finalItems => { clearDraft('cost'); startRun(finalItems); },
+                                { onBack: () => openCost({ fields }) });
+                }, restore);
+                openCost();
                 return;
             }
 
-            showConfigModal(selected, opts => {
+            const openTemplate = restore => showConfigModal(selected, (opts, fields) => {
                 const items = buildItemsList(selected, opts);
                 const warnings = validate(selected, opts, items);
-                showPreview(selected, items, warnings, startRun);
-            });
+                showPreview(selected, items, warnings, finalItems => { clearDraft(selected); startRun(finalItems); },
+                            { onBack: () => openTemplate({ fields }) });
+            }, restore);
+            openTemplate();
         });
 
         /* ---- expected costs: reserved from what the shipment says ---- */
@@ -10462,6 +12226,7 @@
         function paintMode() {
             const kind = pageKind();
             const isEntry = kind === 'entry';
+            refreshDraftHint();
 
             // On Search or a shipment there is no line form, so only the parts
             // that make sense there are shown.
@@ -10488,6 +12253,9 @@
             // Only where the creditor popup is: a cost line.
             const credBtn = document.getElementById('cred-refresh-btn');
             if (credBtn) credBtn.style.display = document.getElementById(creditorFieldId()) ? 'block' : 'none';
+            // wherever the ledger popup is: a cost or a revenue line
+            const ledgerBtn = document.getElementById('ledger-refresh-btn');
+            if (ledgerBtn) ledgerBtn.style.display = document.getElementById(ledgerFieldId()) ? 'block' : 'none';
             refreshReportButton();
 
             const stopBtn = document.getElementById('stop-template-btn');
@@ -10571,6 +12339,13 @@
             if (credBtnEl.disabled) return;
             credBtnEl.disabled = true;
             try { await runCreditorRefresh(); } finally { credBtnEl.disabled = false; }
+        });
+
+        const ledgerBtnEl = document.getElementById('ledger-refresh-btn');
+        if (ledgerBtnEl) ledgerBtnEl.addEventListener('click', async () => {
+            if (ledgerBtnEl.disabled) return;
+            ledgerBtnEl.disabled = true;
+            try { await runLedgerRefresh(); } finally { ledgerBtnEl.disabled = false; }
         });
 
         const reportBtnEl = document.getElementById('report-btn');
@@ -10745,6 +12520,7 @@
                     '  fiton.capture(true)   POST-verzoeken opnemen (overleeft de refresh van APEX)',
                     '  fiton.requests()      opgenomen verzoeken tonen; ("clear") wist ze',
                     '  fiton.refreshCreditors()  crediteuren opnieuw uit FitOn lezen (op een kostenregel)',
+                    '  fiton.refreshLedgers()    grootboeken opnieuw uit FitOn lezen (op een kosten- of omzetregel)',
                     '  fiton.ledger("Tol")   welk grootboek een omschrijving krijgt',
                     '  fiton.state()         lopende boekrun en werklijst',
                     '  fiton.timing()        hoe lang elke regel duurde in de laatste run',
@@ -10848,6 +12624,17 @@
             },
 
             parsed: () => (lastParsed ? describe(lastParsed) : (() => { const r = out(); r.logs.push('Nog niets gelezen.'); return r; })()),
+
+            refreshLedgers: async () => {
+                const r = out();
+                const res = await refreshLedgersFromFitOn(t => r.logs.push(t));
+                r.logs.push(res.error ? `NIET opgeslagen: ${res.error}` : `${res.meta.read} gelezen, ${res.meta.added} nieuw, ${res.meta.renamed.length} hernoemd`);
+                r.tables.push({ title: 'kolommen', rows: res.headers.map((h, i) => ({ kolom: h, veld: Object.keys(res.map).find(k => res.map[k] === i) || '-' })) });
+                r.tables.push({ title: 'eerste rijen zoals gelezen', rows: res.sample });
+                r.tables.push({ title: 'hernoemd', rows: res.check.renamed });
+                r.value = res.meta ? res.meta.read : 0;
+                return r;
+            },
 
             refreshCreditors: async () => {
                 const r = out();
@@ -11167,7 +12954,7 @@
     // Settings live in chrome.storage.sync so they follow the user between
     // machines. Paint with the built-in defaults, then repaint once they arrive.
     tick();
-    loadSettings().then(loadCreditors).then(loadCreditorMarks).then(loadRemoteRates).then(() => {
+    loadSettings().then(loadCreditors).then(loadCreditorMarks).then(loadFitonLedgers).then(loadCustomClients).then(loadRemoteRates).then(() => {
         log('Settings loaded', { cost: mapIsConfigured('cost') ? 'mapped' : 'not mapped yet' });
         const panel = document.getElementById('fiton-invoice-helper');
         if (panel) panel.remove();     // rebuild with the stored maps applied

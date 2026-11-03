@@ -109,8 +109,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   /* Gemini reads a document alongside the extension's own parser. The key
      stays here and on the settings page; the page only gets the reading. */
-  if (msg && msg.type === 'geminiRead') {
-    geminiRead(msg.doc)
+  if (msg && (msg.type === 'geminiRead' || msg.type === 'geminiReadOffer')) {
+    geminiRead(msg.doc, msg.type === 'geminiReadOffer')
       .then(data => sendResponse({ ok: true, data }))
       .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
     return true;
@@ -139,8 +139,10 @@ async function geminiSettings(mustBeOn) {
   return settings;
 }
 
-async function geminiRead(doc) {
-  return FitonGemini.readDocument(await geminiSettings(true), doc || {});
+// offer: an offer to make a client template from, rather than an invoice
+async function geminiRead(doc, offer) {
+  const settings = await geminiSettings(true);
+  return offer ? FitonGemini.readOffer(settings, doc || {}) : FitonGemini.readDocument(settings, doc || {});
 }
 
 const QUEUE_KEY = 'reportQueue';

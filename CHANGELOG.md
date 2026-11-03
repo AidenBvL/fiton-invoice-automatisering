@@ -1,6 +1,6 @@
 # Wat er veranderd is
 
-## 9.47.0
+## 9.56.0
 
 **Shipment inlezen.** Op pagina 605 staat naast **Create [TE]** een knop
 **Shipment inlezen**. Sleep de documenten erop (B/L, health certificate,
@@ -29,6 +29,346 @@ ze zelf kiest voor Apply Changes.
 
 Alleen de Gemini-sleutel is nodig; de aan/uit-schakelaar onder Gemini gaat over
 facturen. Zoeken via Google telt bij Google apart mee in de kosten.
+
+## 9.55.0
+
+**Klanttemplates zelf maken, uit de offerte.** In het paneel: **+ Nieuwe klant
+uit offerte**. Sleep de offerte (PDF) erin; Gemini leest hem uit, jij
+controleert, en na **Opslaan** staat de klant in de klantenlijst (met *· eigen*
+erachter). Een nieuwe versie van de extensie is daarvoor niet meer nodig.
+
+- **Wat Gemini leest:** transport per bestemming (met Maut/Tol; een "TOL" naar
+  Duitsland wordt Maut), GGB/CHED, gebruik keurpunt, kopie CHED, keurpunt na
+  17:00, wachturen, gen-set, chassishuur en plug-in. Daarnaast de vaste regels
+  (op elke zending), de opties (alleen als van toepassing), de coldstore- en
+  terminaltarieven per pallet/dag/week, en de dieseltoeslag. Posten "volgens
+  nacalculatie" worden genoemd; die vallen al onder *net net per outlay*.
+- **Gecontroleerd:** elke prijs wordt vergeleken met de tekst van de offerte
+  zelf. ✓ betekent dat hij erin staat, ⚠ dat hij niet gevonden is (nakijken).
+  ? betekent niet na te kijken, als de PDF maar deels leesbaar is. Opslaan
+  vraagt eerst door als er iets openstaat.
+- **Alles aan te passen:** omschrijvingen, prijzen, per container ja/nee en het
+  grootboek per regel (vooraf gekozen op de omschrijving). Regels kun je
+  toevoegen en weghalen.
+- **Delen:** eigen templates staan per persoon in de browser. **Exporteren**
+  geeft een bestand dat een collega met **Importeren** inleest. **Bewerken**
+  en **Verwijderen** staan in hetzelfde venster.
+- **Zonder Gemini:** **Leeg beginnen** opent hetzelfde venster, om zelf in te
+  vullen.
+
+**PDF's van Cory zelf lezen weer goed.** Een PDF kan op elke pagina dezelfde
+lettertypenaam (/F3) aan een ander lettertype geven. De extensie hield één lijst
+voor het hele document bij, zodat de laatste pagina won. Bij de offertes in
+Cory's eigen sjabloon kwam daardoor de helft van de tekst eruit als
+*"PÙî:èj1ô2eÙ"*: 47% leesbaar, nu 76%. De rest zijn spaties die het lettertype
+niet benoemt. Lettertypen worden nu per pagina gekoppeld. Alle testfacturen
+lezen precies hetzelfde als eerst.
+
+## 9.54.0
+
+**Terug vanuit het overzicht, en je invoer blijft bewaard.**
+
+- **Terug:** in het overzicht ("Controleer factuurregels") brengt
+  **← Terug** je naar het invulscherm, met alles nog ingevuld: aantallen,
+  bestemmingen, Maut/Tol/diesel per rit, opties, de kosten-van-de-zending-
+  kaart. Heb je in het overzicht zelf regels aangepast, dan vraagt hij eerst
+  of je die wijzigingen wilt laten vallen.
+- **Bewaard:** de invoer wordt per klant en per zending bewaard, 24 uur lang.
+  Sluit je het venster per ongeluk (Esc, een klik ernaast), dan zet Start
+  template de invoer terug, met de melding *"Je invoer van 10:42 voor deze
+  zending is teruggezet"*. Het paneel laat zien dat er bewaarde invoer klaarstaat.
+- **Opnieuw beginnen:** die knop wist de bewaarde invoer. Na het boeken wordt
+  hij vanzelf gewist. Invoer van de ene zending komt nooit op een andere.
+- **Kosten:** hetzelfde geldt voor de carriertemplate.
+
+**Overzicht.**
+
+- Omschrijvingen staan er helemaal, de regel groeit mee met de tekst (max.
+  256 tekens, zoals FitOn).
+- Het grootboek kies je per regel uit een lijst. Dat is de lijst van FitOn
+  zoals de extensie hem kent; "Grootboeken verversen" houdt hem bij.
+- Bovenaan staan de stappen: **Invullen → Controleren → Boeken**.
+
+**Invulscherm.** Bovenaan een balk met de onderdelen (Bestemmingen,
+Documentatie, Toeslagen, …). Klik om erheen te springen; het onderdeel waar
+je bent licht op.
+
+**Donker thema.** De extensie volgt het thema van FitOn: is FitOn donker,
+dan zijn het paneel en alle vensters dat ook. Met ◐ in de kop van het paneel
+wissel je tussen *zoals FitOn*, *licht* en *donker*. Alle kleuren lopen nu
+via één set variabelen. Knoppen en velden hebben een duidelijke focusrand.
+
+**Opgelost:** het kostenoverzicht liep vast als er geen klant gekozen was
+(bij kosten hoeft dat niet).
+
+## 9.53.0
+
+**Brandstoftoeslag als percentage van de vrachtprijs.** Staan er per
+transport één vrachtprijs en één brandstoftoeslag op de factuur, dan rekent
+de extensie het percentage uit en zet het in de omschrijving:
+
+*5051051 HMMU5427443 - BRANDSTOF TOESLAG - 35% van vrachtprijs 675,00*
+
+(236,25 / 675,00 = 0,35.) Zo kun je het in één oogopslag naast het
+afgesproken percentage van de vervoerder leggen.
+
+- Herkend als vracht: *Vrachtprijs*, *Vracht*, *Ritprijs*, *Transport*.
+- Herkend als brandstof: *Brandstof toeslag*, *Fuel surcharge*,
+  *Dieseltoeslag*.
+- Zijn er meerdere brandstofregels, of geen vrachtprijs, dan gebeurt er
+  niets.
+- Het grootboek blijft Fuel Surcharge.
+- Omzet uit de kosten neemt dit percentage niet over als dieseltoeslag voor
+  de klant; dat blijft het percentage uit de offerte.
+
+## 9.52.0
+
+**De vrachtprijs van Hurkens noemt de rit.** Hurkens zet per transport onder
+de Ref-regel waar is uitgehaald, geladen, gekeurd, gelost en ingeleverd. Dat
+komt nu achter de vrachtprijs in de omschrijving:
+
+*5051051 HMMU5427443 - VRACHTPRIJS - Uithalen RWG Maasvlakte Terminal
+Rotterdam, Keuren Kloosterboer Maasvlakte, Lossen Nordfrost Herne,
+Inleveren ECT Delta Terminal Rotterdam*
+
+- Bedrijfsvormen (B.V., GmbH & Co KG) vallen weg. De plaats staat erachter
+  als die nog niet in de naam zit.
+- Meerdere stops van dezelfde soort (twee keer *Lossen*) staan er allebei in.
+- Het grootboek wordt bepaald op *VRACHTPRIJS* alleen. Een plaatsnaam als
+  *Delta* of *Container Services* kan de regel dus nooit op een ander
+  grootboek zetten.
+- De omschrijving blijft binnen de 256 tekens van FitOn.
+- Met omschrijving *alleen factuurnummer* komt er geen rit bij.
+
+**"VRACHTPRIJS rgp".** Een snipper van de stempel onderaan de factuur, 200
+punten lager, werd aan de laatste regel geplakt. Een afgebroken omschrijving
+neemt nu alleen de regel direct eronder mee.
+
+## 9.51.3
+
+**Verkoop-template stopte na de eerste regel.** *"Gestopt: teller stond op
+regel 1 maar er zijn -20 regel(s) geboekt."* Na elke Create controleert de
+extensie of de lijst met regels gegroeid is. Die telling las de eerste
+regelteller op de hele pagina, en het formulier toont inmiddels meer lijsten
+dan alleen de eigen regels: FitOn's *"Additional Surcharges Road"* naast het
+formulier (altijd *"No data found"*), en soms de kosten van de zending. Op
+het lege formulier telde hij zo die andere lijst (bijvoorbeeld 20 kosten), op
+de opgeslagen regel de omzetlijst. Een opgeslagen regel leek daardoor niet
+opgeslagen, en de veiligheidsstop greep in voordat dezelfde regel nog eens
+geboekt werd. Nu:
+
+- telt hij alleen de lijst van de eigen regels: *Revenues* bij omzet, *Costs*
+  bij kosten. Heeft die lijst geen titel, dan telt hij de pagina zonder de
+  andere lijst en zonder *Additional Surcharges*;
+- geldt het tonen van de opgeslagen regel (Apply Changes, Create Next) als
+  bewijs dat hij is opgeslagen;
+- staan er na Create minder regels dan ervoor, dan is dat niet de goede lijst.
+  Hij boekt de regel dan niet opnieuw en gebruikt de telling voor de rest van
+  de run niet meer;
+- leest de eindcontrole de omzetlijst bij omzet, niet de kostenlijst.
+
+## 9.51.2
+
+**"Grootboeken verversen": de grootboeklijst is een lijst, geen tabel.** De
+dropdown van het grootboekveld toont één kolom, als lijst onder een zoekveld
+(*"-"*, *"Admin Fee Destination (Common)"*, …). De extensie zocht een tabel
+en vond dus niets. Nu:
+
+- vindt hij de dropdown via het veld zelf (`aria-controls` van
+  P673_LEDGER_SEQ);
+- leest hij lijstregels net zo goed als tabelrijen;
+- wacht hij tot er echte namen in de lijst staan, niet alleen de lege keuze
+  *"-"*;
+- laat hij, als het toch niet lukt, in de melding zien wat hij aantrof, zodat
+  het zonder giswerk op te lossen is.
+
+## 9.51.1
+
+**"Grootboeken verversen" werkt met de dropdown van FitOn.** Het
+grootboekveld opent geen venster maar een lijst onder het veld, die dichtgaat
+bij elke klik of focus erbuiten. De extensie opende die lijst nog tijdens de
+klik op haar eigen knop; die klik kwam daarna bij de pagina aan als klik
+buiten de lijst, en de lijst ging meteen weer dicht (*"Het grootboekvenster
+ging niet open of bleef leeg"*). Nu:
+
+- wordt de lijst pas geopend als die klik voorbij is;
+- worden meer regels geladen met "Show More" of, als die knop er niet is,
+  door naar onderen te scrollen in de lijst;
+- gaat de lijst halverwege toch dicht, dan wordt hij opnieuw geopend en gaat
+  het lezen verder; wat al gelezen was blijft bewaard;
+- gaat de lijst dicht met Escape als er geen sluitknop is.
+
+"Crediteuren verversen" opent zijn venster op dezelfde manier.
+
+**Energy Surcharge op Extra Costs (5794), niet op VAT.** Lineage schrijft
+*"Energy Surcharge 0% VAT"*; door het woord VAT kwam de regel op 4925 VAT.
+Een energietoeslag gaat nu naar 5794 Extra Costs, zoals hij in FitOn al met
+de hand geboekt werd. En een omschrijving die alleen het btw-tarief noemt
+(*"0% VAT"*, *"excl. BTW"*, *"VAT exempt"*) maakt van een regel geen
+btw-regel meer; *"Import VAT"* en *"BTW bij invoer"* blijven op 4925.
+
+## 9.51.0
+
+**Eindrapport: waarom iets is overgeslagen, in gewone taal.** De reden
+citeerde een tabelregel van FitOn zoals hij in de pagina staat, met de cellen
+aan elkaar en afgekapt: *"MANUAL Lineage Rotterdam Maasvlakte B.V.
+Veterinarian Inspection Fee (Common) EXP 1.000 Lu"*. Nu zegt het rapport
+**wat** er al op de zending staat en **waarom** dat als dubbel telt:
+
+- *Overgeslagen, mogelijk al geboekt: IKSU2526199 komt op deze factuur op
+  €1.320,25, en op de zending staat al één kostenregel van precies dat
+  bedrag: HURKENS TRANSPORT BV · Trucking Costs · "Transport Hurkens" ·
+  €1.320,25.*
+- *Overgeslagen: factuur 5047969 staat al op deze zending — 4 kostenregels
+  met dit factuurnummer, samen €416,39. Bijvoorbeeld: …*
+
+Onder de tabel staat, als er iets is overgeslagen, hoe je het toch boekt.
+Het Engelse rapport zegt hetzelfde.
+
+**Twee correcties in de controle op dubbel boeken:**
+
+- **Alleen de kolom Amount.** Een kostenregel telt alleen nog mee met zijn
+  bedrag in die kolom, niet met de kolommen Price, Expected of Real. Een regel
+  die bij het matchen op een ander bedrag is gezet, maakte een factuur anders
+  ten onrechte "al geboekt".
+- **Andere vestigingen.** *Lineage Rotterdam Cool Port* en *Lineage Rotterdam
+  Maasvlakte* zijn twee crediteuren. Plaats- en verzamelwoorden zoals
+  Rotterdam, Nederland of International maken twee namen niet meer gelijk.
+
+**Grootboeken verversen.** Op een kosten- of omzetregel staat een nieuwe knop
+**Grootboeken verversen**. Die leest het grootboekvenster van FitOn helemaal
+uit, net als *Crediteuren verversen*, en controleert de nummers tegen de
+bekende grootboeken voordat er iets wordt opgeslagen.
+
+- FitOn heeft grootboeken hernoemd: 4962 *VET Check* heet nu *Veterinarian
+  Inspection Fee*, 4961 *GGB Entry* heet *CHED Document*. Kostenregels onder
+  de nieuwe naam worden nu herkend; de oude namen ook nog.
+- Grootboeken die de extensie nog niet kende, staan daarna in de keuzelijst
+  bij het inlezen.
+- In de console: `fiton.refreshLedgers()`.
+
+## 9.50.0
+
+**Gemini stelt het factuurnummer voor; jij keurt het goed.** Gemini vergeleek
+alleen het factuurnummer als beide lezingen er een hadden. Vond de extensie
+zelf geen nummer, dan werd dat van Gemini genegeerd, en stond er toch *Gemini
+leest hetzelfde ✓*. Nu:
+
+- **Geen eigen nummer, Gemini vond er wel een** → *Gemini vond factuurnummer
+  51326425LK* met een knop **Overnemen**.
+- **Ander nummer dan de eigen lezing** → *Gemini leest factuurnummer X, de
+  eigen lezing Y* met een knop **Nummer van Gemini gebruiken**.
+- Alleen een nummer dat ook echt op de factuur staat, wordt voorgesteld
+  (spaties tellen niet mee); een verzonnen of verkeerd gelezen nummer niet.
+  Bij een scan kan dat niet worden nagekeken.
+- Overgenomen en geboekt? Dan onthoudt de extensie voor die crediteur waar
+  het nummer staat, en leest ze het de volgende keer zelf.
+
+Het nummer wordt nooit zonder jouw klik aangepast, ook niet als Gemini's
+lezing van de kostenregels het overneemt.
+
+## 9.49.1
+
+**OOCL: factuurnummer aanwijzen en lezen.** Bij *Opmaak aanwijzen* kon je het
+factuurnummer van OOCL niet aanklikken. Er waren twee oorzaken:
+
+- **Label op dezelfde regel.** OOCL zet *INVOICE NO.* anderhalve punt lager
+  dan het nummer. Op het papier is dat dezelfde regel, maar voor de extensie
+  een andere. Ze zocht het label alleen links of boven het nummer. Nu kijkt
+  ze ook op de regels die op dezelfde hoogte staan, bij het aanwijzen én bij
+  het lezen van de volgende factuur.
+- **Nummer met een spatie.** OOCL drukt *513 26425LK* voor 51326425LK. De
+  stukken met cijfers worden nu aan elkaar gezet; een woord ervoor, zoals
+  *Nr. 5047969*, hoort er niet bij.
+
+De gewone lezing vindt het OOCL-nummer nu ook zelf, zonder aanwijzen.
+
+**Aangeleerde opmaak: een regel met alleen cijfers sluit de tabel niet af.**
+OOCL zet tussen twee kostenregels een regel met alleen *0.00* (het btw-%).
+Een aangeleerde opmaak stopte daar, waardoor de tweede kostenregel ontbrak.
+
+## 9.49.0
+
+**Omzet uit de kosten: nagelopen voor alle klanten.** Dezelfde zending is door
+de template van elke klant gehaald. De regels gelden voor iedereen, elk met de
+eigen tarieven uit de offerte. Twee dingen zijn rechtgezet:
+
+- **Ter Maten:** volgens hun offerte gaan de terminaltoeslagen net net. Een
+  *Delta-toeslag* of *Delta handlingkosten* van de vervoerder gaat daar dus
+  tegen kostprijs door, al aangevinkt, en niet tegen de vaste ECT/RWG-tarieven.
+- **Extra stop keurpunt:** die werd bij Ter Maten aangezien voor het
+  *Geleidedocument per container / stop*. Nu telt alleen een echte tarief-optie
+  (multishop, multistop, extra stop); anders de vaste stopregel van de
+  template, anders zit hij in het transporttarief.
+
+Waar de Delta-toeslag (Surcharge Maasvlakte Terminals) per klant terechtkomt:
+
+| Klant | Delta-toeslag wordt |
+|---|---|
+| VB Food, Dutch Seafood, Eight Swiss Peaks, K+H, Kegge, United Seafood, Vossko | de Maasvlakte-toeslag uit hun offerte |
+| Eurofoodlink, Anduronda | al gefactureerd met hun vaste Maasvlakte-regel |
+| Kuhne + Heitz | zit in het transporttarief |
+| Ter Maten | net net, tegen kostprijs |
+
+## 9.48.1
+
+**Kuhne + Heitz: Maasvlakte-toeslag zit in het transporttarief.** Een
+*Delta-toeslag* van de vervoerder (de Surcharge Maasvlakte Terminals) wordt bij
+Kuhne + Heitz niet apart gefactureerd: hun transporttarieven zijn er inclusief.
+Op de kaart staat hij als *≈ zit in het transporttarief*.
+
+## 9.48.0
+
+**Terminaltoeslagen bij omzet uit de kosten, zoals ze bedoeld zijn.**
+
+| Op de kosten / de zending | Wordt in de omzet |
+|---|---|
+| *Delta handlingkosten* (de container is bij ECT Delta opgehaald of teruggebracht), of *ECT … toeslag* | ECT Delta (Terminal) toeslag €23,50 |
+| Terminal RWG op de zending (containerpagina), of een kostenregel *RWG toeslag* | RWG (Terminal) toeslag €31,00 |
+| *Delta-toeslag* (Maasvlakte-terminal) | de **Surcharge Maasvlakte Terminals** uit de offerte van de klant, tegen het offertetarief, en mee in de dieselbasis van de rit |
+
+- **Terminal bekend:** staat de terminal op de zending (open daarvoor de
+  containerpagina), dan bepaalt die welke terminaltoeslag geldt, en staat de
+  andere uit. De kaart in het venster noemt de terminal.
+- **Terminal onbekend:** dan vinken de kostenregels aan wat ze laten zien,
+  en blijft de rest zoals de template het heeft.
+- **Geen Maasvlakte-tarief:** heeft de template van een klant geen tarief
+  voor de Surcharge Maasvlakte Terminals, dan staat de Delta-toeslag als *?*
+  op de kaart, met die uitleg.
+
+## 9.47.0
+
+**Omzet ingevuld uit de kosten van de zending.** Open je de klanttemplate (Start
+template) op een zending waarvan de kosten zijn gelezen, dan vult de extensie
+het venster in aan de hand van die kosten, tegen de prijzen uit de offerte van
+de klant. De kosten zeggen alleen wát er gefactureerd wordt, nooit voor hoeveel.
+Bovenaan staat per kostenregel wat ervan geworden is:
+
+- **✓ ingevuld**:
+  - het keurpunt (*Checkpoint costs, 1st certificate*) → 1 GGB / CHED en
+    gebruik keurpunt;
+  - de NVWA-keuring (19,910 × 13,77) → netto gewicht 19.910 kg;
+  - de rit van de vervoerder → de bestemming, herkend aan de plaatsnaam
+    (*ECT Delta NIJKERK* → Barneveld/Nijkerk/Woudenberg/Hansweert);
+  - het dieselpercentage van de vervoerder bij die rit;
+  - tol en Maut, net net;
+  - de wachturen (opgeteld);
+  - de verzegeling;
+  - ECT/Delta-toeslag en -handling → de ECT-toeslag, één keer, tegen het
+    vaste tarief.
+- **≈ zit al in een tarief**:
+  - voormeldkosten en een extra stop bij het keurpunt zitten in het
+    transporttarief, tenzij de offerte er een eigen tarief voor heeft (zoals
+    de multishop van VB Food);
+  - printen/meegeven van documenten is de afwikkeling documentatie.
+- **– al op de omzet**: invoerrechten die al gefactureerd zijn, worden niet
+  nog eens aangeboden.
+- **? niet in de offerte**: staat onaangevinkt klaar om net net door te belasten.
+
+De kosten van rederijen gaan net net, zoals voorheen. Staan er regels van een
+vervoerder op de zending, dan volgen de ECT- en RWG-toeslag die regels in
+plaats van de standaard van de template. Alles staat in het venster voordat
+er iets geboekt wordt, en is aan te passen.
 
 ## 9.46.0
 
