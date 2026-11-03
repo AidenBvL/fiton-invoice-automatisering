@@ -1,5 +1,22 @@
 # Wat er veranderd is
 
+## 9.61.0
+
+**Nooit meer dan het limiet per minuut, ook niet bij grote scans.** AI Studio
+toonde voor Gemini 3.6 Flash *6 / 5* aanvragen per minuut. De extensie telde
+een aanvraag op het moment dat ze hem verstuurde, maar Google telt hem als hij
+binnenkomt. Een scan van een paar MB uploaden duurt seconden, dus een vertraagde
+aanvraag kon in Google's minuut naast een zesde belanden. In een simulatie (drie
+tegelijk, 1–10 s upload) zag Google zo 6 tot 8 per minuut.
+
+Nu telt een aanvraag mee tot een minuut **nadat het antwoord binnen is**, plus
+2 seconden marge. In dezelfde simulatie kwamen er nooit meer dan 5 per minuut
+aan. Een stapel op één model duurt daardoor iets langer; het budget spreidt een
+stapel toch al over meerdere modellen.
+
+De piek in AI Studio is die van de laatste 28 dagen. Een *6 / 5* van vóór deze
+versie blijft daar nog even staan.
+
 ## 9.60.0
 
 **Gemini 2.5 is weg voor nieuwe gebruikers.** *"Gemini 404: This model

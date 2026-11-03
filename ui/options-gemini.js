@@ -129,7 +129,7 @@
       const m = (usage.models || {})[name] || {};
       const lim = B.limits(name, s);
       const n = fresh ? (m.n || 0) : 0;
-      const minute = (m.recent || []).filter(t => now - t < 60000).length;
+      const minute = (m.recent || []).filter(t => now - t < 62000).length;
       const cap = isFinite(lim.rpd) ? `${n} / ${lim.rpd}` : `${n}`;
       const till = m.until - now > 86400e3 ? new Date(m.until).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : B.clock(m.until);
       const held = m.until > now ? `${m.why || 'even niet'} tot ${till}` : (isFinite(lim.rpd) && n >= lim.rpd ? 'vol tot de reset' : '');
