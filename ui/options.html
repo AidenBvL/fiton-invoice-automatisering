@@ -505,11 +505,10 @@
           <div class="row">
             <label for="gemSearchModel">Model voor zoeken via Google</label>
             <select id="gemSearchModel"></select>
-            <div class="hint">Shipment inlezen zoekt het schip op via Google. Dat heeft een eigen tegoed per modelfamilie: op een
-              sleutel zonder facturering is het 0 voor Gemini 3 en nieuwer en 1.500 per dag voor Gemini 2.5 (AI Studio →
-              Rate limits → Tools → Search grounding). Gemini 2.5 is echter niet meer beschikbaar voor nieuwe gebruikers: zonder
-              facturering kan het schip dan niet worden opgezocht, en vul je ETA en terminal zelf in. Met facturering zoekt
-              Automatisch met de nieuwste Flash-modellen.</div>
+            <div class="hint">Shipment inlezen zoekt het schip op via Google (IMO, callsign, ETA, terminal). Zonder facturering kan
+              dat niet meer: Gemini 3 en nieuwer hebben dan geen tegoed voor zoeken, en Gemini 2.5 (dat het wel had) is niet meer
+              beschikbaar voor nieuwe gebruikers. Vul ETA en terminal dan zelf in. Met facturering zoekt Automatisch met de
+              nieuwste Flash-modellen; kies hier Gemini 3.5 Flash Lite om het zo goedkoop mogelijk te houden.</div>
           </div>
         </div>
         <div class="bar">

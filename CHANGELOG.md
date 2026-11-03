@@ -1,5 +1,19 @@
 # Wat er veranderd is
 
+## 9.62.0
+
+**"Model voor zoeken via Google" zegt wat het doet.** Er stond *Automatisch
+(gemini-2.5-flash)*, terwijl Gemini 2.5 niet meer beschikbaar is. Nu:
+
+- **Zonder facturering**: *Automatisch (zoeken kan niet zonder facturering)*.
+  Er gaat dan geen enkele zoekopdracht meer naar Google, ook niet de eerste
+  keer: het controlescherm zegt meteen dat het schip niet kan worden opgezocht.
+- **Met facturering** (*Deze sleutel heeft facturering* aangevinkt):
+  *Automatisch (nieuwste Flash-modellen)*. Wie zoeken zo goedkoop mogelijk wil,
+  kiest Gemini 3.5 Flash Lite.
+
+Gemini 2.5 is nergens meer de standaard.
+
 ## 9.61.0
 
 **Nooit meer dan het limiet per minuut, ook niet bij grote scans.** AI Studio
