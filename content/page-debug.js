@@ -199,6 +199,28 @@
     requests: what => call('requests', [what]).then(show)
   };
 
+  /* Setting a page item the way APEX does it. The content script cannot reach
+     apex.item() from its own world, and writing the DOM alone leaves a date
+     picker, a radio group or a cascading list unaware of the new value.
+     "Shipment inlezen" asks here first: { id, value, display } as JSON, and the
+     answer comes back on fiton-apex-done with the value the item now holds. */
+  window.addEventListener('fiton-apex-set', event => {
+    let req = {};
+    try { req = JSON.parse(event.detail || '{}'); } catch (e) { return; }
+    const answer = res => window.dispatchEvent(new CustomEvent('fiton-apex-done',
+      { detail: JSON.stringify(Object.assign({ ticket: req.ticket }, res)) }));
+    try {
+      if (!window.apex || !window.apex.item) return answer({ ok: false, error: 'apex niet beschikbaar' });
+      const item = window.apex.item(req.id);
+      if (!item || !item.node) return answer({ ok: false, error: 'onbekend item ' + req.id });
+      if (req.display !== undefined && req.display !== null) item.setValue(req.value, req.display);
+      else item.setValue(req.value);
+      answer({ ok: true, now: String(item.getValue() == null ? '' : item.getValue()) });
+    } catch (e) {
+      answer({ ok: false, error: String(e && e.message || e) });
+    }
+  });
+
   Object.defineProperty(window, 'fiton', { value: api, configurable: true });
   console.log('%cFitOn debug beschikbaar — typ fiton.help()', 'color:#1d4ed8;font-weight:600');
 })();
