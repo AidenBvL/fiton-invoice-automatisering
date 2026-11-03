@@ -1,5 +1,26 @@
 # Wat er veranderd is
 
+## 9.60.0
+
+**Gemini 2.5 is weg voor nieuwe gebruikers.** *"Gemini 404: This model
+models/gemini-2.5-flash-lite is no longer available to new users."* Google
+noemt de 2.5-modellen nog in de lijst van de sleutel, maar ze geven een 404.
+Zonder facturering mogen Gemini 3 en nieuwer niet zoeken via Google (*Search
+grounding 0*). Met een gratis sleutel kan het schip dus niet meer worden
+opgezocht.
+
+- **Een verdwenen model (404)** blijft een maand buiten elke rij, en het
+  volgende model neemt het meteen over. Dat geldt voor lezen én zoeken.
+- **Zoeken via Google kan niet**: het controlescherm zegt dat één keer, met de
+  reden, en de extensie onthoudt het een week. Volgende shipments sturen er
+  geen aanvraag meer voor. ETA en terminal vul je zelf in. **Toch zoeken**
+  probeert het alsnog. Staat *Deze sleutel heeft facturering* aan, dan wordt
+  weer gewoon gezocht, met de nieuwste Flash-modellen.
+- **Verbruik vandaag** toont bij zo'n model *niet meer beschikbaar voor deze
+  sleutel tot …* met de datum.
+
+Het lezen van de documenten zelf werkt gewoon, met de 3.x-modellen.
+
 ## 9.59.0
 
 **Gratis blijven: het tegoed van alle modellen verdelen.** Een sleutel zonder

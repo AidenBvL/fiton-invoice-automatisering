@@ -268,9 +268,16 @@
       },
       async block429(m, q) { held[m] = Date.now() + (q && q.perMinute && q.retryS && q.retryS <= 30 ? q.retryS * 1000 : 3600e3); },
       async hold(m, ms, why, daily) { held[m] = Date.now() + (daily ? 86400e3 : ms); },
-      async why(models) { return models.join(', ') + ': even niet'; }
+      async why(models) { return models.join(', ') + ': even niet'; },
+      async held(models) { return models.map(name => ({ name, until: held[name] || 0, why: '' })); }
     };
   }
+
+  const GONE = 'niet meer beschikbaar voor deze sleutel';
+  const GONE_MS = 30 * 86400e3;
+  const NO_SEARCH = 'Opzoeken via Google kan niet met deze sleutel: Gemini 2.5 is niet meer beschikbaar voor nieuwe gebruikers, '
+    + 'en Gemini 3 en nieuwer mogen zonder facturering niet zoeken (AI Studio → Rate limits → Tools → Search grounding: 0). '
+    + 'Met facturering op het Google-project werkt het wel; vink dan onder Instellingen → Gemini "Deze sleutel heeft facturering" aan.';
 
   async function readDocument(settings, doc, task) {
     if (!settings || !settings.apiKey) throw new Error('Geen Gemini API-sleutel ingesteld');
@@ -291,9 +298,17 @@
       } catch (e) {
         last = e;
         // A search may try several models: one this key does not have (404) or that cannot search (400) is skipped.
-        if (search && (e.status === 404 || e.status === 400)) {
+        /* "This model is no longer available to new users" (404): Google
+           retires models, while listModels still names them. Out of every row
+           for a month, and on to the next model. */
+        if (e.status === 404) {
+          skipped.push(`${model}: niet meer beschikbaar`);
+          await budget.hold(model, GONE_MS, GONE);
+          continue;
+        }
+        if (search && e.status === 400) {
           skipped.push(`${model}: ${e.message}`);
-          await budget.hold(model, 0, e.status === 404 ? 'bestaat niet voor deze sleutel' : 'kan niet zoeken', true);
+          await budget.hold(model, 0, 'kan niet zoeken', true);
           continue;
         }
         if (e.status === 429) {
@@ -311,6 +326,18 @@
         }
         if (e.status === 'timeout') { await budget.hold(model, 600000, 'gaf geen antwoord'); continue; }
         throw e;                                            // a wrong key, a refused document: asking again will not help
+      }
+    }
+    /* Searching cannot work with this key at all: every model in the row is
+       retired or has no Search allowance. Said once, plainly, so the page
+       can stop asking until billing is switched on. */
+    if (search && !settings.billing && budget.held) {
+      const states = await budget.held(models);
+      const dead = states.length && states.every(x => x.until > Date.now() && /niet meer beschikbaar|tegoed 0|kan niet zoeken/.test(x.why));
+      if (dead) {
+        const err = new Error(NO_SEARCH);
+        err.status = 'nosearch';
+        throw err;
       }
     }
     if (quotaSaid.length) {
@@ -413,6 +440,6 @@
   const readShipment = (settings, doc) => readDocument(settings, doc, shipment.READ);
   const lookupVessel = (settings, query) => readDocument(settings, {}, shipment.vesselTask(query));
 
-  root.FitonGemini = { API, ORIGIN, STORAGE_KEY, DEFAULT_MODEL, SEARCH_DEFAULT, modelsFor, PROMPT, SCHEMA, OFFER_PROMPT, OFFER_SCHEMA, quotaInfo, quotaText,
+  root.FitonGemini = { API, ORIGIN, STORAGE_KEY, DEFAULT_MODEL, NO_SEARCH, SEARCH_DEFAULT, modelsFor, PROMPT, SCHEMA, OFFER_PROMPT, OFFER_SCHEMA, quotaInfo, quotaText,
                        readDocument, readOffer, readShipment, lookupVessel, listModels };
 })(typeof self !== 'undefined' ? self : this);

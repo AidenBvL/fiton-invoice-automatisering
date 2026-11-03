@@ -623,6 +623,26 @@
         await store.set(VESSEL_CACHE, all);
     }
 
+    /* A key that cannot search at all (no Gemini 2.5, no Search allowance on
+       Gemini 3 without billing): remembered for a week, so the next shipments
+       do not spend a request to hear it again. Billing switched on, or "Toch
+       zoeken", and it is tried again. */
+    const SEARCH_OFF = 'shipmentSearchOff';
+    async function searchOff() {
+        const off = await store.get(SEARCH_OFF);
+        if (!off || Date.now() - off.at > 7 * 86400e3) return null;
+        const g = (await store.get('gemini')) || {};
+        return g.billing ? null : off;
+    }
+    function showSearchOff(box, reason, reading, form) {
+        if (!box()) return;
+        box().outerHTML = `<div class="fsi-msg info" data-vessel><b>Schip niet opgezocht.</b> ${esc(reason)}
+            <br>Vul ETA, terminal en (voor een nieuw schip) IMO en callsign zelf in, of laat ze leeg.
+            <div style="margin-top:6px"><button type="button" class="fsi-btn fsi-btn-sm" data-retry>Toch zoeken</button></div></div>`;
+        const again = box() && box().querySelector('[data-retry]');
+        if (again) again.onclick = () => lookupVessel(reading, form, true);
+    }
+
     async function lookupVessel(reading, form, fresh) {
         const box = () => modal && modal.querySelector('[data-vessel]');
         if (!form.vessel) { if (box()) box().remove(); return; }
@@ -637,17 +657,25 @@
             <div>Schip opzoeken via Google: IMO, callsign, vertrek, aankomst en terminal…</div></div></div>`;
         let v;
         const known = await cachedVessel(form, q);
+        const off = fresh ? null : await searchOff();
         try {
             if (known.hit && !fresh) v = known.hit;
+            else if (off) { showSearchOff(box, off.reason, reading, form); return; }
             else {
                 v = await ask('geminiVessel', { query: q });
                 // IMO, call sign and flag do not change: what was found before fills a gap in a new answer.
                 if (known.entry && known.entry.ship && !imoValid(String(v.imo || '').replace(/\D/g, ''))) Object.assign(v, known.entry.ship);
                 await rememberVessel(form, q, v, known.entry);
+                await store.del(SEARCH_OFF);
             }
         }
         catch (e) {
             if (!box()) return;
+            if (/^Opzoeken via Google kan niet/.test(e.message)) {
+                await store.set(SEARCH_OFF, { at: Date.now(), reason: e.message });
+                showSearchOff(box, e.message, reading, form);
+                return;
+            }
             const quota = /^Gemini 429/.test(e.message);
             box().outerHTML = `<div class="fsi-msg warn" data-vessel><b>Schip opzoeken lukte niet.</b> ${esc(e.message.replace(/^Gemini 429:\s*/, ''))}
                 ${quota ? '<br>Het lezen van de documenten lukte wel: dit gaat alleen over het opzoeken van het schip.' : ''}
