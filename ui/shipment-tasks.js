@@ -145,5 +145,34 @@
     return { prompt, search: true, kind: 'search' };
   }
 
-  root.FitonShipmentTasks = { READ: { prompt: READ_PROMPT, schema: READ_SCHEMA, kind: 'document' }, vesselTask };
+  /* Text a person copied from a vessel page (MarineTraffic, VesselFinder, a
+     carrier's schedule) and pasted into the review: no search needed, so it
+     works on a key without billing. query: { vessel, voyage, pol, pod } */
+  function pasteTask(q) {
+    const prompt = [
+      'The document text above was copied by a person from a web page about a ship: a vessel tracking site or a',
+      'shipping line\'s schedule. Extract the ship\'s data as JSON in the given schema.',
+      '',
+      `The shipment concerns vessel ${q.vessel || '(unknown)'}${q.voyage ? ', voyage ' + q.voyage : ''}`
+        + `${q.pol ? ', loaded in ' + q.pol : ''}${q.pod ? ', discharging in ' + q.pod : ''}.`,
+      '',
+      'Rules:',
+      '- Only report what the text states. null for anything it does not state. Never guess or calculate.',
+      '- "vesselName" as the text names the ship, so it can be checked against the shipment.',
+      '- "imo" 7 digits, "mmsi" 9 digits, "callSign" as printed, "flag" as an ISO 3166 alpha-2 code.',
+      '- "eta": the estimated or actual arrival at the port of discharge named above, as YYYY-MM-DD. If the text only',
+      '  gives an ETA for another port (the next port, a different destination), use null and put that port in',
+      '  "etaPort".',
+      '- "terminal": the terminal or berth at the port of discharge, when stated.',
+      '- "destination" as the text gives it.'
+    ].join('\n');
+    const s = nullable('STRING');
+    return {
+      prompt, kind: 'invoice',
+      schema: { type: 'OBJECT', properties: { vesselName: s, imo: s, mmsi: s, callSign: s, flag: s, eta: s, etaPort: s,
+        etd: s, terminal: s, destination: s } }
+    };
+  }
+
+  root.FitonShipmentTasks = { READ: { prompt: READ_PROMPT, schema: READ_SCHEMA, kind: 'document' }, vesselTask, pasteTask };
 })(typeof self !== 'undefined' ? self : this);

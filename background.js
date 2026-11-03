@@ -129,6 +129,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   /* "Shipment inlezen" (P605): the shipping documents, and the vessel looked
      up on Google. Asked for by hand, so only the key is needed - the switch
      under Instellingen > Gemini is about invoices reading along. */
+  // Vessel data pasted from a page the person opened: read as text, no search.
+  if (msg && msg.type === 'geminiVesselText') {
+    geminiSettings(false)
+      .then(settings => FitonGemini.readDocument(settings, { text: String(msg.text || '').slice(0, 60000) },
+        FitonShipmentTasks.pasteTask(msg.query || {})))
+      .then(data => sendResponse({ ok: true, data }))
+      .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
+    return true;
+  }
   if (msg && (msg.type === 'geminiShipment' || msg.type === 'geminiVessel')) {
     geminiSettings(false)
       .then(settings => msg.type === 'geminiShipment'

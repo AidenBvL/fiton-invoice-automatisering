@@ -1,5 +1,36 @@
 # Wat er veranderd is
 
+## 9.63.0
+
+**Shipment inlezen onthoudt wat er al is ingelezen.**
+
+- **Hetzelfde bestand opnieuw:** de extensie herkent het aan zijn vingerafdruk
+  (SHA-256), nog vóór er iets naar Gemini gaat. Je ziet wanneer het is
+  ingelezen en wat ermee gebeurd is (*gelezen*, *shipment aangemaakt (booking
+  168823)* of *aanmaken gestopt*). Met **Vorige lezing gebruiken** krijg je
+  meteen het controlescherm, zonder nieuwe Gemini-aanvraag. **Inlezen** leest
+  het toch opnieuw.
+- **Een ander bestand van dezelfde shipment** (zelfde container of B/L): het
+  controlescherm waarschuwt, in het rood als die shipment al is aangemaakt.
+- **Eerder ingelezen**: onder het sleepvak staat de lijst van de laatste
+  shipments, met **Openen** per regel en **Geschiedenis wissen**.
+
+Bewaard worden de lezing en de vingerafdrukken, niet de PDF zelf; per browser
+de laatste 150.
+
+**Scheepsgegevens plakken.** Zoeken via Google kan niet op een sleutel zonder
+facturering, en MarineTraffic automatisch uitlezen mag niet volgens hun
+voorwaarden. Daarom staat er in het controlescherm nu **Scheepsgegevens
+plakken**. Open de pagina van het schip (MarineTraffic, VesselFinder, het
+vaarschema van de rederij), selecteer alles, kopieer, plak, **Overnemen**. Je
+krijgt IMO (alleen met een kloppend controlegetal), callsign, vlag, ETA en
+terminal. Dat werkt op de gratis sleutel.
+
+- Gaat de geplakte tekst over een ander schip, dan wordt niets overgenomen.
+- Een ETA voor een andere haven dan de loshaven wordt niet gebruikt.
+- Wat zo is overgenomen, onthoudt de extensie voor de volgende container op
+  hetzelfde schip.
+
 ## 9.62.0
 
 **"Model voor zoeken via Google" zegt wat het doet.** Er stond *Automatisch
