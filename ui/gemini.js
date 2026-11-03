@@ -291,12 +291,15 @@
       const model = await budget.acquire(models, settings);
       if (!model) break;
       asked++;
+      const sentAt = Date.now();
       try {
         const answer = await readWith(model, settings.apiKey, doc, t);
         answer._model = model;
+        if (budget.release) await budget.release(model, sentAt);
         return answer;
       } catch (e) {
         last = e;
+        if (budget.release) await budget.release(model, sentAt);
         // A search may try several models: one this key does not have (404) or that cannot search (400) is skipped.
         /* "This model is no longer available to new users" (404): Google
            retires models, while listModels still names them. Out of every row

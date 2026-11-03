@@ -30,6 +30,11 @@
   const USAGE_KEY = 'geminiUsage';
   const MODELS_KEY = 'geminiModels';
   const MAX_WAIT_MS = 75000;      // longer than this and the person waiting is better told
+  /* Google counts a request when it arrives, and a scan of a few MB takes
+     seconds to upload: a request counted from the moment it left could still
+     land inside Google's minute after a sixth one. So a request holds its
+     per-minute slot until a minute after its answer (release()), plus a margin. */
+  const WINDOW_MS = 62000;
 
   /* ------------------------------------------------------------ the models */
   const NOT_TEXT = /tts|image|live|audio|embed|robotics|computer|transcribe|translate|aqa|vision|veo|lyria|imagen|banana|omni|argon|research|thinking|learnlm/;
@@ -149,11 +154,11 @@
           for (const name of models) {
             const m = entry(s, name);
             const lim = limits(name, settings);
-            m.recent = (m.recent || []).filter(x => t - x < 60000);
+            m.recent = (m.recent || []).filter(x => t - x < WINDOW_MS).sort((a, b) => a - b);
             if (m.until > t) { soonest = Math.min(soonest, m.until); continue; }
             if (lim.rpd === 0 || lim.rpm === 0) continue;
             if (m.n >= lim.rpd) continue;
-            if (m.recent.length >= lim.rpm) { soonest = Math.min(soonest, m.recent[0] + 60000); continue; }
+            if (m.recent.length >= lim.rpm) { soonest = Math.min(soonest, m.recent[0] + WINDOW_MS); continue; }
             m.recent.push(t);
             m.n += 1;
             m.last = t;
@@ -221,6 +226,19 @@
       return parts.join('; ');
     }
 
+    /* The answer is in (or the request failed): the slot taken at sentAt now
+       counts from this moment. */
+    function release(name, sentAt) {
+      return serial(async () => {
+        const s = await load();
+        const m = s.models[name];
+        if (!m || !m.recent || !m.recent.length) return;
+        let best = -1, gap = Infinity;
+        m.recent.forEach((x, i) => { const d = Math.abs(x - sentAt); if (d < gap) { gap = d; best = i; } });
+        if (best >= 0 && gap < 5000) { m.recent[best] = Math.max(m.recent[best], now()); await save(); }
+      });
+    }
+
     // What holds these models back now: [{ name, until, why }].
     async function held(models) {
       const s = await load();
@@ -231,7 +249,7 @@
 
     async function snapshot() { const s = await load(); roll(s); return JSON.parse(JSON.stringify(s)); }
     async function reload() { state = null; return load(); }
-    return { acquire, block429, hold, held, why, snapshot, reload };
+    return { acquire, release, block429, hold, held, why, snapshot, reload };
   }
 
   const clock = ms => new Date(ms).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
