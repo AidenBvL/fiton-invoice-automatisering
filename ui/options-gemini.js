@@ -131,7 +131,8 @@
       const n = fresh ? (m.n || 0) : 0;
       const minute = (m.recent || []).filter(t => now - t < 60000).length;
       const cap = isFinite(lim.rpd) ? `${n} / ${lim.rpd}` : `${n}`;
-      const held = m.until > now ? `${m.why || 'even niet'} tot ${B.clock(m.until)}` : (isFinite(lim.rpd) && n >= lim.rpd ? 'vol tot de reset' : '');
+      const till = m.until - now > 86400e3 ? new Date(m.until).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }) : B.clock(m.until);
+      const held = m.until > now ? `${m.why || 'even niet'} tot ${till}` : (isFinite(lim.rpd) && n >= lim.rpd ? 'vol tot de reset' : '');
       return `<tr><td>${name}<span class="led">${rows[name].join(' · ') || 'niet in gebruik'}</span></td>
         <td>${cap}</td><td>${isFinite(lim.rpm) ? `${minute} / ${lim.rpm}` : minute}</td><td style="text-align:left">${held}</td></tr>`;
     });

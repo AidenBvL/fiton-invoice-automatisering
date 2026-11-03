@@ -133,10 +133,12 @@ when exactly one row fits. When a name maps to a FitOn code (KUEHNE + HEITZ →
 `KUHNDOR`), the code is remembered in this browser, both when the extension
 finds it and when you pick it yourself before Apply Changes.
 
-**The vessel lookup uses Gemini 2.5 Flash first**: Google Search has a quota
-per model family, and on a key without billing it is 0 for Gemini 3 and newer
-(1,500 a day for 2.5). Settings → Gemini → *Model voor zoeken via Google*
-changes it. **When the lookup still fails** (a 429), the
+**The vessel lookup needs Google Search**, which has a quota per model family:
+without billing it is 0 for Gemini 3 and newer, and Gemini 2.5 is no longer
+available to new users. On such a key the review says once that the vessel
+cannot be looked up, and the extension stops asking for a week (*Toch zoeken*
+tries anyway). With billing (and *Deze sleutel heeft facturering* ticked) it
+searches with the newest Flash models. **When the lookup still fails** (a 429), the
 review says which limit it was and offers *Opnieuw zoeken*. Settings → Gemini →
 *Zoeken via Google testen* checks a key; a reserve model has a quota of its own.
 

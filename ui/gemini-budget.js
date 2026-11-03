@@ -221,9 +221,17 @@
       return parts.join('; ');
     }
 
+    // What holds these models back now: [{ name, until, why }].
+    async function held(models) {
+      const s = await load();
+      roll(s);
+      const t = now();
+      return models.map(name => { const m = s.models[name] || {}; return { name, until: m.until || 0, why: m.until > t ? m.why || '' : '' }; });
+    }
+
     async function snapshot() { const s = await load(); roll(s); return JSON.parse(JSON.stringify(s)); }
     async function reload() { state = null; return load(); }
-    return { acquire, block429, hold, why, snapshot, reload };
+    return { acquire, block429, hold, held, why, snapshot, reload };
   }
 
   const clock = ms => new Date(ms).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
