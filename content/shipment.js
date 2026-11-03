@@ -675,10 +675,14 @@
             <div data-checks>${checksHtml(reading, form)}</div>
             <div class="fsi-msg info" data-vessel><div class="fsi-busy" style="padding:0"><div class="fsi-spin"></div>
               <div>Schip opzoeken via Google: IMO, callsign, vertrek, aankomst en terminal…</div></div></div>
-            <details class="fsi-msg info" data-pastebox><summary style="cursor:pointer"><b>Scheepsgegevens plakken</b> — van MarineTraffic, VesselFinder of het vaarschema van de rederij</summary>
+            <details class="fsi-msg info" data-pastebox><summary style="cursor:pointer"><b>Scheepsgegevens plakken</b> — van MarineTraffic, VesselFinder, het vaarschema van de rederij of een AI-assistent</summary>
               <div style="margin-top:6px">Open de pagina van het schip, selecteer alles (Ctrl+A), kopieer (Ctrl+C) en plak het hier (Ctrl+V).
                 IMO, callsign, vlag, ETA en terminal worden eruit gehaald.</div>
-              <div class="fsi-f" style="margin-top:6px"><textarea data-paste rows="4" placeholder="Plak hier de tekst van de pagina"></textarea></div>
+              <div style="margin-top:6px">Of laat een AI-assistent (ChatGPT, Claude, de Gemini-app) het opzoeken:
+                <button type="button" class="fsi-btn fsi-btn-sm" data-ask-copy>Vraag kopiëren</button>, plak die daar, en plak het antwoord
+                (<i>Vessel: … IMO: … ETA …</i>) hier. Dat antwoord wordt zonder Gemini-aanvraag gelezen, ook voyage en ETD.
+                <span data-ask-msg></span></div>
+              <div class="fsi-f" style="margin-top:6px"><textarea data-paste rows="4" placeholder="Plak hier de tekst van de pagina, of het antwoord van de AI-assistent"></textarea></div>
               <div style="margin-top:6px"><button type="button" class="fsi-btn fsi-btn-sm fsi-btn-hot" data-paste-go>Overnemen</button> <span data-paste-msg></span></div>
             </details>
             ${sections.map(s => `<div class="fsi-sec"><h4>${esc(s)}</h4><div class="fsi-grid">
@@ -690,6 +694,8 @@
 
         const pasteGo = body.querySelector('[data-paste-go]');
         if (pasteGo) pasteGo.onclick = () => pasteVessel(reading, form, body.querySelector('[data-paste]').value);
+        const askCopy = body.querySelector('[data-ask-copy]');
+        if (askCopy) askCopy.onclick = () => copyVesselQuestion(reading, form);
 
         const foot = modal.querySelector('.fsi-foot');
         foot.innerHTML = `<span class="fsi-note">Na <b>Aanmaken</b> drukt de extensie op Create [TE], vult P890 in, drukt op Create en vult daarna de rest.
@@ -886,10 +892,221 @@
        reading of it. */
     function localVesselFacts(text) {
         const t = String(text || '');
-        const imo = (t.match(/\bIMO\b[^0-9]{0,20}(\d{7})\b/i) || [])[1] || '';
-        const mmsi = (t.match(/\bMMSI\b[^0-9]{0,20}(\d{9})\b/i) || [])[1] || '';
-        const callSign = ((t.match(/call\s*-?\s*sign\b[^A-Z0-9]{0,20}([A-Z0-9]{3,9})\b/i) || [])[1] || '').toUpperCase();
+        const imo = (t.match(/\bIMO\b[^0-9\n]{0,20}(\d{7})\b/i) || [])[1] || '';
+        const mmsi = (t.match(/\bMMSI\b[^0-9\n]{0,20}(\d{9})\b/i) || [])[1] || '';
+        let callSign = ((t.match(/call\s*-?\s*sign\b[^A-Z0-9\n]{0,20}([A-Z0-9]{3,9})\b/i) || [])[1] || '').toUpperCase();
+        if (UNKNOWN.test(callSign) || /^(FLAG|VLAG|MMSI|IMO|TYPE)$/.test(callSign)) callSign = '';   // "onbekend", an empty line
         return { imo: imoValid(imo) ? imo : '', mmsi, callSign };
+    }
+
+    /* The answer of an AI assistant (or a person) in the fixed shape the
+       question below asks for: "Vessel: ...", "IMO: ...", "ETA Rotterdam:
+       2026-12-02 (estimated)", "Terminal Rotterdam: ...". Read here, line by
+       line, without a Gemini request. "onbekend" stays empty. null when the
+       text is not in that shape (a copied web page goes to Gemini). */
+    const UNKNOWN = /^(ONBEKEND|NIET BEKEND|UNKNOWN|N\.?\s?V\.?\s?T\.?|N\/?A|NULL|NONE|GEEN|-+|—|\?+)(?![A-Z0-9])/i;
+    const FLAGS = {
+        PANAMA: 'PA', LIBERIA: 'LR', 'MARSHALL ISLANDS': 'MH', MARSHALLEILANDEN: 'MH', 'HONG KONG': 'HK', HONGKONG: 'HK',
+        SINGAPORE: 'SG', SINGAPOER: 'SG', MALTA: 'MT', BAHAMAS: 'BS', 'BAHAMA S': 'BS', CYPRUS: 'CY', GREECE: 'GR', GRIEKENLAND: 'GR',
+        CHINA: 'CN', PORTUGAL: 'PT', MADEIRA: 'PT', DENMARK: 'DK', DENEMARKEN: 'DK', NETHERLANDS: 'NL', 'THE NETHERLANDS': 'NL',
+        NEDERLAND: 'NL', GERMANY: 'DE', DUITSLAND: 'DE', 'UNITED KINGDOM': 'GB', UK: 'GB', 'VERENIGD KONINKRIJK': 'GB',
+        'ISLE OF MAN': 'IM', NORWAY: 'NO', NOORWEGEN: 'NO', BELGIUM: 'BE', BELGIE: 'BE', FRANCE: 'FR', FRANKRIJK: 'FR',
+        ITALY: 'IT', ITALIE: 'IT', SPAIN: 'ES', SPANJE: 'ES', JAPAN: 'JP', 'SOUTH KOREA': 'KR', KOREA: 'KR', 'ZUID KOREA': 'KR',
+        TAIWAN: 'TW', 'ANTIGUA AND BARBUDA': 'AG', 'ANTIGUA BARBUDA': 'AG', 'ANTIGUA EN BARBUDA': 'AG', BERMUDA: 'BM',
+        GIBRALTAR: 'GI', 'CAYMAN ISLANDS': 'KY', BARBADOS: 'BB', BELIZE: 'BZ', 'SAINT VINCENT AND THE GRENADINES': 'VC',
+        'ST VINCENT AND THE GRENADINES': 'VC', 'SAINT VINCENT': 'VC', 'COOK ISLANDS': 'CK', PALAU: 'PW', VANUATU: 'VU', TOGO: 'TG',
+        COMOROS: 'KM', TANZANIA: 'TZ', 'SIERRA LEONE': 'SL', CAMEROON: 'CM', GABON: 'GA', INDIA: 'IN', INDONESIA: 'ID',
+        MALAYSIA: 'MY', MALEISIE: 'MY', VIETNAM: 'VN', 'VIET NAM': 'VN', THAILAND: 'TH', PHILIPPINES: 'PH', FILIPIJNEN: 'PH',
+        TURKEY: 'TR', TURKIYE: 'TR', TURKIJE: 'TR', RUSSIA: 'RU', RUSLAND: 'RU', 'UNITED STATES': 'US', USA: 'US',
+        SWEDEN: 'SE', ZWEDEN: 'SE', FINLAND: 'FI', IRELAND: 'IE', IERLAND: 'IE', LUXEMBOURG: 'LU', LUXEMBURG: 'LU'
+    };
+    function flagCode(v) {
+        const n = norm(String(v || '').replace(/\(.*?\)/g, ' '));
+        if (/^[A-Z]{2}$/.test(n)) return n;
+        const code = (String(v || '').match(/\(([A-Z]{2})\)/) || [])[1];
+        return FLAGS[n] || code || '';
+    }
+    function pastedDate(v) {
+        const s = String(v || '');
+        let m = s.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+        let d = m ? [m[1], m[2], m[3]] : null;
+        if (!d && (m = s.match(/\b(\d{1,2})[-./](\d{1,2})[-./](\d{4})\b/))) d = [m[3], m[2], m[1]];
+        if (!d) return null;
+        const out = `${d[0]}-${d[1].padStart(2, '0')}-${d[2].padStart(2, '0')}`;
+        const t = new Date(out + 'T00:00:00Z');
+        if (isNaN(t) || t.toISOString().slice(0, 10) !== out) return null;
+        const actual = /\b(actual|actueel|werkelijk|daadwerkelijk|ATA|ATD|aangekomen|vertrokken|arrived|departed|sailed)\b/i.test(s)
+            && !/\b(estimated|verwacht|geschat|gepland|planned|expected)\b/i.test(s);
+        const estimated = /\b(estimated|verwacht|geschat|gepland|planned|expected)\b/i.test(s);
+        return { date: out, actual: actual ? true : estimated ? false : null };
+    }
+    const LABEL_AHEAD = /\s+(?=(?:IMO|MMSI|Call ?-?Sign|Flag|Vlag|Voyage|Reis|ETD|ETA|ATD|ATA|Vertrek|Aankomst|Terminal|Bronnen|Sources?)\b[^:\n]{0,40}:)/gi;
+    function structuredVesselFacts(text) {
+        const t = String(text || '');
+        // A copied web page is long and in its own words: Gemini reads that.
+        if (t.split(/\n/).filter(l => l.trim()).length > 30) return null;
+        let f = structuredLines(t.split(/\r?\n/));
+        // The whole answer on one line ("Vessel: X IMO: 1234567 MMSI: ..."): split before each label.
+        if (!f) f = structuredLines(t.replace(LABEL_AHEAD, '\n').split(/\n/));
+        return f;
+    }
+    function structuredLines(lines) {
+        const out = { port: {}, sources: [] };
+        let seen = 0;
+        lines.forEach(raw => {
+            const line = raw.replace(/[*_`#>]/g, '').replace(/^\s*[-•]\s*/, '');
+            const m = line.match(/^\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 .,'()\/-]{0,60}?)\s*[:：]\s*(.*?)\s*$/);
+            if (!m || /^https?$/i.test(m[1])) return;
+            const label = m[1].trim(), value = m[2].replace(/^\(.*\)$/, '').trim();   // an unfilled "(JJJJ-MM-DD, ...)"
+            const empty = !value || UNKNOWN.test(value);
+            let k, port = '', g;
+            if (/^(vessel|vessel name|ship|schip|scheepsnaam|naam schip)$/i.test(label)) k = 'vessel';
+            else if (/^imo( ?(number|nummer|nr|no)\.?)?$/i.test(label)) k = 'imo';
+            else if (/^mmsi$/i.test(label)) k = 'mmsi';
+            else if (/^(call ?-?sign|roepletters|roepnaam)$/i.test(label)) k = 'callSign';
+            else if (/^(flag|flag state|vlag|vlaggenstaat|nationaliteit)$/i.test(label)) k = 'flag';
+            else if (/^(voyage|voyage ?(nr|no|number)\.?|reis|reisnummer)$/i.test(label)) k = 'voyage';
+            else if ((g = label.match(/^(etd|atd|vertrek|departure)\b\s*(.*)$/i))) { k = 'etd'; port = g[2]; }
+            else if ((g = label.match(/^(eta|ata|aankomst|arrival)\b\s*(.*)$/i))) { k = 'eta'; port = g[2]; }
+            else if ((g = label.match(/^((discharge |los)?terminal)\b\s*(.*)$/i))) { k = 'terminal'; port = g[3]; }
+            else if (/^(bronnen|bron|sources?)$/i.test(label)) { seen++; return; }
+            else return;
+            seen++;
+            if (!(k in out.port)) out.port[k] = port.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+            if (empty || out[k]) return;
+            if (k === 'etd' || k === 'eta') {
+                const d = pastedDate(value);
+                if (!d) out.badDate = true;            // a date this reader does not know: Gemini reads it
+                else if (/^(ATA|ATD)\b/i.test(label)) d.actual = true;
+                out[k] = d;
+            } else out[k] = value.replace(/\s+\((?:estimated|verwacht|actual)\)$/i, '').trim();
+        });
+        if (seen < 4 || out.badDate) return null;
+        out.sources = [...new Set((lines.join('\n').match(/https?:\/\/[^\s)<>"'\]]+/g) || []).map(u => u.replace(/[.,;]+$/, '')))];
+        const imoRaw = String(out.imo || '').replace(/\D/g, '');
+        const callSign = String(out.callSign || '').toUpperCase().replace(/\s+/g, '');
+        return {
+            vessel: out.vessel || '', imoRaw, imo: imoValid(imoRaw) ? imoRaw : '',
+            mmsi: /^\d{9}$/.test(String(out.mmsi || '').replace(/\s/g, '')) ? String(out.mmsi).replace(/\s/g, '') : '',
+            callSign: /^[A-Z0-9]{3,10}$/.test(callSign) ? callSign : '',
+            flagRaw: out.flag || '', flag: flagCode(out.flag),
+            voyage: out.voyage || '', etd: out.etd || null, eta: out.eta || null, terminal: out.terminal || '',
+            port: out.port, sources: out.sources
+        };
+    }
+    /* "Rotterdam" in a label against "ROTTERDAM NLRTM" from the documents. No port on either side: no objection. */
+    function samePort(label, ref) {
+        const a = norm(label), b = norm(ref);
+        if (!a || !b) return true;
+        if (b.includes(a) || a.includes(b)) return true;
+        const bw = b.split(' ');
+        return a.split(' ').some(w => w.length >= 4 && bw.includes(w));
+    }
+    const sameShip = (a, b) => !a || !b || norm(a) === norm(b) || norm(a).includes(norm(b)) || norm(b).includes(norm(a));
+
+    /* The question for an AI assistant, for this shipment, asking for the
+       shape structuredVesselFacts reads. */
+    function vesselQuestion(reading, form) {
+        const title = s => String(s || '').toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (x, a, b) => a + b.toUpperCase());
+        const port = p => {
+            p = p || {};
+            const name = title(String(p.name || '').split(',')[0].trim());
+            return { name: name || String(p.unlocode || '').toUpperCase(), code: String(p.unlocode || '').toUpperCase() };
+        };
+        const pol = port(reading.portOfLoading), pod = port(reading.portOfDischarge);
+        const polName = pol.name || 'laadhaven', podName = pod.name || 'loshaven';
+        const carrier = (reading.carrier && reading.carrier.name) || '';
+        const rotterdam = /RTM|ROTTERDAM/i.test(pod.code + ' ' + pod.name);
+        return [
+            `Zoek de actuele gegevens op van het containerschip ${form.vessel}${carrier ? ` (${carrier})` : ''}${form.voyage ? `, voyage ${form.voyage}` : ''},`
+                + ` voor de reis van ${polName}${pol.code && pol.code !== polName ? ` (${pol.code})` : ''} naar ${podName}${pod.code && pod.code !== podName ? ` (${pod.code})` : ''}.`,
+            '',
+            `Gebruik betrouwbare bronnen: de vessel tracking en het vaarschema van ${carrier || 'de rederij'}, VesselFinder of MarineTraffic,`
+                + ` ${rotterdam ? 'de Port of Rotterdam' : `de havenautoriteit van ${podName}`}, of het vessel schedule van de terminal.`,
+            '',
+            'Geef alleen wat een bron echt vermeldt. Weet je iets niet zeker, schrijf dan "onbekend". Schat of bereken niets zelf, ook niet de ETA uit de vaartijd.',
+            '',
+            'Antwoord precies in dit formaat, zonder verdere tekst ervoor:',
+            '',
+            `Vessel: ${form.vessel}`,
+            'IMO:',
+            'MMSI:',
+            'Call Sign:',
+            'Flag:',
+            'Voyage:',
+            `ETD ${polName}: (JJJJ-MM-DD, en of het actual of estimated is)`,
+            `ETA ${podName}: (JJJJ-MM-DD, en of het actual of estimated is)`,
+            `Terminal ${podName}: (de terminal waar het schip gaat lossen${rotterdam ? ', bijvoorbeeld Euromax, ECT Delta, APM Terminals Maasvlakte II of Rotterdam World Gateway' : ''})`,
+            'Bronnen: (de links die je hebt gebruikt, met de datum van de informatie)'
+        ].join('\n');
+    }
+    async function copyVesselQuestion(reading, form) {
+        const msg = modal && modal.querySelector('[data-ask-msg]');
+        const q = vesselQuestion(reading, form);
+        try {
+            await navigator.clipboard.writeText(q);
+            if (msg) { msg.textContent = 'Gekopieerd.'; msg.style.color = '#15803d'; }
+        } catch (e) {
+            // No clipboard (permission, page not focused): show it to copy by hand.
+            if (msg) msg.innerHTML = `<textarea readonly rows="6" style="width:100%;margin-top:4px">${esc(q)}</textarea>`;
+            const ta = msg && msg.querySelector('textarea');
+            if (ta) { ta.focus(); ta.select(); }
+        }
+    }
+
+    async function pasteStructured(reading, form, q, f, say) {
+        if (!sameShip(f.vessel, form.vessel)) {
+            say(`Het antwoord gaat over <b>${esc(f.vessel)}</b>, niet over ${esc(form.vessel)}. Niets overgenomen.`, 'err');
+            return;
+        }
+        const got = [], notes = [];
+        const when = d => nlDate(d.date) + (d.actual === true ? ' (actual)' : d.actual === false ? ' (verwacht)' : '');
+        if (putField(form, 'imo', f.imo, 'geplakt', 'controlegetal klopt')) got.push('IMO ' + f.imo);
+        else if (f.imoRaw) notes.push(`IMO ${f.imoRaw} heeft een verkeerd controlegetal — niet overgenomen`);
+        if (putField(form, 'callSign', f.callSign, 'geplakt')) got.push('callsign ' + f.callSign);
+        if (putField(form, 'flag', f.flag, 'geplakt', f.flagRaw && f.flagRaw !== f.flag ? f.flagRaw : '')) got.push('vlag ' + f.flag);
+        else if (f.flagRaw) notes.push(`vlag "${f.flagRaw}" niet herkend — vul de ISO-code zelf in`);
+        if (f.voyage) {
+            if (blank(form.voyage)) { if (putField(form, 'voyage', f.voyage, 'geplakt')) got.push('voyage ' + f.voyage); }
+            else if (norm(form.voyage) !== norm(f.voyage)) notes.push(`voyage ${f.voyage} in het antwoord, ${form.voyage} van de documenten aangehouden`);
+        }
+        const pol = q.pol || '', pod = q.pod || '';
+        let dep = null, arr = null;
+        if (f.etd && iso(f.etd.date)) {
+            if (!samePort(f.port.etd, pol)) notes.push(`de ETD is voor ${f.port.etd}, niet voor ${pol} — niet overgenomen`);
+            else {
+                dep = f.etd;
+                if (blank(form.etd)) {
+                    if (putField(form, 'etd', f.etd.date, 'geplakt', f.etd.actual ? 'vertrokken (actual)' : 'verwacht')) got.push('ETD ' + when(f.etd));
+                } else if (form.etd !== f.etd.date) notes.push(`ETD ${when(f.etd)} in het antwoord; op de B/L staat ${nlDate(form.etd)}, die is aangehouden`);
+            }
+        }
+        if (f.eta && iso(f.eta.date)) {
+            if (!samePort(f.port.eta, pod)) notes.push(`de ETA is voor ${f.port.eta}, niet voor de loshaven ${pod} — niet overgenomen`);
+            else {
+                arr = { date: f.eta.date, actual: f.eta.actual, terminal: null };
+                if (putField(form, 'eta', f.eta.date, 'geplakt', f.eta.actual ? 'aangekomen (actual)' : 'verwacht')) got.push('ETA ' + when(f.eta));
+                if (form.etd && f.eta.date < form.etd) notes.push('let op: de ETA ligt vóór de ETD');
+            }
+        }
+        if (f.terminal) {
+            if (!samePort(f.port.terminal, pod)) notes.push(`de terminal is in ${f.port.terminal}, niet in de loshaven — niet overgenomen`);
+            else {
+                arr = Object.assign(arr || { date: null, actual: null }, { terminal: f.terminal });
+                if (putField(form, 'terminal', learnedCode('terminal', f.terminal) || f.terminal, 'geplakt')) got.push('terminal ' + f.terminal);
+            }
+        }
+        // Remembered like a lookup, so the next container on this ship needs nothing.
+        if (f.imo || dep || arr) {
+            const sources = f.sources.length
+                ? f.sources.map(u => ({ title: u.replace(/^https?:\/\/(www\.)?/, '').split('/')[0], uri: u }))
+                : [{ title: 'geplakt', uri: '' }];
+            await rememberVessel(form, q, { imo: f.imo, callSign: f.callSign || null, flag: f.flag || null, mmsi: f.mmsi || null,
+                departure: dep, arrival: arr, _sources: sources }).catch(() => {});
+        }
+        const extra = notes.length ? '<br><span style="color:#b45309">' + notes.map(esc).join('<br>') + '</span>' : '';
+        if (!got.length) say('Niets bruikbaars gevonden in het antwoord (alles "onbekend"?).' + extra, 'err');
+        else say('Overgenomen, zonder Gemini-aanvraag: ' + got.map(esc).join(', ') + '.' + extra, 'ok');
     }
     function putField(form, key, value, tag, hint) {
         if (blank(value) || !modal) return false;
@@ -913,12 +1130,14 @@
             if (m) { m.innerHTML = html; m.style.color = tone === 'err' ? '#b91c1c' : tone === 'ok' ? '#15803d' : ''; }
         };
         if (String(text || '').trim().length < 20) { say('Plak eerst de tekst van de pagina.', 'err'); return; }
-        const local = localVesselFacts(text);
         const q = {
             vessel: form.vessel, voyage: form.voyage,
             pol: reading.portOfLoading && [reading.portOfLoading.name, reading.portOfLoading.unlocode].filter(Boolean).join(' '),
             pod: reading.portOfDischarge && [reading.portOfDischarge.name, reading.portOfDischarge.unlocode].filter(Boolean).join(' ')
         };
+        const structured = structuredVesselFacts(text);
+        if (structured) { await pasteStructured(reading, form, q, structured, say); return; }
+        const local = localVesselFacts(text);
         say('Bezig met lezen…');
         let ai = {};
         let aiError = '';

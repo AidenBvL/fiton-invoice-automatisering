@@ -1,5 +1,35 @@
 # Wat er veranderd is
 
+## 9.64.0
+
+**Het antwoord van een AI-assistent plakken.** Onder **Scheepsgegevens
+plakken** staat nu **Vraag kopiëren**. Dat kopieert een vraag voor déze
+shipment (schip, rederij, voyage, laadhaven en loshaven). Plak die in ChatGPT,
+Claude of de Gemini-app en plak het antwoord terug, bijvoorbeeld:
+
+    Vessel: EVER ACT
+    IMO: 9893905
+    MMSI: 352978199
+    Call Sign: HPAN
+    Flag: Panama
+    Voyage: 1424-019W
+    ETD Shanghai: 2026-10-29 (actual)
+    ETA Rotterdam: 2026-12-02 (estimated)
+    Terminal Rotterdam: Rotterdam World Gateway
+
+Na **Overnemen** staan IMO (alleen met een kloppend controlegetal), callsign,
+vlag (*Panama* wordt *PA*), voyage, ETD, ETA (met *actual* of *verwacht*) en
+terminal in het formulier. Dit antwoord leest de extensie zelf, zonder
+Gemini-aanvraag, dus ook als je limiet op is. Het mag ook op één regel staan.
+
+- *onbekend* blijft leeg.
+- Gaat het antwoord over een ander schip, dan wordt niets overgenomen.
+- Een ETA of terminal voor een andere haven dan de loshaven wordt niet gebruikt.
+- Voyage en ETD van de documenten (B/L) blijven staan. Wijkt het antwoord
+  af, dan zie je dat.
+- Een gekopieerde webpagina gaat zoals voorheen naar Gemini. Een callsign
+  "onbekend" wordt daar niet meer als callsign gelezen.
+
 ## 9.63.0
 
 **Shipment inlezen onthoudt wat er al is ingelezen.**
