@@ -8780,12 +8780,20 @@
        can only be checked for adding up. Either reading can be chosen by hand.
        ========================================================================= */
     let GEMINI_ON = false;
+    /* Reading along always, or only when there is reason to doubt our own
+       reading (Instellingen > Gemini > Facturen meelezen, "doubt" by default):
+       the free allowance does not stretch to every invoice. */
+    let GEMINI_ALWAYS = false;
+    /* Creditors for which Gemini has once read exactly what we read: a later
+       invoice of theirs that adds up needs no second reader. */
+    let GEMINI_TRUSTED = {};
     function watchGeminiSetting() {
-        const apply = g => { GEMINI_ON = !!(g && g.enabled && g.apiKey); };
+        const apply = g => { GEMINI_ON = !!(g && g.enabled && g.apiKey); GEMINI_ALWAYS = !!(g && g.alongside === 'always'); };
         try {
-            chrome.storage.local.get('gemini', d => apply(d && d.gemini));
+            chrome.storage.local.get(['gemini', 'geminiTrusted'], d => { apply(d && d.gemini); GEMINI_TRUSTED = (d && d.geminiTrusted) || {}; });
             chrome.storage.onChanged.addListener((changes, area) => {
                 if (area === 'local' && changes.gemini) apply(changes.gemini.newValue);
+                if (area === 'local' && changes.geminiTrusted) GEMINI_TRUSTED = changes.geminiTrusted.newValue || {};
             });
         } catch (e) { log('Gemini setting unavailable', String(e.message || e)); }
     }
@@ -9359,10 +9367,32 @@
                 job().finally(() => { geminiBusy--; geminiNext(); });
             }
         };
-        function startGemini(d, payload, text) {
+        /* Why our own reading needs a second reader, or '' when it does not:
+           a scan, lines that do not add up, no invoice number, more than one
+           shipment (the total can agree while a line sits on the wrong one),
+           or a creditor Gemini has not confirmed before. */
+        function geminiDoubt(d, text) {
+            const p = d.parsed || {};
+            if (!/\d[.,]\d{2}\b/.test(text || '')) return 'scan';
+            if (d.error || !(p.transports || []).length) return 'geen regels gevonden';
+            if (p.confidence !== 'exact') return 'telt niet op tot het totaal';
+            if (!d.invoiceNo) return 'geen factuurnummer';
+            if (p.transports.length > 1) return 'meer dan één zending';
+            if (!d.creditorSeq) return 'crediteur niet herkend';
+            if (!GEMINI_TRUSTED[d.creditorSeq]) return 'eerste factuur van deze crediteur met Gemini';
+            return '';
+        }
+        function trustCreditor(seq) {
+            if (!seq || GEMINI_TRUSTED[seq]) return;
+            GEMINI_TRUSTED = Object.assign({}, GEMINI_TRUSTED, { [seq]: Date.now() });
+            try { chrome.storage.local.set({ geminiTrusted: GEMINI_TRUSTED }); } catch (e) { /* remembered for this page only */ }
+        }
+        function startGemini(d, payload, text, force) {
             if (!GEMINI_ON || !payload) return;
-            d.ai = { status: 'pending' };
+            d.aiPayload = payload;
             d.aiText = String(text || '');
+            if (!force && !GEMINI_ALWAYS && !geminiDoubt(d, text)) { d.ai = { status: 'skipped' }; return; }
+            d.ai = { status: 'pending' };
             geminiLine.push(async () => {
                 try {
                     settleGemini(d, await geminiAsk(payload));
@@ -9391,7 +9421,7 @@
             const printed = !/\d[.,]\d{2}\b/.test(d.aiText) || squashId(d.aiText).includes(squashId(aiNo));
             d.aiInvoice = aiNo && printed && squashId(aiNo).length >= 4 && squashId(aiNo) !== squashId(d.invoiceNo) ? aiNo : '';
             const ownHas = (own.transports || []).length > 0;
-            if (ownHas && !diffs.length) { d.ai = { status: 'agree' }; return; }
+            if (ownHas && !diffs.length) { d.ai = { status: 'agree' }; if (own.confidence === 'exact') trustCreditor(d.creditorSeq); return; }
             if (!problems.length) {
                 d.ai = { status: ownHas ? 'replaced' : 'only', diffs, ownExact: own.confidence === 'exact', scan: !/\d[.,]\d{2}\b/.test(d.aiText) };
                 useReading(d, 'ai');
@@ -9439,6 +9469,8 @@
             function statusLine() {
             switch (a.status) {
                 case 'pending': return line('', 'Gemini leest mee…');
+                case 'skipped': return line('', 'Gemini niet gevraagd: de eigen lezing klopt (totaal, factuurnummer, één zending, bekende crediteur).'
+                    + ` <button type="button" class="fip-btn fip-btn-ghost fip-btn-sm" data-aiask="${d.id}">Toch laten meelezen</button>`);
                 case 'agree':   return line('', 'Gemini leest hetzelfde ✓');
                 case 'error':   return line('warn', `Gemini kon niet meelezen: ${esc(a.error)}. De eigen lezing staat.`);
                 case 'only':    return line('warn', (a.scan ? 'Gescande PDF: gelezen door Gemini. ' : 'Alleen Gemini vond kostenregels. ')
@@ -9929,6 +9961,12 @@
             if (del) { removeDoc(del); return; }
             const teach = e.target.getAttribute && e.target.getAttribute('data-teach');
             if (teach) { const d = docs.find(x => x.id === teach); if (d) teachLayout(d); return; }
+            const aiAsk = e.target.getAttribute && e.target.getAttribute('data-aiask');
+            if (aiAsk) {
+                const d = docs.find(x => x.id === aiAsk);
+                if (d && d.aiPayload) { startGemini(d, d.aiPayload, d.aiText, true); renderDocs(); renderStatus(); }
+                return;
+            }
             const aiInv = e.target.getAttribute && e.target.getAttribute('data-aiinv');
             if (aiInv) {
                 const d = docs.find(x => x.id === aiInv);

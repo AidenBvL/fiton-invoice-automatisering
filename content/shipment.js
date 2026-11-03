@@ -593,7 +593,37 @@
     }
 
     /* ------------------------------------------------- vessel via Google */
-    async function lookupVessel(reading, form) {
+    /* Vessels already looked up, so a second container on the same ship costs
+       no search: IMO, call sign and flag for good (a ship keeps them), the
+       voyage's departure, arrival and terminal for 12 hours. */
+    const VESSEL_CACHE = 'shipmentVesselCache';
+    const SCHEDULE_TTL = 12 * 3600 * 1000;
+    const voyageKey = (form, q) => norm([form.voyage, q.pol, q.pod].join(' | '));
+    async function cachedVessel(form, q) {
+        const all = (await store.get(VESSEL_CACHE)) || {};
+        const e = all[norm(form.vessel)];
+        const trip = e && (e.voyages || {})[voyageKey(form, q)];
+        if (!e || !trip || Date.now() - trip.at > SCHEDULE_TTL) return { entry: e || null, hit: null };
+        return { entry: e, hit: Object.assign({}, e.ship, { departure: trip.departure, arrival: trip.arrival, notes: trip.notes,
+            _sources: trip.sources || [], _cachedAt: trip.at }) };
+    }
+    async function rememberVessel(form, q, v, entry) {
+        const all = (await store.get(VESSEL_CACHE)) || {};
+        const key = norm(form.vessel);
+        const old = entry || all[key] || {};
+        const imo = String(v.imo || '').replace(/\D/g, '');
+        const ship = imoValid(imo)
+            ? { imo, callSign: v.callSign || null, flag: v.flag || null, mmsi: v.mmsi || null, operator: v.operator || null }
+            : old.ship || null;
+        const voyages = {};
+        Object.entries(old.voyages || {}).forEach(([k, t]) => { if (Date.now() - t.at < 14 * 86400e3) voyages[k] = t; });
+        voyages[voyageKey(form, q)] = { departure: v.departure || null, arrival: v.arrival || null, notes: v.notes || null,
+            sources: v._sources || [], at: Date.now() };
+        all[key] = { ship, voyages, at: Date.now() };
+        await store.set(VESSEL_CACHE, all);
+    }
+
+    async function lookupVessel(reading, form, fresh) {
         const box = () => modal && modal.querySelector('[data-vessel]');
         if (!form.vessel) { if (box()) box().remove(); return; }
         const q = {
@@ -606,7 +636,16 @@
         if (box()) box().outerHTML = `<div class="fsi-msg info" data-vessel><div class="fsi-busy" style="padding:0"><div class="fsi-spin"></div>
             <div>Schip opzoeken via Google: IMO, callsign, vertrek, aankomst en terminal…</div></div></div>`;
         let v;
-        try { v = await ask('geminiVessel', { query: q }); }
+        const known = await cachedVessel(form, q);
+        try {
+            if (known.hit && !fresh) v = known.hit;
+            else {
+                v = await ask('geminiVessel', { query: q });
+                // IMO, call sign and flag do not change: what was found before fills a gap in a new answer.
+                if (known.entry && known.entry.ship && !imoValid(String(v.imo || '').replace(/\D/g, ''))) Object.assign(v, known.entry.ship);
+                await rememberVessel(form, q, v, known.entry);
+            }
+        }
         catch (e) {
             if (!box()) return;
             const quota = /^Gemini 429/.test(e.message);
@@ -615,7 +654,7 @@
                 <br>Vul ETA, terminal en (voor een nieuw schip) IMO en callsign zelf in, laat ze leeg, of probeer het opnieuw.
                 <div style="margin-top:6px"><button type="button" class="fsi-btn fsi-btn-sm" data-retry>Opnieuw zoeken</button></div></div>`;
             const again = box() && box().querySelector('[data-retry]');
-            if (again) again.onclick = () => lookupVessel(reading, form);
+            if (again) again.onclick = () => lookupVessel(reading, form, true);
             return;
         }
         log('vessel', v);
@@ -656,8 +695,15 @@
         if (iso(arr.date) && form.etd && arr.date < form.etd) lines.push('<b>Let op:</b> de gevonden ETA ligt vóór de ETD.');
         if (v.notes) lines.push(esc(v.notes));
         const src = (v._sources || []).map(s => `<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(' · ');
-        if (box()) box().outerHTML = `<div class="fsi-msg info" data-vessel><b>Gevonden via Google</b> <span class="fsi-tag">controleer</span><br>${lines.join('<br>')}`
-            + (src ? `<br><span style="font-size:11px">Bronnen: ${src}</span>` : '<br><span style="font-size:11px">Geen bronnen meegegeven.</span>') + '</div>';
+        const when = v._cachedAt ? new Date(v._cachedAt).toLocaleString('nl-NL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+        const head = v._cachedAt
+            ? `<b>Uit het geheugen</b> <span class="fsi-tag">gezocht ${esc(when)}</span> — geen zoekopdracht gebruikt`
+            : '<b>Gevonden via Google</b> <span class="fsi-tag">controleer</span>';
+        if (box()) box().outerHTML = `<div class="fsi-msg info" data-vessel>${head}<br>${lines.join('<br>')}`
+            + (src ? `<br><span style="font-size:11px">Bronnen: ${src}</span>` : '<br><span style="font-size:11px">Geen bronnen meegegeven.</span>')
+            + (v._cachedAt ? '<div style="margin-top:6px"><button type="button" class="fsi-btn fsi-btn-sm" data-retry>Opnieuw zoeken</button></div>' : '') + '</div>';
+        const again = box() && box().querySelector('[data-retry]');
+        if (again) again.onclick = () => lookupVessel(reading, form, true);
     }
 
     /* ---------------------------------------------- Aanmaken: hand over to P890 */

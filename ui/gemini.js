@@ -236,46 +236,81 @@
      only then to the main and reserve models, with Flash-Lite 2.5 last. */
   const SEARCH_DEFAULT = 'gemini-2.5-flash';
   const SEARCH_LAST = 'gemini-2.5-flash-lite';
+  /* The row of models for a task. With the free allowance spread out
+     (ui/gemini-budget.js, settings.modelMode "auto") the task decides, from
+     the models this key may use (settings._available). Otherwise - "Vast",
+     or the list not known yet - the chosen model and reserve model, and for a
+     search Gemini 2.5 around them. */
   function modelsFor(settings, task) {
     const main = [modelName(settings.model) || DEFAULT_MODEL, modelName(settings.fallbackModel)];
-    const list = task && task.search
+    const fixed = [...new Set((task && task.search
       ? [modelName(settings.searchModel) || SEARCH_DEFAULT, ...main, SEARCH_LAST]
-      : main;
-    return [...new Set(list.filter(Boolean))];
+      : main).filter(Boolean))];
+    const B = root.FitonBudget;
+    return B ? B.pool(settings, task || { kind: 'invoice' }, settings._available, fixed) : fixed;
+  }
+
+  /* Without a budget from the service worker (a test on the settings page):
+     one that counts nothing and only remembers what Google refused. */
+  function looseBudget() {
+    const held = {};
+    return {
+      async acquire(models) {
+        for (let round = 0; round < 3; round++) {
+          const t = Date.now();
+          const free = models.find(m => !(held[m] > t));
+          if (free) return free;
+          const soonest = Math.min(...models.map(m => held[m] || 0));
+          if (soonest - t > 10000) return null;
+          await sleep(soonest - t + 100);
+        }
+        return null;
+      },
+      async block429(m, q) { held[m] = Date.now() + (q && q.perMinute && q.retryS && q.retryS <= 30 ? q.retryS * 1000 : 3600e3); },
+      async hold(m, ms, why, daily) { held[m] = Date.now() + (daily ? 86400e3 : ms); },
+      async why(models) { return models.join(', ') + ': even niet'; }
+    };
   }
 
   async function readDocument(settings, doc, task) {
     if (!settings || !settings.apiKey) throw new Error('Geen Gemini API-sleutel ingesteld');
-    const models = modelsFor(settings, task);
-    const search = !!(task && task.search);
-    let last = null;
-    const quotaSaid = [], skipped = [];
-    for (const model of models) {
-      let wait = 0;
-      for (let attempt = 0; attempt <= RETRY_WAIT_MS.length; attempt++) {
-        if (attempt) await sleep(wait || RETRY_WAIT_MS[attempt - 1]);
-        try {
-          const answer = await readWith(model, settings.apiKey, doc, task);
-          answer._model = model;
-          return answer;
-        } catch (e) {
-          last = e;
-          const busy = RETRY_STATUS.includes(e.status);
-          // A search may try several models: one this key does not have (404) or that cannot search (400) is skipped.
-          if (search && (e.status === 404 || e.status === 400) && model !== models[models.length - 1]) { skipped.push(`${model}: ${e.message}`); break; }
-          if (!busy && e.status !== 'timeout') throw e;      // asking again will not help
-          if (e.status === 'timeout') break;                  // 90 s twice over is too long: next model
-          const q = e.quota;
-          if (q) {
-            // A daily limit, a limit of 0, or a quota without a wait: not this model today.
-            const brief = q.perMinute && q.retryS !== null && q.retryS <= 30 && q.limit !== 0;
-            if (!brief) { quotaSaid.push(quotaText(q, model, task)); break; }
-            if (attempt >= 1) { quotaSaid.push(quotaText(q, model, task)); break; }
-            wait = Math.ceil(q.retryS * 1000) + 500;
-          } else {
-            wait = 0;
-          }
+    const t = task || { prompt: PROMPT, schema: SCHEMA, kind: 'invoice' };
+    const models = modelsFor(settings, t);
+    const budget = settings._budget || looseBudget();
+    const search = !!t.search;
+    const quotaSaid = [], skipped = [], busy = {};
+    let last = null, asked = 0;
+    for (let round = 0; round < models.length * 3 + 2; round++) {
+      const model = await budget.acquire(models, settings);
+      if (!model) break;
+      asked++;
+      try {
+        const answer = await readWith(model, settings.apiKey, doc, t);
+        answer._model = model;
+        return answer;
+      } catch (e) {
+        last = e;
+        // A search may try several models: one this key does not have (404) or that cannot search (400) is skipped.
+        if (search && (e.status === 404 || e.status === 400)) {
+          skipped.push(`${model}: ${e.message}`);
+          await budget.hold(model, 0, e.status === 404 ? 'bestaat niet voor deze sleutel' : 'kan niet zoeken', true);
+          continue;
         }
+        if (e.status === 429) {
+          const said = quotaText(e.quota || {}, model, t);
+          if (!quotaSaid.includes(said)) quotaSaid.push(said);
+          await budget.block429(model, e.quota || {}, settings);
+          continue;
+        }
+        if (e.status === 500 || e.status === 503 || e.status === 504) {
+          // Busy at Google: 3 s, then 8 s, then this model rests for five minutes.
+          busy[model] = (busy[model] || 0) + 1;
+          const wait = busy[model] === 1 ? RETRY_WAIT_MS[0] : busy[model] === 2 ? RETRY_WAIT_MS[1] : 300000;
+          await budget.hold(model, wait, 'druk bij Google');
+          continue;
+        }
+        if (e.status === 'timeout') { await budget.hold(model, 600000, 'gaf geen antwoord'); continue; }
+        throw e;                                            // a wrong key, a refused document: asking again will not help
       }
     }
     if (quotaSaid.length) {
@@ -286,9 +321,15 @@
       err.quota = last && last.quota;
       throw err;
     }
-    if (models.length > 1) last.message += ` (ook het reservemodel ${models[models.length - 1]} gaf geen antwoord)`;
-    else last.message += ' — stel onder Instellingen → Gemini een reservemodel in';
-    throw last;
+    if (last) {
+      if (models.length > 1) last.message += ` (ook ${models.slice(1).join(', ')} gaf geen antwoord)`;
+      else last.message += ' — stel onder Instellingen → Gemini een reservemodel in';
+      throw last;
+    }
+    const err = new Error(`Het gratis tegoed is voor nu op: ${await budget.why(models, settings)}.`
+      + (asked ? '' : ' Er is niets naar Google gestuurd.'));
+    err.status = 'budget';
+    throw err;
   }
 
   function documentParts(doc) {
@@ -309,7 +350,7 @@
      JSON in text and is cut out here; the pages it found go along as
      _sources, so whoever checks the answer can see where it came from. */
   async function readWith(model, apiKey, doc, task) {
-    const t = task || { prompt: PROMPT, schema: SCHEMA };
+    const t = task || { prompt: PROMPT, schema: SCHEMA, kind: 'invoice' };
     const parts = t.search ? [] : documentParts(doc || {});
     if (!t.search && !parts.length) throw new Error('Geen document om te lezen');
     parts.push({ text: t.prompt });
@@ -367,7 +408,7 @@
     return out.sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true }));
   }
 
-  const readOffer = (settings, doc) => readDocument(settings, doc, { prompt: OFFER_PROMPT, schema: OFFER_SCHEMA });
+  const readOffer = (settings, doc) => readDocument(settings, doc, { prompt: OFFER_PROMPT, schema: OFFER_SCHEMA, kind: 'document' });
   const shipment = root.FitonShipmentTasks || {};
   const readShipment = (settings, doc) => readDocument(settings, doc, shipment.READ);
   const lookupVessel = (settings, query) => readDocument(settings, {}, shipment.vesselTask(query));
