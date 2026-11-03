@@ -162,6 +162,7 @@
         const msg = (json && json.error && json.error.message) || body.slice(0, 200) || res.statusText;
         const err = new Error(`Gemini ${res.status}: ${msg}`);
         err.status = res.status;
+        if (res.status === 429) err.quota = quotaInfo(json, msg);
         throw err;
       }
       return json;
@@ -175,6 +176,43 @@
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /* A 429 says which limit was hit, in error.details: a QuotaFailure with the
+     quota's id (…PerMinute…, …PerDay…, …FreeTier) and its value, and a
+     RetryInfo with how long to wait. A limit of 0 means the key may not use
+     that model (or Google Search) at all without billing - asking again, now
+     or in a minute, will not change that. */
+  function quotaInfo(json, msg) {
+    const details = (json && json.error && json.error.details) || [];
+    const violations = details.filter(d => /QuotaFailure/.test(d['@type'] || '')).reduce((a, d) => a.concat(d.violations || []), []);
+    const retry = details.find(d => /RetryInfo/.test(d['@type'] || ''));
+    const said = /retry in ([\d.]+)\s*s/i.exec(msg || '');
+    const ids = violations.map(v => `${v.quotaId || ''} ${v.quotaMetric || ''}`.trim()).filter(Boolean);
+    const all = ids.join(' ') + ' ' + (msg || '');
+    const value = violations.map(v => v.quotaValue).find(v => v !== undefined && v !== null);
+    const limitSaid = /limit:\s*(\d+)/i.exec(msg || '');
+    return {
+      ids,
+      limit: value !== undefined ? Number(value) : limitSaid ? Number(limitSaid[1]) : null,
+      retryS: retry && retry.retryDelay ? parseFloat(retry.retryDelay) : said ? parseFloat(said[1]) : null,
+      perDay: /PerDay/i.test(all),
+      perMinute: /PerMinute/i.test(all),
+      freeTier: /free_?tier/i.test(all),
+      search: /search|ground/i.test(ids.join(' '))
+    };
+  }
+
+  // The 429 in words: which limit, and what helps.
+  function quotaText(q, model, task) {
+    const what = task && task.search ? 'zoeken via Google' : 'lezen';
+    const free = q.freeTier ? ' Het gaat om het gratis tegoed; met facturering aan op het Google-project van de sleutel gelden veel hogere limieten.' : '';
+    let text;
+    if (q.limit === 0) text = `${model} mag met deze sleutel niet voor ${what} worden gebruikt: het tegoed daarvoor is 0. Zet facturering aan op het Google-project van de sleutel, of kies een ander model.`;
+    else if (q.perDay) text = `Het daglimiet van ${model} voor ${what} is op${q.limit ? ` (${q.limit} per dag)` : ''}. Morgen kan het weer.${free}`;
+    else if (q.perMinute) text = `Te veel verzoeken per minuut naar ${model}${q.retryS ? `; over ${Math.ceil(q.retryS)} s kan het weer` : ''}.${free}`;
+    else text = `Het tegoed van deze sleutel voor ${model} is op.${free || ' Kijk op ai.dev/rate-limit welk limiet het is.'}`;
+    return text + (q.ids.length ? ` [${q.ids[0]}]` : '');
   }
 
   /* "This model is currently experiencing high demand" (503), a per-minute
@@ -191,13 +229,31 @@
      Returns the parsed JSON of the task's schema, with _model: the model that
      answered. settings.fallbackModel is tried when the main one stays busy.
      task defaults to reading a supplier invoice (PROMPT / SCHEMA above). */
+  /* Google Search has a quota of its own per model family. On a key without
+     billing it is 0 for Gemini 3 and newer and 1,500 a day for Gemini 2.5
+     (AI Studio > Rate limits > Tools > Search grounding). So a search goes to
+     the search model first - Gemini 2.5 Flash unless chosen otherwise - and
+     only then to the main and reserve models, with Flash-Lite 2.5 last. */
+  const SEARCH_DEFAULT = 'gemini-2.5-flash';
+  const SEARCH_LAST = 'gemini-2.5-flash-lite';
+  function modelsFor(settings, task) {
+    const main = [modelName(settings.model) || DEFAULT_MODEL, modelName(settings.fallbackModel)];
+    const list = task && task.search
+      ? [modelName(settings.searchModel) || SEARCH_DEFAULT, ...main, SEARCH_LAST]
+      : main;
+    return [...new Set(list.filter(Boolean))];
+  }
+
   async function readDocument(settings, doc, task) {
     if (!settings || !settings.apiKey) throw new Error('Geen Gemini API-sleutel ingesteld');
-    const models = [...new Set([modelName(settings.model) || DEFAULT_MODEL, modelName(settings.fallbackModel)].filter(Boolean))];
+    const models = modelsFor(settings, task);
+    const search = !!(task && task.search);
     let last = null;
+    const quotaSaid = [], skipped = [];
     for (const model of models) {
+      let wait = 0;
       for (let attempt = 0; attempt <= RETRY_WAIT_MS.length; attempt++) {
-        if (attempt) await sleep(RETRY_WAIT_MS[attempt - 1]);
+        if (attempt) await sleep(wait || RETRY_WAIT_MS[attempt - 1]);
         try {
           const answer = await readWith(model, settings.apiKey, doc, task);
           answer._model = model;
@@ -205,10 +261,30 @@
         } catch (e) {
           last = e;
           const busy = RETRY_STATUS.includes(e.status);
+          // A search may try several models: one this key does not have (404) or that cannot search (400) is skipped.
+          if (search && (e.status === 404 || e.status === 400) && model !== models[models.length - 1]) { skipped.push(`${model}: ${e.message}`); break; }
           if (!busy && e.status !== 'timeout') throw e;      // asking again will not help
           if (e.status === 'timeout') break;                  // 90 s twice over is too long: next model
+          const q = e.quota;
+          if (q) {
+            // A daily limit, a limit of 0, or a quota without a wait: not this model today.
+            const brief = q.perMinute && q.retryS !== null && q.retryS <= 30 && q.limit !== 0;
+            if (!brief) { quotaSaid.push(quotaText(q, model, task)); break; }
+            if (attempt >= 1) { quotaSaid.push(quotaText(q, model, task)); break; }
+            wait = Math.ceil(q.retryS * 1000) + 500;
+          } else {
+            wait = 0;
+          }
         }
       }
+    }
+    if (quotaSaid.length) {
+      const err = new Error('Gemini 429: ' + quotaSaid.join(' ')
+        + (models.length > 1 ? '' : ' Een reservemodel (Instellingen → Gemini) heeft een eigen tegoed.')
+        + (skipped.length ? ' Overgeslagen: ' + skipped.join('; ') : ''));
+      err.status = 429;
+      err.quota = last && last.quota;
+      throw err;
     }
     if (models.length > 1) last.message += ` (ook het reservemodel ${models[models.length - 1]} gaf geen antwoord)`;
     else last.message += ' — stel onder Instellingen → Gemini een reservemodel in';
@@ -296,6 +372,6 @@
   const readShipment = (settings, doc) => readDocument(settings, doc, shipment.READ);
   const lookupVessel = (settings, query) => readDocument(settings, {}, shipment.vesselTask(query));
 
-  root.FitonGemini = { API, ORIGIN, STORAGE_KEY, DEFAULT_MODEL, PROMPT, SCHEMA, OFFER_PROMPT, OFFER_SCHEMA,
+  root.FitonGemini = { API, ORIGIN, STORAGE_KEY, DEFAULT_MODEL, SEARCH_DEFAULT, modelsFor, PROMPT, SCHEMA, OFFER_PROMPT, OFFER_SCHEMA, quotaInfo, quotaText,
                        readDocument, readOffer, readShipment, lookupVessel, listModels };
 })(typeof self !== 'undefined' ? self : this);

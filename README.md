@@ -122,6 +122,13 @@ when exactly one row fits. When a name maps to a FitOn code (KUEHNE + HEITZ →
 `KUHNDOR`), the code is remembered in this browser, both when the extension
 finds it and when you pick it yourself before Apply Changes.
 
+**The vessel lookup uses Gemini 2.5 Flash first**: Google Search has a quota
+per model family, and on a key without billing it is 0 for Gemini 3 and newer
+(1,500 a day for 2.5). Settings → Gemini → *Model voor zoeken via Google*
+changes it. **When the lookup still fails** (a 429), the
+review says which limit it was and offers *Opnieuw zoeken*. Settings → Gemini →
+*Zoeken via Google testen* checks a key; a reserve model has a quota of its own.
+
 **A vessel FitOn does not know** stops the run with *Schip aanmaken*: that
 opens Vessel Control (P579) in a new tab, fills name, IMO, call sign and
 nationality, presses Create and closes the tab, after which the shipment tab
