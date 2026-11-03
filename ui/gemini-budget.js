@@ -85,9 +85,11 @@
     const modern = c => c.ver >= 3, older = c => c.ver < 3;
     let row;
     if (kind === 'search') {
+      // Without billing only Gemini 2.x had a Search allowance; when the key has none of those, there is no row.
       row = paid ? [...of('flash', () => true), ...of('flash-lite', () => true)]
                  : [...of('flash', older), ...of('flash-lite', older)];
       if (settings.searchModel) row.unshift(String(settings.searchModel).replace(/^models\//, ''));
+      return [...new Set(row)];
     } else if (kind === 'document') {
       row = [...(paid ? of('pro', () => true) : []), ...of('flash', modern), ...of('flash-lite', modern), ...of('flash', older), ...of('flash-lite', older)];
     } else {

@@ -41,7 +41,8 @@
     $('gemFallback').value = reserve;
     const search = current.searchModel || '';
     const searchList = search && !list.some(m => m.name === search) ? [{ name: search, label: search }].concat(list) : list;
-    $('gemSearchModel').innerHTML = `<option value="">Automatisch (${G.SEARCH_DEFAULT})</option>`
+    const paid = $('gemBilling') ? $('gemBilling').checked : !!current.billing;
+    $('gemSearchModel').innerHTML = `<option value="">Automatisch (${paid ? 'nieuwste Flash-modellen' : 'zoeken kan niet zonder facturering'})</option>`
       + searchList.map(m => `<option value="${m.name}">${optionLabel(m)}</option>`).join('');
     $('gemSearchModel').value = search;
   }
@@ -120,7 +121,7 @@
     const tasks = [['document', 'shipment, offerte'], ['invoice', 'facturen'], ['search', 'schip zoeken']];
     tasks.forEach(([kind, label]) => {
       B.pool(s, { kind, search: kind === 'search' }, s.modelMode === 'fixed' ? [] : available,
-             kind === 'search' ? ['gemini-2.5-flash', ...fixedRow, 'gemini-2.5-flash-lite'] : fixedRow)
+             kind === 'search' ? (s.billing || s.searchModel ? [s.searchModel, ...fixedRow].filter(Boolean) : []) : fixedRow)
         .forEach((name, i) => { (rows[name] = rows[name] || []).push(`${label} ${i + 1}`); });
     });
     Object.keys(usage.models || {}).forEach(name => { rows[name] = rows[name] || []; });
@@ -206,6 +207,13 @@
   $('gem-test').addEventListener('click', test);
   $('gem-test-search').addEventListener('click', testSearch);
   ['gemMode', 'gemBilling', 'gemModel', 'gemFallback', 'gemSearchModel'].forEach(id => $(id).addEventListener('change', paintUsage));
+  // The search model's "Automatisch" says what it does, which depends on billing.
+  $('gemBilling').addEventListener('change', () => {
+    current.model = $('gemModel').value || current.model;
+    current.fallbackModel = $('gemFallback').value || current.fallbackModel;
+    current.searchModel = $('gemSearchModel').value;
+    fillModels([]);
+  });
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && (changes[B.USAGE_KEY] || changes[B.MODELS_KEY])) paintUsage();
   });

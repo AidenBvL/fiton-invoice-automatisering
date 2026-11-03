@@ -234,8 +234,9 @@
      (AI Studio > Rate limits > Tools > Search grounding). So a search goes to
      the search model first - Gemini 2.5 Flash unless chosen otherwise - and
      only then to the main and reserve models, with Flash-Lite 2.5 last. */
-  const SEARCH_DEFAULT = 'gemini-2.5-flash';
-  const SEARCH_LAST = 'gemini-2.5-flash-lite';
+  /* Searching needs a model with a Google Search allowance. Without billing
+     that was Gemini 2.5 only, and Gemini 2.5 is gone for new users: so no
+     default search model any more. With billing the main models search. */
   /* The row of models for a task. With the free allowance spread out
      (ui/gemini-budget.js, settings.modelMode "auto") the task decides, from
      the models this key may use (settings._available). Otherwise - "Vast",
@@ -244,7 +245,7 @@
   function modelsFor(settings, task) {
     const main = [modelName(settings.model) || DEFAULT_MODEL, modelName(settings.fallbackModel)];
     const fixed = [...new Set((task && task.search
-      ? [modelName(settings.searchModel) || SEARCH_DEFAULT, ...main, SEARCH_LAST]
+      ? (settings.billing || settings.searchModel ? [modelName(settings.searchModel), ...main] : [])
       : main).filter(Boolean))];
     const B = root.FitonBudget;
     return B ? B.pool(settings, task || { kind: 'invoice' }, settings._available, fixed) : fixed;
@@ -331,9 +332,14 @@
         throw e;                                            // a wrong key, a refused document: asking again will not help
       }
     }
-    /* Searching cannot work with this key at all: every model in the row is
-       retired or has no Search allowance. Said once, plainly, so the page
-       can stop asking until billing is switched on. */
+    /* Searching cannot work with this key at all: no model to search with, or
+       every model in the row is retired or has no Search allowance. Said once,
+       plainly, so the page can stop asking until billing is switched on. */
+    if (search && !settings.billing && !models.length) {
+      const err = new Error(NO_SEARCH);
+      err.status = 'nosearch';
+      throw err;
+    }
     if (search && !settings.billing && budget.held) {
       const states = await budget.held(models);
       const dead = states.length && states.every(x => x.until > Date.now() && /niet meer beschikbaar|tegoed 0|kan niet zoeken/.test(x.why));
@@ -443,6 +449,6 @@
   const readShipment = (settings, doc) => readDocument(settings, doc, shipment.READ);
   const lookupVessel = (settings, query) => readDocument(settings, {}, shipment.vesselTask(query));
 
-  root.FitonGemini = { API, ORIGIN, STORAGE_KEY, DEFAULT_MODEL, NO_SEARCH, SEARCH_DEFAULT, modelsFor, PROMPT, SCHEMA, OFFER_PROMPT, OFFER_SCHEMA, quotaInfo, quotaText,
+  root.FitonGemini = { API, ORIGIN, STORAGE_KEY, DEFAULT_MODEL, NO_SEARCH, modelsFor, PROMPT, SCHEMA, OFFER_PROMPT, OFFER_SCHEMA, quotaInfo, quotaText,
                        readDocument, readOffer, readShipment, lookupVessel, listModels };
 })(typeof self !== 'undefined' ? self : this);
