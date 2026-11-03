@@ -472,14 +472,15 @@
           <div class="row">
             <label for="gemFallback">Reservemodel</label>
             <select id="gemFallback"></select>
-            <div class="hint">Is het model druk ("high demand"), dan probeert de extensie het twee keer opnieuw en daarna dit
-              model. Een Flash-Lite-model is een goede reserve.</div>
+            <div class="hint">Is het model druk ("high demand") of is het tegoed van het model op (429), dan gaat de extensie
+              naar dit model; elk model heeft een eigen tegoed. Een Flash-Lite-model is een goede reserve.</div>
           </div>
         </div>
         <div class="bar">
           <button class="primary" id="gem-save" type="button">Opslaan</button>
           <button class="ghost" id="gem-models" type="button">Modellen ophalen</button>
           <button class="ghost" id="gem-test" type="button">Verbinding testen</button>
+          <button class="ghost" id="gem-test-search" type="button">Zoeken via Google testen</button>
         </div>
         <div class="status" id="gem-result" style="margin-top:10px;"></div>
       </div>
@@ -592,6 +593,7 @@
 <script src="options-nav.js"></script>
 <script src="options-expected.js"></script>
 <script src="options-learned.js"></script>
+<script src="shipment-tasks.js"></script>
 <script src="gemini.js"></script>
 <script src="options-gemini.js"></script>
 </body>

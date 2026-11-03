@@ -106,6 +106,26 @@
     }
   }
 
+  /* "Shipment inlezen" looks the vessel up with Google Search, which has a
+     tegoed of its own: a key can read documents and still not be allowed to
+     search. A well-known ship, so the answer can be checked. */
+  async function testSearch() {
+    const s = form();
+    if (!s.apiKey) { say('Vul eerst een API-sleutel in.', 'err'); return; }
+    if (!(await askAccess())) { say('Geen toegang tot Gemini gekregen.', 'err'); return; }
+    say('Zoeken via Google testen (EVER GIVEN)…');
+    const t0 = Date.now();
+    try {
+      const r = await G.lookupVessel(s, { vessel: 'EVER GIVEN', carrier: 'Evergreen', today: new Date().toISOString().slice(0, 10) });
+      const imo = String(r.imo || '').replace(/\D/g, '');
+      const ok = imo === '9811000';
+      say(`${ok ? 'Werkt' : 'Antwoord ontvangen, maar niet zoals verwacht'}: IMO ${imo || '?'} (verwacht 9811000), callsign ${r.callSign || '?'}, `
+        + `${(r._sources || []).length} bron(nen) · ${r._model || s.model}${r._model && r._model !== s.model ? ' (reservemodel)' : ''} · ${((Date.now() - t0) / 1000).toFixed(1)} s`, ok ? 'ok' : 'err');
+    } catch (e) {
+      say(e.message, 'err');
+    }
+  }
+
   chrome.storage.local.get(G.STORAGE_KEY, d => {
     current = Object.assign(current, d[G.STORAGE_KEY] || {});
     $('gemEnabled').checked = !!current.enabled;
@@ -116,4 +136,5 @@
   $('gem-save').addEventListener('click', save);
   $('gem-models').addEventListener('click', models);
   $('gem-test').addEventListener('click', test);
+  $('gem-test-search').addEventListener('click', testSearch);
 })();

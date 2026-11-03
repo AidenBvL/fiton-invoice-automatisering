@@ -603,10 +603,19 @@
             pod: reading.portOfDischarge && [reading.portOfDischarge.name, reading.portOfDischarge.unlocode].filter(Boolean).join(' '),
             shippedOnBoard: reading.shippedOnBoardDate, today: today()
         };
+        if (box()) box().outerHTML = `<div class="fsi-msg info" data-vessel><div class="fsi-busy" style="padding:0"><div class="fsi-spin"></div>
+            <div>Schip opzoeken via Google: IMO, callsign, vertrek, aankomst en terminal…</div></div></div>`;
         let v;
         try { v = await ask('geminiVessel', { query: q }); }
         catch (e) {
-            if (box()) box().outerHTML = `<div class="fsi-msg warn" data-vessel>Schip opzoeken lukte niet: ${esc(e.message)}. Vul ETA en terminal zelf in, of laat ze leeg.</div>`;
+            if (!box()) return;
+            const quota = /^Gemini 429/.test(e.message);
+            box().outerHTML = `<div class="fsi-msg warn" data-vessel><b>Schip opzoeken lukte niet.</b> ${esc(e.message.replace(/^Gemini 429:\s*/, ''))}
+                ${quota ? '<br>Het lezen van de documenten lukte wel: dit gaat alleen over het opzoeken van het schip.' : ''}
+                <br>Vul ETA, terminal en (voor een nieuw schip) IMO en callsign zelf in, laat ze leeg, of probeer het opnieuw.
+                <div style="margin-top:6px"><button type="button" class="fsi-btn fsi-btn-sm" data-retry>Opnieuw zoeken</button></div></div>`;
+            const again = box() && box().querySelector('[data-retry]');
+            if (again) again.onclick = () => lookupVessel(reading, form);
             return;
         }
         log('vessel', v);

@@ -1,5 +1,31 @@
 # Wat er veranderd is
 
+## 9.57.0
+
+**Gemini 429: welk tegoed op is, en wat helpt.** *"You exceeded your current
+quota, please check your plan and billing details"* zei niet welk limiet het
+was. Google stuurt dat wel mee; de extensie leest het nu uit en zegt het in
+gewone taal:
+
+- **Tegoed 0** (het model mag met deze sleutel niet voor lezen of zoeken via
+  Google worden gebruikt): facturering aanzetten op het Google-project van de
+  sleutel, of een ander model kiezen.
+- **Daglimiet op**: morgen kan het weer.
+- **Limiet per minuut**: de extensie wacht zo lang als Google aangeeft (tot
+  30 s) en probeert het één keer opnieuw.
+
+Bij een daglimiet of een tegoed van 0 wordt niet meer twee keer voor niets
+opnieuw geprobeerd: de extensie gaat meteen naar het **reservemodel**, dat een
+eigen tegoed heeft.
+
+**Shipment inlezen: "Opnieuw zoeken".** Lukt het opzoeken van het schip niet,
+dan staat in het controlescherm waarom, dat het lezen van de documenten wél
+lukte, en een knop **Opnieuw zoeken**. De rest van het scherm blijft staan.
+
+**Instellingen → Gemini: "Zoeken via Google testen".** Zoeken via Google heeft
+een eigen tegoed: een sleutel kan documenten lezen en toch niet mogen zoeken.
+De knop zoekt de EVER GIVEN op en laat zien of IMO 9811000 terugkomt.
+
 ## 9.56.0
 
 **Shipment inlezen.** Op pagina 605 staat naast **Create [TE]** een knop
