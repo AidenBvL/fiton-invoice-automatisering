@@ -69,6 +69,17 @@ by hand, and booking waits until Gemini has answered. Pasted text is not sent.
 Use a key from a Google project **with billing**: on a free key Google may use
 what is sent to improve its products.
 
+**On a free key** (Settings → Gemini → Modelkeuze *Automatisch*, the default),
+`ui/gemini-budget.js` spreads the work over the free models: every task has
+its own row of models (documents: Flash 3.x then Flash-Lite; invoices:
+Flash-Lite 3.x first; vessel search: Gemini 2.5 only), the service worker
+counts per model per minute and per day, waits when all are at their
+per-minute limit, and keeps a model out until 09:00 (midnight Pacific) after a
+daily 429. *Facturen meelezen: alleen bij twijfel* sends an invoice to Gemini
+only for a scan, a total that does not add up, no invoice number, more than one
+shipment, or a creditor Gemini has not confirmed yet. Settings → Gemini →
+*Verbruik vandaag* shows what is left.
+
 ### Klanttemplate uit een offerte
 
 In the panel, **+ Nieuwe klant uit offerte**: drop the offer (PDF) and Gemini

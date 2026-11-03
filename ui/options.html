@@ -458,6 +458,33 @@
         </div>
         <div class="grid" style="margin-top:12px;">
           <div class="row">
+            <label for="gemAlongside">Facturen meelezen</label>
+            <select id="gemAlongside">
+              <option value="doubt">Alleen bij twijfel (aanbevolen)</option>
+              <option value="always">Altijd</option>
+            </select>
+            <div class="hint">Bij twijfel: een scan, regels die niet optellen tot het totaal, geen factuurnummer, meer dan één
+              zending op de factuur, of een crediteur waarvan Gemini nog geen factuur heeft bevestigd. Een factuur die klopt,
+              van een bekende crediteur, gaat niet naar Gemini; in het inleesvenster kun je hem toch laten meelezen.</div>
+          </div>
+          <div class="row">
+            <label for="gemMode">Modelkeuze</label>
+            <select id="gemMode">
+              <option value="auto">Automatisch: het gratis tegoed verdelen (aanbevolen)</option>
+              <option value="fixed">Vast: het model en reservemodel hieronder</option>
+            </select>
+            <div class="hint">Automatisch geeft elke taak zijn eigen rij modellen, de beste eerst, en telt per model wat er
+              vandaag en deze minuut al is gebruikt. Is een model vol, dan neemt het volgende het over.</div>
+          </div>
+          <div class="row">
+            <label>&nbsp;</label>
+            <label class="check"><input type="checkbox" id="gemBilling"> Deze sleutel heeft facturering (geen gratis limieten)</label>
+            <div class="hint">Aan: niet tellen, alleen wat Google weigert houdt een model tegen, en zoeken via Google mag ook met
+              Gemini 3.</div>
+          </div>
+        </div>
+        <div class="grid" style="margin-top:12px;">
+          <div class="row">
             <label for="gemKey">API-sleutel</label>
             <input type="password" id="gemKey" placeholder="AIza…" autocomplete="off">
             <div class="hint">Aan te maken in <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.
@@ -466,8 +493,8 @@
           <div class="row">
             <label for="gemModel">Model</label>
             <select id="gemModel"></select>
-            <div class="hint">"Modellen ophalen" toont wat deze sleutel mag gebruiken. Kies een vast Flash-model, geen preview:
-              die zijn het eerst overbelast.</div>
+            <div class="hint">Gebruikt bij Modelkeuze <b>Vast</b>, en zolang de lijst modellen van de sleutel niet bekend is.
+              "Modellen ophalen" toont wat deze sleutel mag gebruiken.</div>
           </div>
           <div class="row">
             <label for="gemFallback">Reservemodel</label>
@@ -480,7 +507,8 @@
             <select id="gemSearchModel"></select>
             <div class="hint">Shipment inlezen zoekt het schip op via Google. Dat heeft een eigen tegoed per modelfamilie: op een
               sleutel zonder facturering is het 0 voor Gemini 3 en nieuwer en 1.500 per dag voor Gemini 2.5 (AI Studio →
-              Rate limits → Tools → Search grounding). Automatisch neemt Gemini 2.5 Flash, daarna het hoofd- en reservemodel.</div>
+              Rate limits → Tools → Search grounding). Automatisch neemt Gemini 2.5 Flash en daarna 2.5 Flash-Lite; met facturering
+              ook de nieuwere modellen.</div>
           </div>
         </div>
         <div class="bar">
@@ -490,6 +518,11 @@
           <button class="ghost" id="gem-test-search" type="button">Zoeken via Google testen</button>
         </div>
         <div class="status" id="gem-result" style="margin-top:10px;"></div>
+      </div>
+      <div class="card">
+        <h3>Verbruik vandaag</h3>
+        <p class="lead" id="gem-usage-lead">Wat deze browser vandaag naar Gemini heeft gestuurd, per model.</p>
+        <div class="matrix-wrap"><table class="matrix" id="gem-usage"></table></div>
       </div>
       <div class="card">
         <h3>Wat er met de facturen gebeurt</h3>
@@ -601,6 +634,7 @@
 <script src="options-expected.js"></script>
 <script src="options-learned.js"></script>
 <script src="shipment-tasks.js"></script>
+<script src="gemini-budget.js"></script>
 <script src="gemini.js"></script>
 <script src="options-gemini.js"></script>
 </body>

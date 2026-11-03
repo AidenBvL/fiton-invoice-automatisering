@@ -142,8 +142,8 @@
       ' "arrival": {"date": "YYYY-MM-DD"|null, "actual": boolean|null, "terminal": string|null, "source": string|null},',
       ' "notes": string|null}'
     ].filter(l => l !== '').join('\n');
-    return { prompt, search: true };
+    return { prompt, search: true, kind: 'search' };
   }
 
-  root.FitonShipmentTasks = { READ: { prompt: READ_PROMPT, schema: READ_SCHEMA }, vesselTask };
+  root.FitonShipmentTasks = { READ: { prompt: READ_PROMPT, schema: READ_SCHEMA, kind: 'document' }, vesselTask };
 })(typeof self !== 'undefined' ? self : this);

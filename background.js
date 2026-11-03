@@ -5,7 +5,7 @@
    reports, and asks the shared project every few hours which version everyone
    should be on - see checkLatestVersion below. */
 
-importScripts('ui/supabase.js', 'ui/version.js', 'ui/shipment-tasks.js', 'ui/gemini.js');
+importScripts('ui/supabase.js', 'ui/version.js', 'ui/shipment-tasks.js', 'ui/gemini-budget.js', 'ui/gemini.js');
 
 const SETTINGS_DEFAULTS = {
   maps: null,          // filled in by the content script's learn mode
@@ -115,6 +115,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
     return true;
   }
+  /* The test buttons on the settings page, with the settings as typed (not
+     yet saved), through the same budget as everything else. */
+  if (msg && msg.type === 'geminiTest') {
+    geminiSettings(false, msg.settings || {})
+      .then(settings => msg.what === 'search'
+        ? FitonGemini.lookupVessel(settings, msg.query || {})
+        : FitonGemini.readDocument(settings, msg.doc || {}))
+      .then(data => sendResponse({ ok: true, data }))
+      .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
+    return true;
+  }
   /* "Shipment inlezen" (P605): the shipping documents, and the vessel looked
      up on Google. Asked for by hand, so only the key is needed - the switch
      under Instellingen > Gemini is about invoices reading along. */
@@ -129,14 +140,35 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
-async function geminiSettings(mustBeOn) {
+/* The one budget that counts what goes to Gemini from this browser
+   (ui/gemini-budget.js): every request from every tab passes here. */
+const BUDGET = FitonBudget.createBudget(chrome.storage.local);
+
+async function geminiSettings(mustBeOn, override) {
   const stored = await chrome.storage.local.get(FitonGemini.STORAGE_KEY);
-  const settings = stored[FitonGemini.STORAGE_KEY] || {};
+  const settings = Object.assign({}, stored[FitonGemini.STORAGE_KEY] || {}, override || {});
   if (mustBeOn && !settings.enabled) throw new Error('Gemini staat uit');
   if (!settings.apiKey) throw new Error('Geen Gemini API-sleutel: vul die in onder Instellingen → Gemini');
   const allowed = await chrome.permissions.contains({ origins: [FitonGemini.ORIGIN] });
   if (!allowed) throw new Error('Geen toegang tot Gemini: sla de Gemini-instellingen opnieuw op en sta de toegang toe');
+  settings._budget = BUDGET;
+  settings._available = await availableModels(settings.apiKey);
   return settings;
+}
+
+/* The models this key may use, asked once a day (listing costs no
+   allowance). Without the list the chosen model and reserve model are used. */
+async function availableModels(apiKey) {
+  const tail = String(apiKey).slice(-6);
+  const saved = (await chrome.storage.local.get(FitonBudget.MODELS_KEY))[FitonBudget.MODELS_KEY];
+  if (saved && saved.tail === tail && Date.now() - saved.at < 24 * 3600e3 && (saved.list || []).length) return saved.list;
+  try {
+    const list = (await FitonGemini.listModels(apiKey)).map(m => m.name);
+    await chrome.storage.local.set({ [FitonBudget.MODELS_KEY]: { at: Date.now(), tail, list } });
+    return list;
+  } catch (e) {
+    return saved && saved.tail === tail ? saved.list || [] : [];
+  }
 }
 
 // offer: an offer to make a client template from, rather than an invoice

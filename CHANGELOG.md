@@ -1,5 +1,59 @@
 # Wat er veranderd is
 
+## 9.59.0
+
+**Gratis blijven: het tegoed van alle modellen verdelen.** Een sleutel zonder
+facturering heeft per model een klein tegoed: een paar aanvragen per minuut en
+20 tot 500 per dag. Alles naar één model (Gemini 3.8 Flash: 5 per minuut, 20
+per dag) liep dus snel vast. Nu, onder Instellingen → Gemini → **Modelkeuze:
+Automatisch** (standaard):
+
+- **Elke taak zijn eigen rij modellen, de beste eerst.**
+
+  | Taak | Volgorde |
+  |---|---|
+  | Shipmentdocumenten, offertes | Flash 3.x (3.8, 3.6, 3), dan Flash-Lite 3.x |
+  | Facturen meelezen | Flash-Lite 3.x (2 × 500 per dag), dan Flash 3.x |
+  | Schip zoeken via Google | Gemini 2.5 Flash, dan 2.5 Flash-Lite |
+
+  Gemini 2.5 komt voor het lezen achteraan, zodat de 20 per dag voor het
+  zoeken overblijven. De lijst modellen haalt de extensie één keer per dag op.
+- **Tellen per model.** De extensie houdt bij wat ze vandaag en deze minuut
+  naar elk model stuurt, en slaat een vol model over. Zijn alle modellen even
+  op hun limiet per minuut, dan wacht ze tot er weer ruimte is, in plaats van
+  een 429 te krijgen.
+- **Wat Google weigert, telt zwaarder.** Een daglimiet of een tegoed van 0
+  houdt een model buiten de rij tot het tegoed opnieuw begint (09:00,
+  middernacht in Californië). Zo gaat het ook goed als collega's dezelfde
+  sleutel gebruiken.
+- **Verbruik vandaag**: een overzicht per model, met wat er nog over is en welke
+  taak het in welke volgorde gebruikt.
+- **Sleutel met facturering**: aanvinken, en er wordt niets geteld; zoeken via
+  Google mag dan ook met Gemini 3.
+- **Vast**: het oude gedrag, met het gekozen model en reservemodel.
+
+**Facturen: Gemini leest alleen mee bij twijfel** (standaard; *Altijd* kan
+ook). Gemini leest mee bij:
+
+- een scan;
+- regels die niet optellen tot het totaal;
+- geen factuurnummer;
+- meer dan één zending op de factuur (het totaal kan kloppen terwijl een regel
+  bij de verkeerde zending staat);
+- een crediteur waarvan Gemini nog geen factuur heeft bevestigd.
+
+Een factuur die klopt, van een crediteur waarvoor Gemini al eens hetzelfde las,
+gaat niet naar Gemini. In het inleesvenster staat dan *Gemini niet gevraagd*,
+met een knop **Toch laten meelezen**.
+
+**Shipment inlezen onthoudt schepen.** IMO, callsign en vlag worden bewaard
+(die veranderen niet), het vaarschema 12 uur. Een tweede container op hetzelfde
+schip en dezelfde reis kost geen zoekopdracht: *Uit het geheugen — geen
+zoekopdracht gebruikt*, met een knop **Opnieuw zoeken**.
+
+De testknoppen onder Gemini lopen nu via hetzelfde tellen, en laten zien welk
+model het antwoord gaf.
+
 ## 9.58.0
 
 **Schip opzoeken via Gemini 2.5 Flash.** Zoeken via Google heeft per
