@@ -38,13 +38,19 @@
     $('gemModel').value = want;
     $('gemFallback').innerHTML = '<option value="">— geen —</option>' + options;
     $('gemFallback').value = reserve;
+    const search = current.searchModel || '';
+    const searchList = search && !list.some(m => m.name === search) ? [{ name: search, label: search }].concat(list) : list;
+    $('gemSearchModel').innerHTML = `<option value="">Automatisch (${G.SEARCH_DEFAULT})</option>`
+      + searchList.map(m => `<option value="${m.name}">${optionLabel(m)}</option>`).join('');
+    $('gemSearchModel').value = search;
   }
 
   const form = () => ({
     enabled: $('gemEnabled').checked,
     apiKey: $('gemKey').value.trim(),
     model: $('gemModel').value || G.DEFAULT_MODEL,
-    fallbackModel: $('gemFallback').value || ''
+    fallbackModel: $('gemFallback').value || '',
+    searchModel: $('gemSearchModel').value || ''
   });
 
   // Access to the Gemini address is asked for when it is first needed, not at install.
@@ -73,6 +79,7 @@
       const list = await G.listModels(key);
       current.model = $('gemModel').value || current.model;
       current.fallbackModel = $('gemFallback').value || current.fallbackModel;
+      current.searchModel = $('gemSearchModel').value || current.searchModel;
       fillModels(list);
       say(`${list.length} modellen beschikbaar voor deze sleutel. Kies er een en klik Opslaan.`, 'ok');
     } catch (e) {

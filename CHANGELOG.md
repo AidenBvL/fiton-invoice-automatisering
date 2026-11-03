@@ -1,5 +1,22 @@
 # Wat er veranderd is
 
+## 9.58.0
+
+**Schip opzoeken via Gemini 2.5 Flash.** Zoeken via Google heeft per
+modelfamilie een eigen tegoed. Op een sleutel zonder facturering is dat **0 voor
+Gemini 3 en nieuwer** en 1.500 per dag voor Gemini 2.5 (AI Studio → Rate limits
+→ Tools → Search grounding). Met Gemini 3.8 Flash als model gaf het opzoeken van
+het schip dus altijd *429: You exceeded your current quota*, ook al lukte het
+lezen van de documenten wel.
+
+- Het opzoeken gaat nu eerst naar **Gemini 2.5 Flash**, daarna naar het hoofd-
+  en het reservemodel, en als laatste naar Gemini 2.5 Flash-Lite.
+- Een model dat de sleutel niet heeft (404) wordt bij het zoeken overgeslagen.
+- Onder Instellingen → Gemini kies je met **Model voor zoeken via Google** een
+  ander model. *Automatisch* is Gemini 2.5 Flash.
+- Het lezen van facturen, offertes en scheepsdocumenten blijft bij het gekozen
+  model en reservemodel.
+
 ## 9.57.0
 
 **Gemini 429: welk tegoed op is, en wat helpt.** *"You exceeded your current

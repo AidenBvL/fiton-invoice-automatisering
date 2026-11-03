@@ -229,11 +229,27 @@
      Returns the parsed JSON of the task's schema, with _model: the model that
      answered. settings.fallbackModel is tried when the main one stays busy.
      task defaults to reading a supplier invoice (PROMPT / SCHEMA above). */
+  /* Google Search has a quota of its own per model family. On a key without
+     billing it is 0 for Gemini 3 and newer and 1,500 a day for Gemini 2.5
+     (AI Studio > Rate limits > Tools > Search grounding). So a search goes to
+     the search model first - Gemini 2.5 Flash unless chosen otherwise - and
+     only then to the main and reserve models, with Flash-Lite 2.5 last. */
+  const SEARCH_DEFAULT = 'gemini-2.5-flash';
+  const SEARCH_LAST = 'gemini-2.5-flash-lite';
+  function modelsFor(settings, task) {
+    const main = [modelName(settings.model) || DEFAULT_MODEL, modelName(settings.fallbackModel)];
+    const list = task && task.search
+      ? [modelName(settings.searchModel) || SEARCH_DEFAULT, ...main, SEARCH_LAST]
+      : main;
+    return [...new Set(list.filter(Boolean))];
+  }
+
   async function readDocument(settings, doc, task) {
     if (!settings || !settings.apiKey) throw new Error('Geen Gemini API-sleutel ingesteld');
-    const models = [...new Set([modelName(settings.model) || DEFAULT_MODEL, modelName(settings.fallbackModel)].filter(Boolean))];
+    const models = modelsFor(settings, task);
+    const search = !!(task && task.search);
     let last = null;
-    const quotaSaid = [];
+    const quotaSaid = [], skipped = [];
     for (const model of models) {
       let wait = 0;
       for (let attempt = 0; attempt <= RETRY_WAIT_MS.length; attempt++) {
@@ -245,6 +261,8 @@
         } catch (e) {
           last = e;
           const busy = RETRY_STATUS.includes(e.status);
+          // A search may try several models: one this key does not have (404) or that cannot search (400) is skipped.
+          if (search && (e.status === 404 || e.status === 400) && model !== models[models.length - 1]) { skipped.push(`${model}: ${e.message}`); break; }
           if (!busy && e.status !== 'timeout') throw e;      // asking again will not help
           if (e.status === 'timeout') break;                  // 90 s twice over is too long: next model
           const q = e.quota;
@@ -262,7 +280,8 @@
     }
     if (quotaSaid.length) {
       const err = new Error('Gemini 429: ' + quotaSaid.join(' ')
-        + (models.length > 1 ? '' : ' Een reservemodel (Instellingen → Gemini) heeft een eigen tegoed.'));
+        + (models.length > 1 ? '' : ' Een reservemodel (Instellingen → Gemini) heeft een eigen tegoed.')
+        + (skipped.length ? ' Overgeslagen: ' + skipped.join('; ') : ''));
       err.status = 429;
       err.quota = last && last.quota;
       throw err;
@@ -353,6 +372,6 @@
   const readShipment = (settings, doc) => readDocument(settings, doc, shipment.READ);
   const lookupVessel = (settings, query) => readDocument(settings, {}, shipment.vesselTask(query));
 
-  root.FitonGemini = { API, ORIGIN, STORAGE_KEY, DEFAULT_MODEL, PROMPT, SCHEMA, OFFER_PROMPT, OFFER_SCHEMA, quotaInfo, quotaText,
+  root.FitonGemini = { API, ORIGIN, STORAGE_KEY, DEFAULT_MODEL, SEARCH_DEFAULT, modelsFor, PROMPT, SCHEMA, OFFER_PROMPT, OFFER_SCHEMA, quotaInfo, quotaText,
                        readDocument, readOffer, readShipment, lookupVessel, listModels };
 })(typeof self !== 'undefined' ? self : this);
