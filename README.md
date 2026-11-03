@@ -6,6 +6,8 @@ Everything is reviewed and editable before a single line is written.
 - `manifest.json` — extension definition, and the `update_url` that drives auto-updates
 - `content/invoice.js` — the whole tool: rate tables, config dialog, review screen, booking loop
 - `content/pdf-crypto.js` — decryption and glyph tables for PDFs that hide their text
+- `content/shipment.js` — "Shipment inlezen": shipping documents → a new sea shipment (P605 → P890), and a missing vessel in Vessel Control (P579)
+- `ui/shipment-tasks.js` — what Gemini is asked for a shipment: the documents, and the vessel looked up on Google
 - `content/page-debug.js` — the `fiton.*` console commands, injected into the page
 - `background.js` — install/update handling, the version check, and sending reports (with the PDF) to Supabase
 - `ui/version.js` — comparing version numbers, shared by the worker, popup and settings
@@ -68,6 +70,50 @@ Use a key from a Google project **with billing**: on a free key Google may use
 what is sent to improve its products.
 
 ---
+
+## 2b. Shipment inlezen (P605)
+
+Next to **Create [TE]** on page 605 sits **Shipment inlezen**. Drop the shipping
+documents on it — bill of lading, health certificate, commercial invoice,
+packing list, certificate of origin; one scanned PDF or several files.
+
+1. **Gemini reads the documents** (needs the key under Settings → Gemini; the
+   on/off switch there is about invoices and does not matter here).
+2. **Gemini looks the vessel up on Google**: IMO (its check digit is verified),
+   call sign, flag, departure from the port of loading, arrival at the port of
+   discharge and the discharge terminal. Its sources are listed. The documents
+   win where they say something themselves: the ETD is the B/L's *shipped on
+   board* date.
+3. **One review screen** with every value, editable. Values found on Google are
+   marked. Checks: net above gross, more than one container, package counts
+   that differ.
+4. **Aanmaken** presses Create [TE], fills what the new P890 shows, presses
+   **Create**, and fills the rest once the page is back. It never presses
+   **Apply Changes**: the page shows green (filled) and red (not filled)
+   fields, and a list of what was not found.
+
+Choices made for you:
+
+- Master BL with the carrier's SCAC in front (CMA CGM → `CMDU…`). The carrier
+  is the line that issued the B/L, not necessarily the vessel's owner.
+- The seal number comes from the health certificate (the B/L when there is
+  none) and goes into **Shipper Seal Nr**.
+- The order / PO number goes into Client, Consignee and Unload Reference.
+- Carrier, Contractor and Shipping Agent get the same relation.
+- Unload is the place of destination on the health certificate.
+- Only the first container is filled; more are listed in the review.
+
+**Popup lists** (vessel, ports, relations, terminal, unload address, customs
+article) are filled the way a person does it: open, search, and take a row only
+when exactly one row fits. When a name maps to a FitOn code (KUEHNE + HEITZ →
+`KUHNDOR`), the code is remembered in this browser, both when the extension
+finds it and when you pick it yourself before Apply Changes.
+
+**A vessel FitOn does not know** stops the run with *Schip aanmaken*: that
+opens Vessel Control (P579) in a new tab, fills name, IMO, call sign and
+nationality, presses Create and closes the tab, after which the shipment tab
+picks the vessel and carries on. An existing vessel opened on P579 is never
+overwritten. *Zonder schip verder* skips it.
 
 ## 3. Cost lines
 

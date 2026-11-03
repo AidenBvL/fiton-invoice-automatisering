@@ -127,10 +127,12 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const modelName = m => String(m || '').replace(/^models\//, '').trim();
 
-  /* One document: { base64, mimeType } for a PDF, or { text } for pasted text.
-     Returns the parsed JSON of the schema above, with _model: the model that
-     answered. settings.fallbackModel is tried when the main one stays busy. */
-  async function readDocument(settings, doc) {
+  /* One document: { base64, mimeType } for a PDF, { text } for pasted text, or
+     { files: [{ base64, mimeType }, ...] } for several PDFs read as one.
+     Returns the parsed JSON of the task's schema, with _model: the model that
+     answered. settings.fallbackModel is tried when the main one stays busy.
+     task defaults to reading a supplier invoice (PROMPT / SCHEMA above). */
+  async function readDocument(settings, doc, task) {
     if (!settings || !settings.apiKey) throw new Error('Geen Gemini API-sleutel ingesteld');
     const models = [...new Set([modelName(settings.model) || DEFAULT_MODEL, modelName(settings.fallbackModel)].filter(Boolean))];
     let last = null;
@@ -138,7 +140,7 @@
       for (let attempt = 0; attempt <= RETRY_WAIT_MS.length; attempt++) {
         if (attempt) await sleep(RETRY_WAIT_MS[attempt - 1]);
         try {
-          const answer = await readWith(model, settings.apiKey, doc);
+          const answer = await readWith(model, settings.apiKey, doc, task);
           answer._model = model;
           return answer;
         } catch (e) {
@@ -154,24 +156,36 @@
     throw last;
   }
 
-  async function readWith(model, apiKey, doc) {
+  function documentParts(doc) {
     const parts = [];
-    if (doc.base64) {
-      if (doc.base64.length * 0.75 > MAX_INLINE_BYTES) throw new Error('Document te groot om aan Gemini te sturen');
-      parts.push({ inline_data: { mime_type: doc.mimeType || 'application/pdf', data: doc.base64 } });
-    } else if (doc.text) {
-      parts.push({ text: 'Document text:\n' + doc.text });
-    } else {
-      throw new Error('Geen document om te lezen');
-    }
-    parts.push({ text: PROMPT });
+    const files = doc.files || (doc.base64 ? [doc] : []);
+    let bytes = 0;
+    files.forEach(f => {
+      bytes += String(f.base64 || '').length * 0.75;
+      parts.push({ inline_data: { mime_type: f.mimeType || 'application/pdf', data: f.base64 } });
+    });
+    if (bytes > MAX_INLINE_BYTES) throw new Error('Document te groot om aan Gemini te sturen');
+    if (doc.text) parts.push({ text: 'Document text:\n' + doc.text });
+    return parts;
+  }
+
+  /* A task with search: true may look things up on Google. Gemini cannot
+     combine its search tool with a fixed JSON schema, so the answer comes as
+     JSON in text and is cut out here; the pages it found go along as
+     _sources, so whoever checks the answer can see where it came from. */
+  async function readWith(model, apiKey, doc, task) {
+    const t = task || { prompt: PROMPT, schema: SCHEMA };
+    const parts = t.search ? [] : documentParts(doc || {});
+    if (!t.search && !parts.length) throw new Error('Geen document om te lezen');
+    parts.push({ text: t.prompt });
+    const generationConfig = { temperature: 0 };
+    if (!t.search) Object.assign(generationConfig, { responseMimeType: 'application/json', responseSchema: t.schema });
+    const body = { contents: [{ role: 'user', parts }], generationConfig };
+    if (t.search) body.tools = [{ google_search: {} }];
     const json = await request(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
-        generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: SCHEMA }
-      })
+      body: JSON.stringify(body)
     });
     const cand = json && json.candidates && json.candidates[0];
     const text = cand && cand.content && (cand.content.parts || []).map(p => p.text || '').join('');
@@ -179,8 +193,25 @@
       const why = (cand && cand.finishReason) || (json && json.promptFeedback && json.promptFeedback.blockReason) || 'leeg antwoord';
       throw new Error('Gemini gaf geen lezing terug (' + why + ')');
     }
-    try { return JSON.parse(text); }
+    let answer;
+    try { answer = JSON.parse(t.search ? jsonIn(text) : text); }
     catch (e) { throw new Error('Gemini gaf geen geldige JSON terug'); }
+    if (t.search) {
+      const chunks = (cand.groundingMetadata && cand.groundingMetadata.groundingChunks) || [];
+      answer._sources = chunks.map(c => c.web).filter(w => w && w.uri)
+        .map(w => ({ title: w.title || w.uri, uri: w.uri }))
+        .filter((w, i, all) => all.findIndex(o => o.uri === w.uri) === i).slice(0, 8);
+    }
+    return answer;
+  }
+
+  // The JSON object in a text answer: inside ```json fences, or the outermost braces.
+  function jsonIn(text) {
+    const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+    const body = fenced ? fenced[1] : text;
+    const a = body.indexOf('{'), b = body.lastIndexOf('}');
+    if (a < 0 || b <= a) throw new Error('no JSON');
+    return body.slice(a, b + 1);
   }
 
   // The models this key may call that can generate content, newest names first.
@@ -201,5 +232,9 @@
     return out.sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true }));
   }
 
-  root.FitonGemini = { API, ORIGIN, STORAGE_KEY, DEFAULT_MODEL, PROMPT, SCHEMA, readDocument, listModels };
+  const shipment = root.FitonShipmentTasks || {};
+  const readShipment = (settings, doc) => readDocument(settings, doc, shipment.READ);
+  const lookupVessel = (settings, query) => readDocument(settings, {}, shipment.vesselTask(query));
+
+  root.FitonGemini = { API, ORIGIN, STORAGE_KEY, DEFAULT_MODEL, PROMPT, SCHEMA, readDocument, readShipment, lookupVessel, listModels };
 })(typeof self !== 'undefined' ? self : this);

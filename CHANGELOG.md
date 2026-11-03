@@ -1,5 +1,35 @@
 # Wat er veranderd is
 
+## 9.47.0
+
+**Shipment inlezen.** Op pagina 605 staat naast **Create [TE]** een knop
+**Shipment inlezen**. Sleep de documenten erop (B/L, health certificate,
+commercial invoice, packing list, certificate of origin; één scan of losse
+PDF's):
+
+- **Gemini leest de documenten** en zet alles in één controlescherm, elk veld
+  aan te passen. Er wordt nagekeken of netto niet boven bruto ligt, of er meer
+  containers zijn en of de colli kloppen.
+- **Gemini zoekt het schip op via Google**: IMO (met controle van het
+  controlegetal), callsign, vlag, vertrek uit de laadhaven, aankomst in de
+  loshaven en de terminal waar het gaat lossen. Met de bronnen erbij, en
+  gemarkeerd als *Google*. Waar de documenten zelf iets zeggen, winnen die: de
+  ETD is de *shipped on board*-datum van de B/L.
+- **Aanmaken** drukt op Create [TE], vult P890 in, drukt op **Create** en vult
+  daarna de rest. **Apply Changes** druk je zelf: groen is ingevuld, rood is
+  niet gelukt, met een lijstje wat ontbrak.
+- **Staat het schip nog niet in FitOn**, dan opent *Schip aanmaken* Vessel
+  Control in een nieuw tabblad, vult naam, IMO, callsign en nationaliteit in en
+  drukt op Create. Het shipment-tabblad gaat daarna vanzelf verder.
+
+Afspraken: de Master BL krijgt de SCAC ervoor (CMA CGM → `CMDU…`); de seal komt
+van het health certificate en gaat naar *Shipper Seal Nr*; de voyage mag leeg
+blijven. Relatiecodes (KUEHNE + HEITZ → `KUHNDOR`) worden onthouden, ook als je
+ze zelf kiest voor Apply Changes.
+
+Alleen de Gemini-sleutel is nodig; de aan/uit-schakelaar onder Gemini gaat over
+facturen. Zoeken via Google telt bij Google apart mee in de kosten.
+
 ## 9.46.0
 
 **Gemini: opnieuw proberen, en een reservemodel.** *Gemini 503: This model is

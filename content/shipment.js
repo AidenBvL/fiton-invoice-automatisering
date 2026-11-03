@@ -1,0 +1,1249 @@
+/* FitOn - "Shipment inlezen".
+   ---------------------------------------------------------------------------
+   From the shipping documents of an import sea shipment (bill of lading,
+   health certificate, commercial invoice, packing list, certificate of
+   origin) to a filled-in shipment in FitOn:
+
+   P605  "Shipment inlezen" sits next to "Create [TE]". Drop the PDF(s) on it.
+         Gemini reads them (ui/shipment-tasks.js) and looks the vessel up on
+         Google: IMO, call sign, flag, departure, arrival, discharge terminal.
+         Everything lands in one review screen, every value editable, with
+         where it came from. Nothing happens in FitOn before "Aanmaken".
+   P890  After "Aanmaken" the extension presses Create [TE] itself, fills what
+         the new shipment page shows, presses Create, and fills the rest once
+         the page comes back. It never presses Apply Changes: that, and a
+         last look at the page, stay with whoever started it.
+   P579  A vessel FitOn does not know yet is created in Vessel Control, in a
+         tab of its own, after one click on "Schip aanmaken" - with the IMO,
+         call sign and flag found for it. The shipment tab picks it up.
+
+   Popup lists (vessel, ports, relations, terminal) are filled the way a person
+   does it: open the list, search, and take a row only when exactly one row
+   fits. A list with no clear answer is left alone and marked. FitOn codes
+   picked for a name (KUEHNE + HEITZ -> KUHNDOR) are remembered per browser.
+
+   Runs alongside content/invoice.js; shares nothing with it but the page
+   bridge (content/page-debug.js), which sets items through apex.item(). */
+
+(function () {
+    'use strict';
+    if (window.__fitonShipment) return;
+    window.__fitonShipment = true;
+
+    const PLAN_KEY = 'shipmentPlan';         // chrome.storage.local: the run in progress
+    const VESSEL_KEY = 'shipmentVessel';     // chrome.storage.local: a vessel to create on P579
+    const LEARN_KEY = 'shipmentLearned';     // chrome.storage.local: document name -> FitOn code
+    const CLAIM = 'fsi-claim';               // sessionStorage: this tab runs that plan
+    const VESSEL_TAB = 'fsi-vessel';         // sessionStorage: this tab creates that vessel
+    const PLAN_TTL = 3 * 3600 * 1000;
+    const CLAIM_WINDOW = 3 * 60 * 1000;      // a fresh P890 may take a plan this long after Aanmaken
+
+    /* ------------------------------------------------------------------ helpers */
+    const log = (msg, data) => console.log(`[Shipment] ${msg}`, data === undefined ? '' : data);
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    async function waitFor(fn, timeout, every) {
+        const end = Date.now() + timeout;
+        while (Date.now() < end) {
+            try { const v = fn(); if (v) return v; } catch (e) { /* not there yet */ }
+            await sleep(every || 100);
+        }
+        return null;
+    }
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const $ = id => document.getElementById(id);
+    const shown = e => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+    const norm = s => String(s == null ? '' : s).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .replace(/[^A-Z0-9]+/g, ' ').trim();
+    const blank = v => v === null || v === undefined || String(v).trim() === '';
+    const num = v => (blank(v) || isNaN(Number(v)) ? null : Number(v));
+    const fmtNum = v => (v === null || v === undefined ? '' : String(Math.round(Number(v) * 1000) / 1000));
+    const iso = d => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
+    const nlDate = d => (iso(d) ? d.split('-').reverse().join('-') : '');
+    const today = () => new Date().toISOString().slice(0, 10);
+    const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+    const store = {
+        get: key => new Promise(res => { try { chrome.storage.local.get(key, d => res(d && d[key])); } catch (e) { res(undefined); } }),
+        set: (key, value) => new Promise(res => { try { chrome.storage.local.set({ [key]: value }, res); } catch (e) { res(); } }),
+        del: key => new Promise(res => { try { chrome.storage.local.remove(key, res); } catch (e) { res(); } })
+    };
+    const session = {
+        get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+        set: (k, v) => { try { sessionStorage.setItem(k, v); } catch (e) { /* private mode */ } },
+        del: k => { try { sessionStorage.removeItem(k); } catch (e) { /* private mode */ } }
+    };
+
+    function ask(type, payload) {
+        return new Promise((resolve, reject) => {
+            try {
+                chrome.runtime.sendMessage(Object.assign({ type }, payload), res => {
+                    const err = chrome.runtime.lastError;
+                    if (err) return reject(new Error(err.message));
+                    if (!res || !res.ok) return reject(new Error((res && res.error) || 'geen antwoord'));
+                    resolve(res.data);
+                });
+            } catch (e) { reject(new Error('De extensie is net bijgewerkt: herlaad de pagina')); }
+        });
+    }
+
+    /* APEX requests in flight, published on <html> by content/page-debug.js. */
+    async function ajaxIdle(timeout) {
+        const root = document.documentElement;
+        if (!root.hasAttribute('data-fiton-ajax')) { await sleep(500); return; }
+        const end = Date.now() + (timeout || 5000);
+        let quiet = 0;
+        while (Date.now() < end) {
+            const busy = parseInt(root.getAttribute('data-fiton-ajax') || '0', 10) > 0;
+            if (busy) quiet = 0;
+            else if (!quiet) quiet = Date.now();
+            else if (Date.now() - quiet >= 250) return;
+            await sleep(60);
+        }
+    }
+
+    const pageId = () => { const m = location.href.match(/[?&]p=\d+:(\d+):/); return m ? m[1] : null; };
+    /* Another page of the same app in the same session: f?p=<app>:<page>:<session> */
+    function pageUrl(page) {
+        const m = location.href.match(/^(.*[?&]p=)(\d+):\d+:(\d+)/);
+        return m ? `${m[1]}${m[2]}:${page}:${m[3]}` : null;
+    }
+
+    function pageErrors() {
+        const out = [];
+        const add = t => { t = String(t || '').replace(/\s+/g, ' ').trim(); if (t && !out.includes(t)) out.push(t); };
+        ['#APEX_ERROR_MESSAGE', '.t-Alert--danger .t-Alert-body', '.a-Notification--error'].forEach(sel =>
+            document.querySelectorAll(sel).forEach(n => { if (shown(n)) add(n.innerText); }));
+        document.querySelectorAll('.a-Form-error').forEach(n => { if (shown(n)) add(n.innerText); });
+        return out;
+    }
+
+    const buttonText = b => (b.innerText || b.textContent || '').replace(/\s+/g, ' ').trim();
+
+    /* ------------------------------------------------------------- page bridge
+       apex.item(id).setValue() through content/page-debug.js. When the bridge
+       does not answer (not injected, older page) the DOM is written instead. */
+    let bridgeMisses = 0;
+    const waiting = new Map();
+    window.addEventListener('fiton-apex-done', ev => {
+        let res = {};
+        try { res = JSON.parse(ev.detail || '{}'); } catch (e) { return; }
+        const done = waiting.get(res.ticket);
+        if (done) { waiting.delete(res.ticket); done(res); }
+    });
+    /* The bridge is injected by content/invoice.js a moment after the page
+       loads; it marks <html> with data-fiton-ajax once it runs. Wait for that
+       first, and give up on the bridge only after it missed twice. */
+    async function apexSet(id, value, display) {
+        if (bridgeMisses >= 2) return { ok: false };
+        await waitFor(() => document.documentElement.hasAttribute('data-fiton-ajax'), 4000, 100);
+        const ticket = newId();
+        return new Promise(resolve => {
+            waiting.set(ticket, resolve);
+            window.dispatchEvent(new CustomEvent('fiton-apex-set', { detail: JSON.stringify({ ticket, id, value, display }) }));
+            setTimeout(() => {
+                if (!waiting.has(ticket)) return;
+                waiting.delete(ticket);
+                bridgeMisses++;
+                log('page bridge did not answer, writing the DOM');
+                resolve({ ok: false });
+            }, 1500);
+        });
+    }
+    function domSet(node, value) {
+        const proto = node.tagName === 'SELECT' ? HTMLSelectElement.prototype
+            : node.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+        setter.call(node, value);
+        node.dispatchEvent(new Event('input', { bubbles: true }));
+        node.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    /* ======================================================================
+       STYLES
+       ====================================================================== */
+    const style = document.createElement('style');
+    style.textContent = `
+      .fsi, .fsi * { box-sizing: border-box; }
+      .fsi { font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; color: #0f172a; }
+      .fsi-overlay { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 2147483000;
+        display: flex; align-items: flex-start; justify-content: center; padding: 32px 16px; overflow: auto; }
+      .fsi-modal { background: #fff; border-radius: 10px; width: 100%; max-width: 980px; box-shadow: 0 20px 50px rgba(0,0,0,.3); }
+      .fsi-head { display: flex; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid #e2e8f0; }
+      .fsi-head h3 { margin: 0; font-size: 16px; flex: 1; }
+      .fsi-body { padding: 16px 20px; }
+      .fsi-foot { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 20px; border-top: 1px solid #e2e8f0; }
+      .fsi-foot .fsi-note { flex: 1; color: #64748b; font-size: 12px; }
+      .fsi-btn { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; border-radius: 6px; padding: 7px 14px; cursor: pointer; font: inherit; }
+      .fsi-btn:hover { background: #f1f5f9; }
+      .fsi-btn-hot { background: #1d4ed8; border-color: #1d4ed8; color: #fff; font-weight: 600; }
+      .fsi-btn-hot:hover { background: #1e40af; }
+      .fsi-btn[disabled] { opacity: .5; cursor: default; }
+      .fsi-btn-sm { padding: 4px 10px; font-size: 12px; }
+      .fsi-x { border: 0; background: none; font-size: 20px; cursor: pointer; color: #64748b; }
+      .fsi-drop { border: 2px dashed #94a3b8; border-radius: 8px; padding: 28px; text-align: center; color: #475569; cursor: pointer; }
+      .fsi-drop.over { border-color: #1d4ed8; background: #eff6ff; }
+      .fsi-files { margin: 10px 0 0; padding: 0; list-style: none; }
+      .fsi-files li { display: flex; gap: 8px; align-items: center; padding: 3px 0; }
+      .fsi-files li span { flex: 1; }
+      .fsi-busy { display: flex; gap: 10px; align-items: center; padding: 18px 0; color: #334155; }
+      .fsi-spin { width: 16px; height: 16px; border: 2px solid #cbd5e1; border-top-color: #1d4ed8; border-radius: 50%; animation: fsi-spin .8s linear infinite; }
+      @keyframes fsi-spin { to { transform: rotate(360deg); } }
+      .fsi-sec { margin: 0 0 14px; }
+      .fsi-sec h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #475569; }
+      .fsi-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 12px; }
+      .fsi-f label { display: block; font-size: 11px; color: #64748b; margin-bottom: 2px; }
+      .fsi-f input, .fsi-f select, .fsi-f textarea { width: 100%; border: 1px solid #cbd5e1; border-radius: 5px; padding: 5px 7px; font: inherit; background: #fff; }
+      .fsi-f textarea { resize: vertical; min-height: 34px; }
+      .fsi-f.wide { grid-column: 1 / -1; }
+      .fsi-f .fsi-hint { font-size: 11px; color: #64748b; margin-top: 2px; }
+      .fsi-f.ai input, .fsi-f.ai select { background: #f5f3ff; border-color: #c4b5fd; }
+      .fsi-tag { display: inline-block; font-size: 10px; padding: 0 5px; border-radius: 3px; background: #ede9fe; color: #5b21b6; margin-left: 4px; vertical-align: 1px; }
+      .fsi-msg { border-radius: 6px; padding: 8px 10px; margin: 0 0 10px; font-size: 12px; }
+      .fsi-msg.warn { background: #fffbeb; border: 1px solid #fcd34d; color: #92400e; }
+      .fsi-msg.err { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; }
+      .fsi-msg.ok { background: #f0fdf4; border: 1px solid #86efac; color: #166534; }
+      .fsi-msg.info { background: #f8fafc; border: 1px solid #e2e8f0; color: #334155; }
+      .fsi-msg ul { margin: 4px 0 0 18px; padding: 0; }
+      .fsi-msg a { color: inherit; }
+      .fsi-bar { position: fixed; left: 16px; bottom: 16px; width: 440px; max-width: calc(100vw - 32px); z-index: 2147482000;
+        background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+      .fsi-bar .fsi-bar-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid #e2e8f0; font-weight: 600; }
+      .fsi-bar .fsi-bar-head span { flex: 1; }
+      .fsi-bar .fsi-bar-body { padding: 10px 12px; max-height: 50vh; overflow: auto; }
+      .fsi-bar .fsi-bar-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+      .fsi-res { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+      .fsi-res li { padding: 2px 0; }
+      .fsi-res .ok { color: #15803d; } .fsi-res .no { color: #b91c1c; } .fsi-res .skip { color: #64748b; }
+      .fsi-filled { outline: 2px solid #86efac !important; outline-offset: 1px; }
+      .fsi-missing { outline: 2px solid #fca5a5 !important; outline-offset: 1px; }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+
+    /* A small window at the bottom left, for a run that spans pages. */
+    function bar(title, html, actions) {
+        let box = $('fsi-bar');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'fsi-bar';
+            box.className = 'fsi fsi-bar';
+            document.body.appendChild(box);
+        }
+        box.innerHTML = `<div class="fsi-bar-head"><span>${esc(title)}</span><button type="button" class="fsi-x" data-x>×</button></div>
+            <div class="fsi-bar-body">${html || ''}<div class="fsi-bar-actions"></div></div>`;
+        box.querySelector('[data-x]').onclick = () => box.remove();
+        const row = box.querySelector('.fsi-bar-actions');
+        (actions || []).forEach(a => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'fsi-btn fsi-btn-sm' + (a.hot ? ' fsi-btn-hot' : '');
+            b.textContent = a.label;
+            b.onclick = a.run;
+            row.appendChild(b);
+        });
+        return box;
+    }
+
+    /* ======================================================================
+       WHAT A DOCUMENT CALLS IT, AND WHAT FITON CALLS IT
+       ====================================================================== */
+    const SCAC = [
+        [/CMA\s*CGM|\bAPL\b|\bANL\b|CHENG\s*LIE/i, 'CMDU'], [/COSCO/i, 'COSU'], [/\bMSC\b|MEDITERRANEAN SHIPPING/i, 'MEDU'],
+        [/MAERSK|SEALAND/i, 'MAEU'], [/HAPAG/i, 'HLCU'], [/OCEAN NETWORK|\bONE\b/i, 'ONEY'], [/EVERGREEN/i, 'EGLV'],
+        [/YANG\s*MING/i, 'YMLU'], [/\bHMM\b|HYUNDAI/i, 'HDMU'], [/\bZIM\b/i, 'ZIMU'], [/OOCL|ORIENT OVERSEAS/i, 'OOLU'],
+        [/WAN\s*HAI/i, 'WHLC'], [/\bPIL\b|PACIFIC INTERNATIONAL/i, 'PCIU'], [/HAMBURG\s*S(U|Ü)D/i, 'SUDU']
+    ];
+    const scacFor = name => { const hit = SCAC.find(([re]) => re.test(name || '')); return hit ? hit[1] : ''; };
+    function withScac(bl, scac) {
+        const b = String(bl || '').replace(/\s+/g, '').toUpperCase();
+        if (!b) return '';
+        if (!scac || b.startsWith(scac)) return b;
+        return scac + b;
+    }
+
+    /* Size-type as printed (ISO 6346 or the carrier's own) -> FitOn container type code. */
+    const CONTAINER_TYPES = [
+        [/^(45R[0-9]|40R[HQ]|40HR|40HCR|40RFHC|40HCRF|40HRF)/, '40HC RF'],
+        [/^(42R[0-9]|40R[FET]?$|40RF|40RE)/, '40RF'],
+        [/^(22R[0-9]|20R[FET]?$|20RF|20RE)/, '20RF'],
+        [/^(45U[0-9]|40HCOT|40HOT)/, '40HC OT'],
+        [/^(42U[0-9]|40OT)/, '40OT'],
+        [/^(22U[0-9]|20OT)/, '20OT'],
+        [/^(45P[0-9]|40HCFR)/, '40HC FR'],
+        [/^(42P[0-9]|40FR|40FL)/, '40FR'],
+        [/^(22P[0-9]|20FR|20FL)/, '20FR'],
+        [/^(L5G[0-9]|45HC|45HQ)/, '45HC'],
+        [/^(45G[0-9]|40HC|40HQ|40HD)/, '40HC'],
+        [/^(42G[0-9]|40GP|40DV|40DC|40ST|40SD)/, '40GP'],
+        [/^(22G[0-9]|20GP|20DV|20DC|20ST|20SD)/, '20GP'],
+        [/^(42T[0-9]|40TK)/, '40TK'], [/^(22T[0-9]|20TK)/, '20TK']
+    ];
+    function containerType(printed) {
+        const t = String(printed || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const hit = CONTAINER_TYPES.find(([re]) => re.test(t));
+        return hit ? hit[1] : '';
+    }
+
+    const PACKAGES = [
+        [/BIG\s*BAG|JUMBO/i, 'BB'], [/CARTON|CTN|CARTONS/i, 'CT'], [/EURO\s*PALLET/i, 'EP'], [/PALLET|PLT|PALET/i, 'PX'],
+        [/BAG|SACK/i, 'BG'], [/BOX/i, 'BX'], [/CASE/i, 'CS'], [/DRUM|BARREL/i, 'DR'], [/CRATE/i, 'CR'], [/BUNDLE/i, 'BE'],
+        [/IBC/i, 'IBC'], [/PIECE|PCS|PCE/i, 'PP'], [/UNIT/i, 'UN'], [/PACKAGE|PKG|COLLI/i, 'PK']
+    ];
+    const packageCode = printed => { const hit = PACKAGES.find(([re]) => re.test(printed || '')); return hit ? hit[1] : ''; };
+
+    /* "40HC RF - 40 FT HIGH CUBE REEFER CONTAINER" -> "40HCRF", for comparing codes. */
+    const optionCode = o => norm(String(o.text || '').split(' - ')[0]).replace(/ /g, '');
+    const codeOf = v => norm(v).replace(/ /g, '');
+
+    /* IMO numbers carry a check digit: 9074729 -> 9*7+0*6+7*5+4*4+7*3+2*2 = 139 -> 9. */
+    function imoValid(imo) {
+        const d = String(imo || '').replace(/^IMO\s*/i, '').trim();
+        if (!/^\d{7}$/.test(d)) return false;
+        const sum = [7, 6, 5, 4, 3, 2].reduce((s, w, i) => s + w * Number(d[i]), 0);
+        return sum % 10 === Number(d[6]);
+    }
+
+    const LEGAL = /\b(B ?V|N ?V|GMBH|LTD|LIMITED|CO|COMPANY|CORP|INC|LLC|S ?A|SAS|SRL|SPA|BVBA|IMPORT|EXPORT|AND|THE|HOLLAND|NEDERLAND)\b/g;
+    function nameTerms(name) {
+        const full = norm(name);
+        const core = full.replace(LEGAL, ' ').replace(/\s+/g, ' ').trim();
+        const words = core.split(' ').filter(w => w.length >= 3);
+        return [...new Set([String(name || '').trim(), core, words.slice(0, 2).join(' '), words[0]].filter(t => t && t.length >= 3))];
+    }
+
+    let LEARNED = { relation: {}, terminal: {}, unload: {} };
+    const loadLearned = async () => { const l = await store.get(LEARN_KEY); if (l) LEARNED = Object.assign(LEARNED, l); };
+    const learnedCode = (kind, name) => (name ? (LEARNED[kind] || {})[norm(name)] || '' : '');
+    async function learn(kind, name, display) {
+        const d = String(display || '').trim();
+        if (!name || !d || d === '-') return;
+        await loadLearned();
+        LEARNED[kind] = LEARNED[kind] || {};
+        if (LEARNED[kind][norm(name)] === d) return;
+        LEARNED[kind][norm(name)] = d;
+        await store.set(LEARN_KEY, LEARNED);
+        log(`learned ${kind}: ${name} -> ${d}`);
+    }
+
+    /* ======================================================================
+       P605 - THE BUTTON AND THE REVIEW SCREEN
+       ====================================================================== */
+    function teButton() {
+        return $('B55908783096154271')
+            || document.querySelector('button[data-otel-label="CREATE_WIDESCREEN"]')
+            || [...document.querySelectorAll('button')].find(b => /^create \[te\]$/i.test(buttonText(b)));
+    }
+
+    function placeButton() {
+        const te = teButton();
+        if (!te || $('fsi-open')) return;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.id = 'fsi-open';
+        b.className = 't-Button';
+        b.style.marginLeft = '6px';
+        b.innerHTML = '<span class="t-Button-label">Shipment inlezen</span>';
+        b.addEventListener('click', openImport);
+        te.insertAdjacentElement('afterend', b);
+    }
+
+    let modal = null;
+    function closeModal() { if (modal) { modal.remove(); modal = null; } }
+
+    function openImport() {
+        closeModal();
+        const files = [];
+        modal = document.createElement('div');
+        modal.className = 'fsi fsi-overlay';
+        modal.innerHTML = `
+          <div class="fsi-modal" role="dialog" aria-label="Shipment inlezen">
+            <div class="fsi-head"><h3>Shipment inlezen</h3><button type="button" class="fsi-x" data-close>×</button></div>
+            <div class="fsi-body" data-body>
+              <div class="fsi-drop" data-drop>
+                <b>Sleep de documenten hierheen</b> of klik om ze te kiezen<br>
+                <span style="font-size:12px">Bill of lading, health certificate, commercial invoice, packing list, certificate of origin —
+                één PDF met alles, of losse bestanden. Een scan is goed.</span>
+              </div>
+              <input type="file" accept="application/pdf,image/*" multiple hidden data-file>
+              <ul class="fsi-files" data-files></ul>
+            </div>
+            <div class="fsi-foot"><span class="fsi-note">Gemini leest de documenten en zoekt het schip op. Er gebeurt niets in FitOn tot je op Aanmaken drukt.</span>
+              <button type="button" class="fsi-btn" data-close>Annuleren</button>
+              <button type="button" class="fsi-btn fsi-btn-hot" data-read disabled>Inlezen</button></div>
+          </div>`;
+        document.body.appendChild(modal);
+        modal.querySelectorAll('[data-close]').forEach(b => { b.onclick = closeModal; });
+        modal.addEventListener('mousedown', e => { if (e.target === modal) closeModal(); });
+
+        const drop = modal.querySelector('[data-drop]');
+        const picker = modal.querySelector('[data-file]');
+        const list = modal.querySelector('[data-files]');
+        const readBtn = modal.querySelector('[data-read]');
+        const paint = () => {
+            list.innerHTML = files.map((f, i) => `<li><span>📄 ${esc(f.name)} (${Math.round(f.size / 1024)} kB)</span>
+                <button type="button" class="fsi-btn fsi-btn-sm" data-rm="${i}">weg</button></li>`).join('');
+            list.querySelectorAll('[data-rm]').forEach(b => { b.onclick = () => { files.splice(Number(b.dataset.rm), 1); paint(); }; });
+            readBtn.disabled = !files.length;
+        };
+        const add = fl => { [...fl].forEach(f => { if (/pdf|image/.test(f.type) || /\.pdf$/i.test(f.name)) files.push(f); }); paint(); };
+        drop.onclick = () => picker.click();
+        picker.onchange = () => { add(picker.files); picker.value = ''; };
+        drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+        drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+        drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); add(e.dataTransfer.files); });
+        readBtn.onclick = () => readDocuments(files);
+    }
+
+    const fileToBase64 = f => new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ''));
+        r.onerror = () => reject(new Error('Kon ' + f.name + ' niet lezen'));
+        r.readAsDataURL(f);
+    });
+
+    function busy(text) {
+        const body = modal && modal.querySelector('[data-body]');
+        if (body) body.innerHTML = `<div class="fsi-busy"><div class="fsi-spin"></div><div>${esc(text)}</div></div>`;
+        const foot = modal && modal.querySelector('.fsi-foot');
+        if (foot) foot.querySelectorAll('[data-read],[data-go]').forEach(b => { b.disabled = true; });
+    }
+
+    async function readDocuments(files) {
+        await loadLearned();
+        busy(`Gemini leest ${files.length === 1 ? 'het document' : files.length + ' documenten'}… (een scan van 10 pagina's duurt zo'n halve minuut)`);
+        let reading;
+        try {
+            const docs = await Promise.all(files.map(async f => ({
+                base64: await fileToBase64(f), mimeType: f.type || 'application/pdf'
+            })));
+            reading = await ask('geminiShipment', { doc: { files: docs } });
+        } catch (e) {
+            const body = modal && modal.querySelector('[data-body]');
+            if (body) body.innerHTML = `<div class="fsi-msg err">Lezen lukte niet: ${esc(e.message)}</div>`
+                + (/sleutel|Gemini staat|toegang/i.test(e.message) ? '<p>Vul de Gemini-sleutel in onder Instellingen → Gemini (het icoon van de extensie → Instellingen).</p>' : '');
+            return;
+        }
+        log('reading', reading);
+        const form = draftFrom(reading);
+        renderReview(reading, form);
+        lookupVessel(reading, form);
+    }
+
+    /* ---------------------------------------------- reading -> review values */
+    function draftFrom(r) {
+        const c0 = (r.containers || [])[0] || {};
+        const t = r.totals || {};
+        const one = (r.containers || []).length <= 1;
+        const pick = (a, b) => (a !== null && a !== undefined ? a : b);
+        const carrierName = (r.carrier && r.carrier.name) || '';
+        const scac = String((r.carrier && r.carrier.scac) || scacFor(carrierName) || '').toUpperCase();
+        const mbl = withScac(r.billOfLading && r.billOfLading.number, scac);
+        const port = p => (p && (p.unlocode || p.name)) || '';
+        const consignee = (r.consignee && r.consignee.name) || '';
+        const notify = (r.notifyParty && r.notifyParty.name) || consignee;
+        const dest = r.placeOfDestination || {};
+        const seal = c0.sealHealthCertificate || c0.sealBillOfLading || '';
+        return {
+            vessel: String((r.vessel && r.vessel.name) || '').toUpperCase(),
+            voyage: (r.vessel && r.vessel.voyage) || '',
+            pol: port(r.portOfLoading), pod: port(r.portOfDischarge),
+            pot: port(r.transhipmentPort),
+            etd: iso(r.shippedOnBoardDate) || '', eta: '',
+            terminal: '',
+            imo: '', callSign: '', flag: '',
+            carrier: learnedCode('relation', carrierName) || carrierName,
+            mbl, houseBl: (r.billOfLading && r.billOfLading.houseNumber) || mbl,
+            freight: r.freightTerms === 'PREPAID' ? 'P' : r.freightTerms === 'COLLECT' ? 'C' : '',
+            incoterm: String((r.incoterm && r.incoterm.code) || '').toUpperCase(),
+            incotermPlace: String((r.incoterm && r.incoterm.place) || '').toUpperCase().replace(/,.*$/, '').trim(),
+            client: learnedCode('relation', consignee) || consignee,
+            consignee: learnedCode('relation', consignee) || consignee,
+            notify: learnedCode('relation', notify) || notify,
+            shipper: String((r.shipper && r.shipper.name) || '').toUpperCase(),
+            reference: r.orderReference || '',
+            placeOfReceipt: port(r.placeOfReceipt) || port(r.portOfLoading),
+            placeOfDelivery: port(r.placeOfDelivery) || port(r.portOfDischarge),
+            containerNr: String(c0.number || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(),
+            containerType: containerType(c0.isoType),
+            temperature: c0.temperatureC === null || c0.temperatureC === undefined ? '' : String(c0.temperatureC),
+            ventilation: c0.ventilation === 'OPEN' ? 'Open' : c0.ventilation === 'CLOSED' ? 'Closed' : '',
+            seal: String(seal).toUpperCase(),
+            unload: learnedCode('unload', dest.name) || dest.name || '',
+            packages: fmtNum(one ? pick(t.packages, c0.packages) : pick(c0.packages, t.packages)),
+            packageType: packageCode((one ? t.packageType || c0.packageType : c0.packageType || t.packageType) || ''),
+            gross: fmtNum(one ? pick(t.grossWeightKg, c0.grossWeightKg) : pick(c0.grossWeightKg, t.grossWeightKg)),
+            net: fmtNum(one ? pick(t.netWeightKg, c0.netWeightKg) : pick(c0.netWeightKg, t.netWeightKg)),
+            volume: fmtNum(one ? pick(t.volumeCbm, c0.volumeCbm) : pick(c0.volumeCbm, t.volumeCbm)),
+            masterWeight: fmtNum(pick(t.grossWeightKg, c0.grossWeightKg)),
+            masterVolume: fmtNum(pick(t.volumeCbm, c0.volumeCbm)),
+            marks: String((r.goods && r.goods.marks) || '').toUpperCase(),
+            description: String((r.goods && r.goods.description) || '').toUpperCase(),
+            hsCode: String((r.goods && r.goods.hsCode) || '').replace(/\D/g, ''),
+            origin: String((r.goods && r.goods.countryOfOrigin) || '').toUpperCase().slice(0, 2),
+            // what the documents call them, for learning the FitOn codes
+            _names: { carrier: carrierName, client: consignee, consignee, notify, unload: dest.name || '' },
+            _sealFrom: c0.sealHealthCertificate ? 'health certificate' : c0.sealBillOfLading ? 'bill of lading' : ''
+        };
+    }
+
+    const FIELDS = [
+        { sec: 'Schip en reis', key: 'vessel', label: 'Vessel' },
+        { sec: 'Schip en reis', key: 'voyage', label: 'Voyage Nr', hint: 'mag leeg blijven' },
+        { sec: 'Schip en reis', key: 'pol', label: 'POL (UN/LOCODE)' },
+        { sec: 'Schip en reis', key: 'pod', label: 'POD (UN/LOCODE)' },
+        { sec: 'Schip en reis', key: 'etd', label: 'ETD laadhaven', type: 'date' },
+        { sec: 'Schip en reis', key: 'eta', label: 'ETA loshaven', type: 'date' },
+        { sec: 'Schip en reis', key: 'terminal', label: 'Discharge terminal', hint: 'zoekterm in FitOn' },
+        { sec: 'Schip en reis', key: 'pot', label: 'POT (overslag)' },
+        { sec: 'Schip (alleen als het nog niet in FitOn staat)', key: 'imo', label: 'IMO' },
+        { sec: 'Schip (alleen als het nog niet in FitOn staat)', key: 'callSign', label: 'Callsign' },
+        { sec: 'Schip (alleen als het nog niet in FitOn staat)', key: 'flag', label: 'Nationaliteit (ISO, bv. HK)' },
+        { sec: 'Carrier en B/L', key: 'carrier', label: 'Carrier / Contractor / Shipping Agent', hint: 'FitOn-code of naam', name: 'carrier' },
+        { sec: 'Carrier en B/L', key: 'mbl', label: 'Master BL (met SCAC)' },
+        { sec: 'Carrier en B/L', key: 'houseBl', label: 'House BL' },
+        { sec: 'Carrier en B/L', key: 'freight', label: 'Freight', type: 'select', options: [['', '-'], ['P', 'Prepaid'], ['C', 'Collect']] },
+        { sec: 'Carrier en B/L', key: 'incoterm', label: 'Incoterm' },
+        { sec: 'Carrier en B/L', key: 'incotermPlace', label: 'Incoterm place' },
+        { sec: 'Partijen', key: 'client', label: 'Client', hint: 'FitOn-code of naam', name: 'client' },
+        { sec: 'Partijen', key: 'consignee', label: 'Consignee', hint: 'FitOn-code of naam', name: 'consignee' },
+        { sec: 'Partijen', key: 'notify', label: '1st Notify', hint: 'FitOn-code of naam', name: 'notify' },
+        { sec: 'Partijen', key: 'reference', label: 'Client / consignee reference' },
+        { sec: 'Partijen', key: 'shipper', label: 'Shipper' },
+        { sec: 'Partijen', key: 'placeOfReceipt', label: 'Place of Receipt' },
+        { sec: 'Partijen', key: 'placeOfDelivery', label: 'Place of Delivery' },
+        { sec: 'Container', key: 'containerNr', label: 'Container Nr' },
+        { sec: 'Container', key: 'containerType', label: 'Container Type (FitOn-code)', hint: 'bv. 40HC RF' },
+        { sec: 'Container', key: 'temperature', label: 'Temperatuur °C' },
+        { sec: 'Container', key: 'ventilation', label: 'Ventilation', type: 'select', options: [['', '-'], ['Open', 'Open'], ['Closed', 'Closed']] },
+        { sec: 'Container', key: 'seal', label: 'Shipper Seal Nr' },
+        { sec: 'Container', key: 'unload', label: 'Unload (koelhuis / magazijn)', hint: 'FitOn-code of naam', name: 'unload' },
+        { sec: 'Lading', key: 'packages', label: 'Number of Packages' },
+        { sec: 'Lading', key: 'packageType', label: 'Package (code)', hint: 'bv. CT, PX' },
+        { sec: 'Lading', key: 'gross', label: 'Weight (bruto kg)' },
+        { sec: 'Lading', key: 'net', label: 'Nett Weight (kg)' },
+        { sec: 'Lading', key: 'volume', label: 'Volume (cbm)' },
+        { sec: 'Lading', key: 'hsCode', label: 'HS-code (Customs Article)' },
+        { sec: 'Lading', key: 'origin', label: 'Country of Origin (ISO)' },
+        { sec: 'Lading', key: 'marks', label: 'Marks and Numbers' },
+        { sec: 'Lading', key: 'description', label: 'Goods Description', type: 'textarea', wide: true }
+    ];
+
+    let REVIEW = null;   // { reading, form, dirty:Set, vessel }
+
+    function renderReview(reading, form) {
+        if (!modal) return;
+        REVIEW = { reading, form, dirty: new Set(), vessel: null };
+        const body = modal.querySelector('[data-body]');
+        const sections = [...new Set(FIELDS.map(f => f.sec))];
+        const field = f => {
+            const v = form[f.key] == null ? '' : form[f.key];
+            const learnedHint = f.name && form._names[f.name] && form[f.key] !== form._names[f.name]
+                ? `geleerd voor ${esc(form._names[f.name])}` : '';
+            const hint = learnedHint || f.hint || '';
+            let input;
+            if (f.type === 'select') {
+                input = `<select data-k="${f.key}">${f.options.map(([val, lab]) => `<option value="${esc(val)}"${val === v ? ' selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
+            } else if (f.type === 'textarea') {
+                input = `<textarea data-k="${f.key}" rows="2">${esc(v)}</textarea>`;
+            } else {
+                input = `<input data-k="${f.key}" type="${f.type === 'date' ? 'date' : 'text'}" value="${esc(v)}">`;
+            }
+            return `<div class="fsi-f${f.wide ? ' wide' : ''}" data-f="${f.key}"><label>${esc(f.label)}<span data-tag></span></label>${input}
+                ${hint ? `<div class="fsi-hint">${hint}</div>` : '<div class="fsi-hint" data-hint></div>'}</div>`;
+        };
+        body.innerHTML = `
+            <div data-checks>${checksHtml(reading, form)}</div>
+            <div class="fsi-msg info" data-vessel><div class="fsi-busy" style="padding:0"><div class="fsi-spin"></div>
+              <div>Schip opzoeken via Google: IMO, callsign, vertrek, aankomst en terminal…</div></div></div>
+            ${sections.map(s => `<div class="fsi-sec"><h4>${esc(s)}</h4><div class="fsi-grid">
+                ${FIELDS.filter(f => f.sec === s).map(field).join('')}</div></div>`).join('')}`;
+        body.querySelectorAll('[data-k]').forEach(inp => {
+            inp.addEventListener('input', () => { form[inp.dataset.k] = inp.value; REVIEW.dirty.add(inp.dataset.k); });
+            inp.addEventListener('change', () => { form[inp.dataset.k] = inp.value; REVIEW.dirty.add(inp.dataset.k); });
+        });
+
+        const foot = modal.querySelector('.fsi-foot');
+        foot.innerHTML = `<span class="fsi-note">Na <b>Aanmaken</b> drukt de extensie op Create [TE], vult P890 in, drukt op Create en vult daarna de rest.
+            <b>Apply Changes</b> druk je zelf, na een laatste blik.</span>
+            <button type="button" class="fsi-btn" data-close>Annuleren</button>
+            <button type="button" class="fsi-btn fsi-btn-hot" data-go>Aanmaken in FitOn</button>`;
+        foot.querySelector('[data-close]').onclick = closeModal;
+        foot.querySelector('[data-go]').onclick = startPlan;
+    }
+
+    function checksHtml(r, form) {
+        const warn = [], info = [];
+        const cs = r.containers || [];
+        if (cs.length > 1) warn.push(`Er staan ${cs.length} containers op de documenten (${cs.map(c => c.number).join(', ')}). Alleen de eerste wordt ingevuld; voeg de rest toe met de +-knop.`);
+        if (!cs.length) warn.push('Geen container gevonden op de documenten.');
+        const g = num(form.gross), n = num(form.net);
+        if (g !== null && n !== null && n > g) warn.push(`Netto (${n} kg) is meer dan bruto (${g} kg).`);
+        if (g !== null && n !== null && n < g * 0.5) warn.push(`Netto (${n} kg) is minder dan de helft van bruto (${g} kg): klopt dat?`);
+        const t = r.totals || {}, c0 = cs[0] || {};
+        if (cs.length === 1 && t.packages && c0.packages && t.packages !== c0.packages) warn.push(`Aantal colli verschilt: container ${c0.packages}, totaal ${t.packages}.`);
+        if (!form.vessel) warn.push('Geen schip gevonden op de documenten.');
+        if (!form.mbl) warn.push('Geen B/L-nummer gevonden.');
+        if (form._sealFrom === 'bill of lading') info.push('Geen health certificate met sealnummer gevonden: de seal komt van de B/L.');
+        if (form._sealFrom === 'health certificate') info.push('Sealnummer van het health certificate.');
+        const owner = scacFor(form.vessel), issuer = scacFor(r.carrier && r.carrier.name);
+        if (owner && issuer && owner !== issuer)
+            info.push(`Het schip vaart onder een andere rederij dan die de B/L uitgaf (${esc(r.carrier.name)}); die laatste is de carrier.`);
+        if ((r.documentsFound || []).length) info.push('Gelezen: ' + r.documentsFound.map(esc).join(', ') + ` (${esc(r._model || 'Gemini')}).`);
+        return (warn.length ? `<div class="fsi-msg warn"><b>Nakijken</b><ul>${warn.map(w => `<li>${w}</li>`).join('')}</ul></div>` : '')
+            + (info.length ? `<div class="fsi-msg info">${info.join('<br>')}</div>` : '');
+    }
+
+    /* ------------------------------------------------- vessel via Google */
+    async function lookupVessel(reading, form) {
+        const box = () => modal && modal.querySelector('[data-vessel]');
+        if (!form.vessel) { if (box()) box().remove(); return; }
+        const q = {
+            vessel: form.vessel, voyage: form.voyage,
+            carrier: reading.carrier && reading.carrier.name,
+            pol: reading.portOfLoading && [reading.portOfLoading.name, reading.portOfLoading.unlocode].filter(Boolean).join(' '),
+            pod: reading.portOfDischarge && [reading.portOfDischarge.name, reading.portOfDischarge.unlocode].filter(Boolean).join(' '),
+            shippedOnBoard: reading.shippedOnBoardDate, today: today()
+        };
+        let v;
+        try { v = await ask('geminiVessel', { query: q }); }
+        catch (e) {
+            if (box()) box().outerHTML = `<div class="fsi-msg warn" data-vessel>Schip opzoeken lukte niet: ${esc(e.message)}. Vul ETA en terminal zelf in, of laat ze leeg.</div>`;
+            return;
+        }
+        log('vessel', v);
+        if (!REVIEW || REVIEW.form !== form) return;     // another reading took over meanwhile
+        REVIEW.vessel = v;
+        const set = (key, value, why) => {
+            if (blank(value) || REVIEW.dirty.has(key)) return;
+            if (!blank(form[key]) && key !== 'eta' && key !== 'terminal') return;   // the documents win
+            form[key] = value;
+            const inp = modal.querySelector(`[data-k="${key}"]`);
+            if (inp) inp.value = value;
+            const f = modal.querySelector(`[data-f="${key}"]`);
+            if (f) {
+                f.classList.add('ai');
+                const tag = f.querySelector('[data-tag]');
+                if (tag) tag.innerHTML = '<span class="fsi-tag">Google</span>';
+                const hint = f.querySelector('[data-hint]');
+                if (hint && why) hint.textContent = why;
+            }
+        };
+        const imo = String(v.imo || '').replace(/\D/g, '');
+        const imoOk = imoValid(imo);
+        if (imoOk) set('imo', imo);
+        set('callSign', String(v.callSign || '').toUpperCase().replace(/\s+/g, '').slice(0, 10));
+        set('flag', String(v.flag || '').toUpperCase().slice(0, 2));
+        const arr = v.arrival || {}, dep = v.departure || {};
+        if (iso(arr.date)) set('eta', arr.date, arr.actual ? 'aangekomen (actual)' : 'verwacht');
+        if (arr.terminal) set('terminal', learnedCode('terminal', arr.terminal) || arr.terminal);
+        if (iso(dep.date) && !form.etd) set('etd', dep.date, dep.actual ? 'vertrokken (actual)' : 'verwacht');
+
+        const lines = [];
+        lines.push(`<b>${esc(form.vessel)}</b>` + (imo ? ` · IMO ${esc(imo)} ${imoOk ? '✓ controlegetal klopt' : '✗ controlegetal klopt niet, niet gebruikt'}` : ' · IMO niet gevonden')
+            + (v.callSign ? ` · callsign ${esc(v.callSign)}` : '') + (v.flag ? ` · vlag ${esc(v.flag)}` : '') + (v.operator ? ` · ${esc(v.operator)}` : ''));
+        if (dep.date) lines.push(`Vertrek ${esc(q.pol || 'laadhaven')}: ${esc(nlDate(dep.date) || dep.date)}${dep.actual ? ' (actual)' : ''}`
+            + (form.etd && iso(dep.date) && dep.date !== form.etd ? ` — op de B/L staat shipped on board ${esc(nlDate(form.etd))}; die is aangehouden` : ''));
+        if (arr.date || arr.terminal) lines.push(`Aankomst ${esc(q.pod || 'loshaven')}: ${esc(nlDate(arr.date) || 'onbekend')}${arr.actual ? ' (actual)' : ''}${arr.terminal ? ' · terminal ' + esc(arr.terminal) : ''}`);
+        else lines.push('Aankomst en terminal niet gevonden.');
+        if (iso(arr.date) && form.etd && arr.date < form.etd) lines.push('<b>Let op:</b> de gevonden ETA ligt vóór de ETD.');
+        if (v.notes) lines.push(esc(v.notes));
+        const src = (v._sources || []).map(s => `<a href="${esc(s.uri)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(' · ');
+        if (box()) box().outerHTML = `<div class="fsi-msg info" data-vessel><b>Gevonden via Google</b> <span class="fsi-tag">controleer</span><br>${lines.join('<br>')}`
+            + (src ? `<br><span style="font-size:11px">Bronnen: ${src}</span>` : '<br><span style="font-size:11px">Geen bronnen meegegeven.</span>') + '</div>';
+    }
+
+    /* ---------------------------------------------- Aanmaken: hand over to P890 */
+    async function startPlan() {
+        if (!REVIEW) return;
+        const form = Object.assign({}, REVIEW.form);
+        modal.querySelectorAll('[data-k]').forEach(inp => { form[inp.dataset.k] = inp.value.trim(); });
+        const te = teButton();
+        if (!te) { alert('De knop Create [TE] staat niet meer op deze pagina.'); return; }
+        const plan = { id: newId(), at: Date.now(), values: form, claim: null, createPressedAt: 0, done: false, vesselSkip: false };
+        await store.set(PLAN_KEY, plan);
+        session.set(CLAIM, plan.id);
+        closeModal();
+        bar('Shipment inlezen', 'Create [TE] wordt ingedrukt…');
+        te.click();
+    }
+
+    /* ======================================================================
+       P890 - FILLING THE SHIPMENT
+       ====================================================================== */
+    const onP890 = () => !!($('P890_CONTAINER_NR') || $('P890_VESSEL_SEQ') || $('P890_CLIENT_RELATION_SEQ'));
+    /* Has this shipment been created? The booking seq says so; only a page
+       without that item falls back to the Apply Changes button. */
+    function created() {
+        const seq = $('P890_BOOKING_SEQ');
+        if (seq) return !!String(seq.value || '').trim();
+        return [...document.querySelectorAll('button[data-otel-label="SAVE"]')].some(shown);
+    }
+    function createButton() {
+        const btns = [...document.querySelectorAll('button')].filter(shown);
+        return btns.find(b => b.getAttribute('data-otel-label') === 'CREATE_BOOKING')
+            || btns.find(b => b.getAttribute('data-otel-label') === 'CREATE')
+            || btns.find(b => /^create$/i.test(buttonText(b)) && !/TRANSPORT/.test(b.getAttribute('data-otel-label') || ''));
+    }
+
+    /* Is this tab the one that runs the plan? Yes if it said so before (same
+       tab, also after a reload). A fresh P890 opened in a new tab right after
+       Aanmaken may take a plan nobody has taken yet. */
+    async function myPlan() {
+        const plan = await store.get(PLAN_KEY);
+        if (!plan || plan.done || Date.now() - plan.at > PLAN_TTL) return null;
+        const mine = session.get(CLAIM);
+        if (mine === plan.id && plan.claim === tabId()) return plan;
+        if (mine === plan.id && !plan.claim) { plan.claim = tabId(); await store.set(PLAN_KEY, plan); return plan; }
+        if (!mine && !plan.claim && Date.now() - plan.at < CLAIM_WINDOW && !created()) {
+            session.set(CLAIM, plan.id);
+            plan.claim = tabId();
+            await store.set(PLAN_KEY, plan);
+            return plan;
+        }
+        return null;
+    }
+    function tabId() {
+        let id = session.get('fsi-tab');
+        if (!id) { id = newId(); session.set('fsi-tab', id); }
+        return id;
+    }
+    const savePlan = plan => store.set(PLAN_KEY, plan);
+
+    /* --------------------------------------------------- popup lists (LOV) */
+    function lovDialog() {
+        const all = [...document.querySelectorAll('.a-PopupLOV-dialog, .ui-dialog')].filter(d => shown(d) && d.querySelector('input'));
+        return all[all.length - 1] || null;
+    }
+    function lovRows(dlg) {
+        let rows = [...dlg.querySelectorAll('tr[data-id], li[data-id]')];
+        if (!rows.length) rows = [...dlg.querySelectorAll('tbody tr')].filter(tr => tr.querySelector('td') && !tr.querySelector('th'));
+        return rows.filter(shown).map(tr => {
+            const cells = [...tr.querySelectorAll('td, .a-IconList-itemLabel, .a-PopupLOV-itemLabel')]
+                .map(c => (c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+            const text = cells.length ? cells.join(' | ') : (tr.innerText || '').replace(/\s+/g, ' ').trim();
+            return { node: tr, cells: cells.length ? cells : [text], text };
+        }).filter(r => r.text);
+    }
+    function closeLov(dlg) {
+        const host = dlg.closest('.ui-dialog') || dlg;
+        const x = host.querySelector('.ui-dialog-titlebar-close');
+        if (x) x.click();
+        else dlg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+    }
+    async function lovSearch(dlg, term) {
+        const box = dlg.querySelector('input.a-PopupLOV-search, .a-PopupLOV-searchBar input, input[type="search"]');
+        if (!box) return false;
+        domSet(box, term);
+        const go = dlg.querySelector('.a-PopupLOV-doSearch, button[aria-label="Search"]');
+        if (go) go.click();
+        else ['keydown', 'keypress', 'keyup'].forEach(t => box.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', keyCode: 13, which: 13, bubbles: true })));
+        await sleep(250);
+        await ajaxIdle(8000);
+        await sleep(150);
+        return true;
+    }
+
+    /* Only one clear answer is taken. score: 3 = exact, 2 = good, 1 = weak (taken only when it is the only row). */
+    function choose(rows, score) {
+        const scored = rows.map(r => ({ r, s: score(r) })).filter(x => x.s > 0);
+        if (!scored.length) return null;
+        const best = Math.max(...scored.map(x => x.s));
+        const top = scored.filter(x => x.s === best);
+        if (top.length !== 1) return null;
+        if (best < 2 && rows.length > 1) return null;
+        return top[0].r;
+    }
+
+    async function pickLov(id, spec) {
+        const input = $(id);
+        if (!input) return { status: 'absent' };
+        const hidden = $(id + '_HIDDENVALUE');
+        const shownValue = () => String(input.value || '').trim();
+        if (hidden && hidden.value && spec.same && spec.same(shownValue())) return { status: 'same', display: shownValue() };
+        const tried = [];
+        for (const term of spec.terms.filter(Boolean)) {
+            if (lovDialog()) { closeLov(lovDialog()); await waitFor(() => !lovDialog(), 3000); }
+            const opener = $(id + '_lov_btn') || input;
+            opener.click();
+            const dlg = await waitFor(() => lovDialog(), 8000, 150);
+            if (!dlg) return { status: 'error', note: 'lijst ging niet open' };
+            await ajaxIdle(6000);
+            await lovSearch(dlg, term);
+            const rows = lovRows(dlg);
+            const hit = choose(rows, spec.score);
+            if (!hit) {
+                tried.push(`"${term}": ${rows.length ? rows.slice(0, 4).map(r => r.cells[0]).join(', ') + (rows.length > 4 ? ' …' : '') : 'niets'}`);
+                closeLov(dlg);
+                await waitFor(() => !lovDialog(), 3000);
+                continue;
+            }
+            const before = hidden ? hidden.value : '';
+            const cell = hit.node.querySelector('td') || hit.node;
+            ['mousedown', 'mouseup', 'click'].forEach(t => cell.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
+            let closed = await waitFor(() => !lovDialog(), 2000, 100);
+            if (!closed) {
+                hit.node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+                closed = await waitFor(() => !lovDialog(), 2000, 100);
+            }
+            if (!closed) { closeLov(dlg); return { status: 'error', note: 'rij kon niet worden gekozen' }; }
+            await ajaxIdle(6000);
+            const changed = !hidden || hidden.value !== before || (spec.same && spec.same(shownValue()));
+            return changed ? { status: 'set', display: shownValue() } : { status: 'error', note: 'waarde bleef hetzelfde' };
+        }
+        return { status: 'notfound', note: tried.join('; ') };
+    }
+
+    const spec = {
+        exact(name) {
+            const n = norm(name);
+            return { terms: [name], same: d => norm(d) === n,
+                score: r => (r.cells.some(c => norm(c) === n) ? 3 : norm(r.text).includes(n) ? 1 : 0) };
+        },
+        port(v) {
+            const code = String(v || '').replace(/\s+/g, '').toUpperCase();
+            if (/^[A-Z]{2}[A-Z0-9]{3}$/.test(code)) {
+                const re = new RegExp('\\b' + code + '\\b');
+                return { terms: [code], same: d => re.test(String(d).toUpperCase()), score: r => (re.test(r.text.toUpperCase()) ? 3 : 0) };
+            }
+            const n = norm(v);
+            return { terms: [v], same: d => norm(d).startsWith(n),
+                score: r => (r.cells.some(c => norm(c) === n || norm(c).startsWith(n + ' ')) ? 2 : norm(r.text).includes(n) ? 1 : 0) };
+        },
+        relation(v) {
+            const raw = String(v || '').trim();
+            const isCode = /^[A-Z0-9][A-Z0-9._&-]{1,14}$/.test(raw);
+            // A one-word name (MAERSK) looks like a code too: an exact code wins, a row containing it is weak.
+            if (isCode) return { terms: [raw], same: d => d.toUpperCase() === raw,
+                score: r => (r.cells.some(c => c.toUpperCase() === raw) ? 3 : norm(r.text).includes(raw) ? 1 : 0) };
+            const n = norm(raw), terms = nameTerms(raw);
+            const two = norm(terms[2] || terms[1] || raw);
+            return { terms, same: () => false,
+                score: r => (r.cells.some(c => norm(c) === n) ? 3 : norm(r.text).includes(n) ? 2 : two && norm(r.text).includes(two) ? 1 : 0) };
+        },
+        words(v) {
+            const raw = String(v || '').trim();
+            const isCode = /^[A-Z0-9][A-Z0-9._&-]{1,14}$/.test(raw);
+            if (isCode) return spec.relation(raw);
+            const STOP = /^(TERMINAL|TERMINALS|ROTTERDAM|THE|BV|B|V|PORT|PORTS|CONTAINER|HUTCHISON|CO|LTD|GMBH|COLD|STORE|STORAGE|LOGISTICS|WAREHOUSE|NV)$/;
+            const n = norm(raw);
+            const key = n.split(' ').filter(w => w.length >= 2 && !STOP.test(w));
+            return { terms: [...new Set([raw, key.slice(0, 2).join(' '), key[0]].filter(t => t && t.length >= 2))], same: () => false,
+                score: r => { const t = norm(r.text); return t.includes(n) ? 3 : key.length && key.every(k => t.includes(k)) ? 2 : key[0] && t.includes(key[0]) ? 1 : 0; } };
+        },
+        hs(code) {
+            const d = String(code || '').replace(/\D/g, '');
+            const terms = [...new Set([d.slice(0, 8), d.slice(0, 6), d.slice(0, 4)].filter(t => t.length >= 4))];
+            return { terms, same: dsp => String(dsp).replace(/\D/g, '').startsWith(d.slice(0, 6)),
+                score: r => { const digits = (r.text.match(/\d{4,}/g) || []); return digits.some(x => x.startsWith(d)) ? 3 : digits.some(x => d.startsWith(x) || x.startsWith(d.slice(0, 6))) ? 2 : 0; } };
+        }
+    };
+
+    /* --------------------------------------------- plain items: text, list, radio, date */
+    async function setText(id, value) {
+        const node = $(id);
+        if (!node) return { status: 'absent' };
+        let v = String(value);
+        const max = parseInt(node.getAttribute('maxlength') || '0', 10);
+        if (max > 0 && v.length > max) v = v.slice(0, max);
+        if (String(node.value) === v) return { status: 'same', display: v };
+        const res = await apexSet(id, v);
+        if (!res.ok || String(node.value) !== v) domSet(node, v);
+        return String(node.value) === v ? { status: 'set', display: v } : { status: 'error', note: 'waarde kwam niet aan' };
+    }
+    async function setDate(id, isoDate) {
+        const host = $(id);
+        if (!host) return { status: 'absent' };
+        const v = nlDate(isoDate);
+        const input = $(id + '_input') || (host.tagName === 'INPUT' ? host : host.querySelector('input'));
+        if (input && input.value === v) return { status: 'same', display: v };
+        const res = await apexSet(id, v);
+        if ((!res.ok || (input && input.value !== v)) && input) domSet(input, v);
+        return !input || input.value === v ? { status: 'set', display: v } : { status: 'error', note: 'datum kwam niet aan' };
+    }
+    async function setSelect(id, test, label) {
+        const node = $(id);
+        if (!node || node.tagName !== 'SELECT') return { status: 'absent' };
+        const hits = [...node.options].filter(o => o.value && test(o));
+        if (hits.length !== 1) return { status: 'notfound', note: hits.length ? `${hits.length} keuzes voor ${label}` : `geen keuze voor ${label}` };
+        const opt = hits[0];
+        if (node.value === opt.value) return { status: 'same', display: opt.text };
+        const res = await apexSet(id, opt.value);
+        if (!res.ok || node.value !== opt.value) domSet(node, opt.value);
+        await ajaxIdle(3000);
+        return node.value === opt.value ? { status: 'set', display: opt.text } : { status: 'error', note: 'keuze kwam niet aan' };
+    }
+    async function setRadio(id, value) {
+        const radios = [...document.querySelectorAll(`input[type="radio"][name="${id}"]`)];
+        if (!radios.length) return { status: 'absent' };
+        const target = radios.find(r => r.value.toLowerCase() === String(value).toLowerCase());
+        if (!target) return { status: 'notfound', note: `geen keuze ${value}` };
+        if (target.checked) return { status: 'same', display: target.getAttribute('data-display') || target.value };
+        const res = await apexSet(id, target.value);
+        if (!res.ok || !target.checked) target.click();
+        return target.checked ? { status: 'set', display: target.getAttribute('data-display') || target.value } : { status: 'error', note: 'keuze kwam niet aan' };
+    }
+
+    /* A list of FitOn-planned dates (ETA / ETD select) is only used when one entry carries our date. */
+    const dateForms = d => (iso(d) ? [nlDate(d), d, nlDate(d).replace(/-/g, '/'),
+        `${d.slice(8)}-${['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'][Number(d.slice(5, 7)) - 1]}-${d.slice(0, 4)}`] : []);
+    const hasDate = (text, d) => dateForms(d).some(f => String(text).toUpperCase().includes(f.toUpperCase()));
+
+    /* Every P890 item the plan can fill, in the order that respects the page's
+       cascades: popup lists first (they refresh other lists), dates last (the
+       ETA list's onchange rewrites the ETA date). when() leaves an item out. */
+    function targets(v) {
+        const T = [];
+        const add = (id, label, kind, arg, extra) => T.push(Object.assign({ id, label, kind, arg }, extra || {}));
+        if (v.vessel) add('P890_VESSEL_SEQ', 'Vessel', 'lov', spec.exact(v.vessel), { vessel: true });
+        if (v.pol) add('P890_LOAD_PORT_SEQ', 'POL', 'lov', spec.port(v.pol));
+        if (v.pod) add('P890_DISCHARGE_PORT_SEQ', 'POD', 'lov', spec.port(v.pod));
+        if (v.pot) add('P890_TRANSHIPMENT_PORT_SEQ', 'POT', 'lov', spec.port(v.pot));
+        if (v.placeOfReceipt) add('P890_LOAD_PORT_SEQ_1', 'Place of Receipt', 'lov', spec.port(v.placeOfReceipt));
+        if (v.placeOfDelivery) add('P890_DISCHARGE_PORT_SEQ_1', 'Place of Delivery', 'lov', spec.port(v.placeOfDelivery));
+        if (v.carrier) {
+            add('P890_CONTRACT_RELATION_SEQ', 'Contractor', 'lov', spec.relation(v.carrier), { learn: ['relation', 'carrier'] });
+            add('P890_CARRIER_RELATION_SEQ', 'Carrier', 'lov', spec.relation(v.carrier), { learn: ['relation', 'carrier'] });
+            add('P890_SHIP_AG_RELATION_SEQ', 'Shipping Agent', 'lov', spec.relation(v.carrier), { learn: ['relation', 'carrier'] });
+        }
+        if (v.client) add('P890_CLIENT_RELATION_SEQ', 'Client', 'lov', spec.relation(v.client), { learn: ['relation', 'client'] });
+        if (v.consignee) add('P890_CONSIGNEE_RELATION_SEQ', 'Consignee', 'lov', spec.relation(v.consignee), { learn: ['relation', 'consignee'] });
+        if (v.notify) add('P890_NOTIFY_1_RELATION_SEQ', '1st Notify', 'lov', spec.relation(v.notify), { learn: ['relation', 'notify'] });
+        if (v.terminal) add('P890_TERMINAL_ADDRESS_SEQ', 'Discharge Terminal', 'lov', spec.words(v.terminal), { learn: ['terminal', 'terminal'] });
+        if (v.unload) add('P890_UNLOADING_ADDRESS_SEQ', 'Unload', 'lov', spec.words(v.unload), { learn: ['unload', 'unload'] });
+        if (v.hsCode && v.hsCode.length >= 4) add('P890_CUSTOMS_ARTICLE_SEQ', 'Customs Article', 'lov', spec.hs(v.hsCode));
+
+        if (v.incoterm) {
+            const inco = o => optionCode(o) === codeOf(v.incoterm);
+            add('P890_INCOTERM_SEQ', 'MBL Incoterm', 'select', inco);
+            add('P890_INCOTERM_SEQ_1', 'Incoterm', 'select', inco);
+        }
+        if (v.containerType) add('P890_CONTAINER_TYPE_SEQ', 'Container Type', 'select', o => optionCode(o) === codeOf(v.containerType));
+        if (v.packageType) add('P890_PACKAGE_PACKAGE_SEQ_1', 'Package', 'select', o => optionCode(o) === codeOf(v.packageType));
+        if (v.origin) add('P890_ORIGIN_COUNTRY_SEQ', 'Country of Origin', 'select', o => optionCode(o) === codeOf(v.origin));
+        if (v.freight) add('P890_PREPAID_COLLECT_FLAG', 'Prepaid / Collect', 'radio', v.freight);
+        if (v.ventilation) add('P890_VENTILATION', 'Ventilation', 'radio', v.ventilation);
+
+        const text = (id, label, value) => { if (!blank(value)) add(id, label, 'text', value); };
+        text('P890_VOYAGE_NR', 'Voyage Nr', String(v.voyage || '').toUpperCase());
+        text('P890_INCOTERM_CITY', 'Incoterm Place', v.incotermPlace);
+        text('P890_INCOTERM_CITY_1', 'Incoterm City', v.incotermPlace);
+        text('P890_MASTER_BL', 'Master BL', v.mbl);
+        text('P890_MASTER_BL_WEIGHT_KG', 'Master BL weight', v.masterWeight || v.gross);
+        text('P890_MASTER_BL_CBM', 'Master BL volume', v.masterVolume || v.volume);
+        text('P890_CLIENT_REFERENCE', 'Client Reference', v.reference);
+        text('P890_CONSIGNEE_REFERENCE', 'Consignee Reference', v.reference);
+        text('P890_SHIPPER', 'Shipper', v.shipper);
+        text('P890_HOUSE_BL', 'House BL', v.houseBl);
+        text('P890_TEMPERATURE_C', 'Temperature', v.temperature);
+        text('P890_CONTAINER_NR', 'Container Nr', v.containerNr);
+        text('P890_SHIPPER_SEAL_NR', 'Shipper Seal Nr', v.seal);
+        text('P890_CUSTOMS_DOCUMENT_NR', 'Customs Document Nr', v.mbl);
+        text('P890_UNLOADING_REFERENCE', 'Unload Reference', v.reference);
+        text('P890_NUMBER_OF_PACKAGES_1', 'Number of Packages', v.packages);
+        text('P890_WEIGHT_KG', 'Weight', v.gross);
+        text('P890_NETT_WEIGHT_KG', 'Nett Weight', v.net);
+        text('P890_VOLUME_CBM', 'Volume', v.volume);
+        text('P890_MARKS_AND_NUMBERS', 'Marks and Numbers', v.marks);
+        text('P890_GOODS_DESCRIPTION', 'Goods Description', v.description);
+
+        if (iso(v.eta)) add('P890_SCHEDULE_SEQ', 'ETA (planning)', 'select', o => hasDate(o.text, v.eta), { optional: true });
+        if (iso(v.etd)) add('P890_PORT_SCHEDULE_SEQ', 'ETD (planning)', 'select', o => hasDate(o.text, v.etd), { optional: true });
+        if (iso(v.etd)) add('P890_ETD', 'ETD', 'date', v.etd);
+        if (iso(v.eta)) add('P890_ETA', 'ETA', 'date', v.eta);
+        return T;
+    }
+
+    async function fillOne(t) {
+        try {
+            if (t.kind === 'lov') return await pickLov(t.id, t.arg);
+            if (t.kind === 'select') return await setSelect(t.id, t.arg, t.label);
+            if (t.kind === 'radio') return await setRadio(t.id, t.arg);
+            if (t.kind === 'date') return await setDate(t.id, t.arg);
+            return await setText(t.id, t.arg);
+        } catch (e) {
+            return { status: 'error', note: e.message };
+        }
+    }
+
+    function mark(id, ok) {
+        const node = $(id + '_CONTAINER') || $(id);
+        if (!node) return;
+        node.classList.remove('fsi-filled', 'fsi-missing');
+        node.classList.add(ok ? 'fsi-filled' : 'fsi-missing');
+    }
+
+    /* Fill everything this page shows. Results are kept per item, so a second
+       pass (after Create) only reports what changed and keeps what was done. */
+    async function fillPage(plan, onlyVessel) {
+        const v = plan.values;
+        plan.results = plan.results || {};
+        const list = targets(v).filter(t => (onlyVessel ? t.vessel : true));
+        for (const t of list) {
+            if (plan.vesselSkip && t.vessel) continue;
+            const prev = plan.results[t.id];
+            if (prev && prev.status === 'set' && t.kind === 'lov' && $(t.id + '_HIDDENVALUE') && $(t.id + '_HIDDENVALUE').value) continue;
+            bar('Shipment invullen', `${esc(t.label)}…`, [{ label: 'Stoppen', run: stopPlan }]);
+            const res = await fillOne(t);
+            if (res.status === 'absent') continue;
+            if (t.optional && res.status === 'notfound') continue;
+            res.label = t.label;
+            plan.results[t.id] = res;
+            if (res.status === 'set' || res.status === 'same') {
+                mark(t.id, true);
+                if (t.learn && res.status === 'set' && t.kind === 'lov' && !/^[A-Z0-9][A-Z0-9._&-]{1,14}$/.test(String(v[t.learn[1]] || '')))
+                    await learn(t.learn[0], (v._names || {})[t.learn[1]] || v[t.learn[1]], res.display);
+            } else {
+                mark(t.id, false);
+            }
+            if (stopped) return;
+        }
+        await savePlan(plan);
+    }
+
+    /* running: a pass is busy. halted: the run waits for someone (a refused
+       Create, a missing vessel, a Create button it cannot find) or for the page
+       to leave after Create - the boot poll must not start it again meanwhile. */
+    let running = false, stopped = false, halted = false;
+    const resume = () => { halted = false; running = false; runP890(); };
+    async function stopPlan() {
+        stopped = true;
+        halted = true;
+        const plan = await store.get(PLAN_KEY);
+        if (plan) { plan.done = true; plan.stopped = true; await savePlan(plan); }
+        session.del(CLAIM);
+        bar('Shipment inlezen', 'Gestopt. Wat al is ingevuld blijft staan; er is niets opgeslagen.');
+    }
+
+    async function runP890() {
+        if (running || halted) return;
+        running = true;
+        const plan = await myPlan();
+        if (!plan) { running = false; return; }
+        stopped = false;
+        try {
+            await waitFor(() => $('P890_VESSEL_SEQ') || $('P890_CONTAINER_NR'), 10000, 200);
+            await ajaxIdle(5000);
+            await sleep(300);
+            const isNew = !created();
+
+            if (isNew && plan.createPressedAt) {
+                // Create was pressed and the page came back without a shipment: FitOn refused it.
+                const errs = pageErrors();
+                halted = true;
+                bar('Shipment niet aangemaakt', `<div class="fsi-msg err">FitOn maakte de shipment niet aan${errs.length ? ':<ul>' + errs.map(e => `<li>${esc(e)}</li>`).join('') + '</ul>' : '.'}</div>
+                    Vul aan wat ontbreekt en druk zelf op <b>Create</b>; daarna vult de extensie de rest in.`,
+                    [{ label: 'Opnieuw invullen en Create', hot: true, run: async () => { plan.createPressedAt = 0; await savePlan(plan); resume(); } },
+                     { label: 'Stoppen', run: stopPlan }]);
+                return;
+            }
+
+            await fillPage(plan);
+            if (stopped) return;
+
+            const vesselRes = plan.results.P890_VESSEL_SEQ;
+            if (plan.values.vessel && !plan.vesselSkip && vesselRes && vesselRes.status === 'notfound') {
+                halted = true;
+                await askForVessel(plan);
+                return;
+            }
+
+            if (isNew) {
+                const btn = createButton();
+                if (!btn) {
+                    halted = true;
+                    bar('Shipment inlezen', 'Het eerste deel staat erin. Ik vind de knop <b>Create</b> niet: druk er zelf op, daarna vul ik de rest in.',
+                        [{ label: 'Stoppen', run: stopPlan }]);
+                    return;
+                }
+                plan.createPressedAt = Date.now();
+                await savePlan(plan);
+                halted = true;           // the page is about to leave
+                bar('Shipment inlezen', 'Create wordt ingedrukt; daarna komt de rest…');
+                btn.click();
+                return;
+            }
+
+            plan.done = true;
+            plan.bookingSeq = ($('P890_BOOKING_SEQ') || {}).value || '';
+            await savePlan(plan);
+            session.del(CLAIM);
+            summary(plan);
+            learnOnSave(plan);
+        } finally {
+            running = false;
+        }
+    }
+
+    function summary(plan) {
+        const rows = Object.entries(plan.results || {});
+        const ok = rows.filter(([, r]) => r.status === 'set' || r.status === 'same');
+        const bad = rows.filter(([, r]) => r.status !== 'set' && r.status !== 'same');
+        const html = `<div class="fsi-msg ${bad.length ? 'warn' : 'ok'}">${ok.length} velden ingevuld${bad.length ? `, ${bad.length} niet` : ''}.
+              Kijk de pagina na (groen = ingevuld, rood = niet gelukt) en druk op <b>Apply Changes</b>.</div>
+            ${bad.length ? `<ul class="fsi-res">${bad.map(([, r]) => `<li class="no">✗ <b>${esc(r.label)}</b>: ${esc(r.note || (r.status === 'notfound' ? 'niet gevonden' : r.status))}</li>`).join('')}</ul>` : ''}
+            <details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px">Ingevuld</summary><ul class="fsi-res">
+              ${ok.map(([, r]) => `<li class="ok">✓ ${esc(r.label)}${r.display ? ': ' + esc(r.display) : ''}</li>`).join('')}</ul></details>`;
+        bar('Shipment ingevuld', html);
+    }
+
+    /* What someone picks by hand before Apply Changes is the FitOn code for
+       that name from now on. */
+    function learnOnSave(plan) {
+        const save = [...document.querySelectorAll('button[data-otel-label="SAVE"]')][0];
+        if (!save || save.__fsiLearn) return;
+        save.__fsiLearn = true;
+        save.addEventListener('click', () => {
+            const names = plan.values._names || {};
+            const read = id => { const n = $(id); return n ? String(n.value || '').trim() : ''; };
+            const pairs = [
+                ['relation', names.carrier, read('P890_CARRIER_RELATION_SEQ')],
+                ['relation', names.client, read('P890_CLIENT_RELATION_SEQ')],
+                ['relation', names.consignee, read('P890_CONSIGNEE_RELATION_SEQ')],
+                ['relation', names.notify, read('P890_NOTIFY_1_RELATION_SEQ')],
+                ['unload', names.unload, read('P890_UNLOADING_ADDRESS_SEQ')],
+                ['terminal', plan.values.terminal, read('P890_TERMINAL_ADDRESS_SEQ')]
+            ];
+            pairs.forEach(([kind, name, display]) => { if (name && display && display !== '-' && norm(name) !== norm(display)) learn(kind, name, display); });
+        }, true);
+    }
+
+    /* ---------------------------------------- a vessel FitOn does not know */
+    async function askForVessel(plan) {
+        const v = plan.values;
+        const task = await store.get(VESSEL_KEY);
+        const pending = task && task.planId === plan.id && Date.now() - task.at < 3600 * 1000;
+        const facts = [v.imo ? `IMO ${esc(v.imo)}` : 'IMO onbekend', v.callSign ? `callsign ${esc(v.callSign)}` : '', v.flag ? `vlag ${esc(v.flag)}` : '']
+            .filter(Boolean).join(' · ');
+        if (pending && task.state === 'failed') {
+            bar('Schip aanmaken mislukt', `<div class="fsi-msg err">${esc(task.error || 'Vessel Control gaf een fout')}</div>`,
+                [{ label: 'Opnieuw', hot: true, run: () => openVesselTab(plan, true) }, { label: 'Zonder schip verder', run: () => skipVessel(plan) }, { label: 'Stoppen', run: stopPlan }]);
+            return;
+        }
+        bar('Schip staat niet in FitOn',
+            `<b>${esc(v.vessel)}</b> staat nog niet in de lijst. ${facts}<br>
+             Aanmaken opent Vessel Control in een nieuw tabblad, vult het schip in en drukt op Create. Daarna gaat het hier vanzelf verder.`
+             + (pending && task.state !== 'created' ? '<div class="fsi-msg info" style="margin-top:6px">Wacht op Vessel Control…</div>' : ''),
+            [{ label: 'Schip aanmaken', hot: true, run: () => openVesselTab(plan, false) },
+             { label: 'Zonder schip verder', run: () => skipVessel(plan) },
+             { label: 'Stoppen', run: stopPlan }]);
+    }
+
+    async function openVesselTab(plan, again) {
+        const v = plan.values;
+        const task = { id: newId(), planId: plan.id, at: Date.now(), state: 'pending',
+            name: v.vessel, imo: imoValid(v.imo) ? String(v.imo).replace(/\D/g, '') : '', callSign: v.callSign || '', flag: v.flag || '' };
+        await store.set(VESSEL_KEY, task);
+        const url = pageUrl(579);
+        const w = url ? window.open(url, '_blank') : null;
+        bar('Schip aanmaken', (w ? 'Vessel Control is geopend in een nieuw tabblad.' : 'Open zelf <b>Vessel Control → Create</b> in een ander tabblad; de extensie vult het schip daar in.')
+            + ' Zodra het schip er is, gaat het hier verder.', [{ label: 'Zonder schip verder', run: () => skipVessel(plan) }, { label: 'Stoppen', run: stopPlan }]);
+        if (again) log('vessel task retried');
+    }
+
+    async function skipVessel(plan) {
+        const fresh = await store.get(PLAN_KEY);
+        const p = fresh && fresh.id === plan.id ? fresh : plan;
+        p.vesselSkip = true;
+        p.results = p.results || {};
+        p.results.P890_VESSEL_SEQ = { status: 'notfound', label: 'Vessel', note: 'overgeslagen: kies het schip zelf' };
+        await savePlan(p);
+        resume();
+    }
+
+    /* ======================================================================
+       P579 - VESSEL CONTROL
+       ====================================================================== */
+    const onP579 = () => !!$('P579_NAME');
+
+    async function runP579() {
+        const task = await store.get(VESSEL_KEY);
+        const mine = session.get(VESSEL_TAB);
+        if (task && mine === task.id && task.state === 'submitted') {
+            // Back after Create: still on the form with an error, or not.
+            await sleep(500);
+            const errs = onP579() ? pageErrors() : [];
+            if (errs.length) {
+                task.state = 'failed';
+                task.error = errs.join(' · ');
+                await store.set(VESSEL_KEY, task);
+                bar('Schip niet aangemaakt', `<div class="fsi-msg err">${esc(task.error)}</div>`);
+                return;
+            }
+            task.state = 'created';
+            task.createdAt = Date.now();
+            await store.set(VESSEL_KEY, task);
+            session.del(VESSEL_TAB);
+            bar('Schip aangemaakt', `${esc(task.name)} staat in Vessel Control. Dit tabblad sluit; de shipment gaat verder.`);
+            setTimeout(() => { try { window.close(); } catch (e) { /* not ours to close */ } }, 1500);
+            return;
+        }
+        if (!onP579() || !task || task.state !== 'pending' || Date.now() - task.at > 3600 * 1000) return;
+
+        // Only a fresh form: an existing vessel opened here must never be overwritten.
+        const seq = $('P579_VESSEL_SEQ');
+        const createBtn = document.querySelector('button[data-otel-label="CREATE"]')
+            || [...document.querySelectorAll('button')].find(b => shown(b) && /^create$/i.test(buttonText(b)));
+        if ((seq && seq.value) || !createBtn || String($('P579_NAME').value || '').trim()) {
+            bar('Schip aanmaken', `Dit formulier toont een bestaand schip. Ga naar <b>Vessel Control</b> en druk op <b>Create</b>; dan vult de extensie <b>${esc(task.name)}</b> in.`);
+            return;
+        }
+        session.set(VESSEL_TAB, task.id);
+        bar('Schip aanmaken', `${esc(task.name)} wordt ingevuld…`);
+        const r = [];
+        r.push(await setText('P579_NAME', String(task.name).toUpperCase()));
+        if (task.callSign) r.push(await setText('P579_CALLSIGN', task.callSign));
+        if (task.imo) r.push(await setText('P579_IMO', task.imo));
+        if (task.flag) r.push(await setSelect('P579_COUNTRY_SEQ', o => optionCode(o) === codeOf(task.flag), 'nationaliteit'));
+        if (String($('P579_NAME').value || '').trim().toUpperCase() !== String(task.name).toUpperCase()) {
+            task.state = 'failed';
+            task.error = 'De naam kon niet worden ingevuld';
+            await store.set(VESSEL_KEY, task);
+            bar('Schip aanmaken', 'De naam kon niet worden ingevuld. Vul het schip zelf in.');
+            return;
+        }
+        task.state = 'submitted';
+        await store.set(VESSEL_KEY, task);
+        bar('Schip aanmaken', `${esc(task.name)} wordt aangemaakt…`);
+        await sleep(400);
+        createBtn.click();
+    }
+
+    /* The shipment tab waits for the vessel tab. */
+    try {
+        chrome.storage.onChanged.addListener(async (changes, area) => {
+            if (area !== 'local' || !changes[VESSEL_KEY] || !onP890()) return;
+            const task = changes[VESSEL_KEY].newValue;
+            const plan = await store.get(PLAN_KEY);
+            if (!task || !plan || task.planId !== plan.id || session.get(CLAIM) !== plan.id) return;
+            if (task.state === 'created') {
+                plan.results = plan.results || {};
+                delete plan.results.P890_VESSEL_SEQ;
+                await savePlan(plan);
+                bar('Shipment inlezen', 'Schip aangemaakt; het wordt nu gekozen…');
+                await sleep(800);
+                resume();
+            } else if (task.state === 'failed') {
+                askForVessel(plan);
+            }
+        });
+    } catch (e) { log('storage events unavailable'); }
+
+    /* ======================================================================
+       BOOT
+       ====================================================================== */
+    loadLearned();
+    let p579Done = false;
+    function boot() {
+        try {
+            if (teButton()) placeButton();
+            if (onP890()) runP890();
+            if (!p579Done && (onP579() || session.get(VESSEL_TAB))) { p579Done = true; runP579(); }
+        } catch (e) { log('boot failed: ' + e.message); }
+    }
+    boot();
+    window.addEventListener('load', boot);
+    // APEX renders regions late; look again for the first 20 seconds.
+    let tries = 0;
+    const poll = setInterval(() => { boot(); if (++tries > 40) clearInterval(poll); }, 500);
+    try { new MutationObserver(() => { if (teButton() && !$('fsi-open')) placeButton(); }).observe(document.documentElement, { childList: true, subtree: true }); }
+    catch (e) { /* no observer: the poll above still places the button */ }
+})();

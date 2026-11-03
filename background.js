@@ -5,7 +5,7 @@
    reports, and asks the shared project every few hours which version everyone
    should be on - see checkLatestVersion below. */
 
-importScripts('ui/supabase.js', 'ui/version.js', 'ui/gemini.js');
+importScripts('ui/supabase.js', 'ui/version.js', 'ui/shipment-tasks.js', 'ui/gemini.js');
 
 const SETTINGS_DEFAULTS = {
   maps: null,          // filled in by the content script's learn mode
@@ -115,15 +115,32 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
     return true;
   }
+  /* "Shipment inlezen" (P605): the shipping documents, and the vessel looked
+     up on Google. Asked for by hand, so only the key is needed - the switch
+     under Instellingen > Gemini is about invoices reading along. */
+  if (msg && (msg.type === 'geminiShipment' || msg.type === 'geminiVessel')) {
+    geminiSettings(false)
+      .then(settings => msg.type === 'geminiShipment'
+        ? FitonGemini.readShipment(settings, msg.doc || {})
+        : FitonGemini.lookupVessel(settings, msg.query || {}))
+      .then(data => sendResponse({ ok: true, data }))
+      .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
+    return true;
+  }
 });
 
-async function geminiRead(doc) {
+async function geminiSettings(mustBeOn) {
   const stored = await chrome.storage.local.get(FitonGemini.STORAGE_KEY);
   const settings = stored[FitonGemini.STORAGE_KEY] || {};
-  if (!settings.enabled) throw new Error('Gemini staat uit');
+  if (mustBeOn && !settings.enabled) throw new Error('Gemini staat uit');
+  if (!settings.apiKey) throw new Error('Geen Gemini API-sleutel: vul die in onder Instellingen → Gemini');
   const allowed = await chrome.permissions.contains({ origins: [FitonGemini.ORIGIN] });
   if (!allowed) throw new Error('Geen toegang tot Gemini: sla de Gemini-instellingen opnieuw op en sta de toegang toe');
-  return FitonGemini.readDocument(settings, doc || {});
+  return settings;
+}
+
+async function geminiRead(doc) {
+  return FitonGemini.readDocument(await geminiSettings(true), doc || {});
 }
 
 const QUEUE_KEY = 'reportQueue';
