@@ -1,5 +1,26 @@
 # Wat er veranderd is
 
+## 9.70.0
+
+**Een verkeerd geleerde code vergeten.** In het controlescherm staat bij
+client, consignee, notify, carrier en unload nu *geleerd voor … ·
+**vergeten***. Klik je op **vergeten**, dan:
+
+- gebruikt de extensie die code niet meer voor die naam,
+- staat in elk veld dat de code van die naam kreeg weer de naam van de B/L.
+
+Bij de volgende **Aanmaken** zoekt de extensie in FitOn op de naam, of op de
+code (KUHNDOR).
+
+**Waarom KUEHNE + HEITZ op KUEHROT kwam.** Zocht de extensie op *KUEHNE* en
+gaf FitOn één rij (KUEHROT, een andere Kuehne), dan werd die genomen, ook
+al klopte alleen het eerste woord. Daarna werd hij ook nog geleerd. Nu:
+
+- Bij een naam van meer woorden is alleen het eerste woord nooit genoeg.
+  Een code met dezelfde beginletters alleen (KUEH…) ook niet.
+- Alleen een duidelijke treffer wordt onthouden: de code (KUHNDOR) of de
+  volledige naam.
+
 ## 9.69.0
 
 **Backup voor grote documenten: zelf via Gemini of Copilot.** Een pakket dat

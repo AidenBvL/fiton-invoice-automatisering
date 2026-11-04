@@ -389,6 +389,12 @@
     let LEARNED = { relation: {}, terminal: {}, unload: {} };
     const loadLearned = async () => { const l = await store.get(LEARN_KEY); if (l) LEARNED = Object.assign(LEARNED, l); };
     const learnedCode = (kind, name) => (name ? (LEARNED[kind] || {})[norm(name)] || '' : '');
+    async function forgetLearned(kind, name) {
+        await loadLearned();
+        if (LEARNED[kind]) delete LEARNED[kind][norm(name)];
+        await store.set(LEARN_KEY, LEARNED);
+        log(`forgot ${kind}: ${name}`);
+    }
     async function learn(kind, name, display) {
         const d = String(display || '').trim();
         if (!name || !d || d === '-') return;
@@ -833,7 +839,7 @@
         const field = f => {
             const v = form[f.key] == null ? '' : form[f.key];
             const learnedHint = f.name && form._names[f.name] && form[f.key] !== form._names[f.name]
-                ? `geleerd voor ${esc(form._names[f.name])}` : '';
+                ? `geleerd voor ${esc(form._names[f.name])} · <a href="#" data-forget="${f.key}" title="Deze code niet meer gebruiken voor deze naam">vergeten</a>` : '';
             const hint = learnedHint || f.hint || '';
             let input;
             if (f.type === 'select') {
@@ -877,6 +883,29 @@
                     if (!bad) showInput(inp, form[inp.dataset.k]);
                 }
             });
+        });
+
+        /* "vergeten": the code learned for this name is dropped, and every field
+           that got it from that name shows the name again. */
+        body.querySelectorAll('[data-forget]').forEach(a => {
+            a.onclick = async e => {
+                e.preventDefault();
+                const f = FIELDS.find(x => x.key === a.dataset.forget);
+                const name = f && form._names[f.name];
+                if (!name) return;
+                const kind = f.name === 'unload' ? 'unload' : 'relation';
+                const code = learnedCode(kind, name);
+                if (!confirm(`${code || 'De code'} niet meer gebruiken voor ${name}?`)) return;
+                await forgetLearned(kind, name);
+                FIELDS.filter(x => x.name && norm(form._names[x.name]) === norm(name) && (!code || form[x.key] === code)).forEach(x => {
+                    form[x.key] = name;
+                    REVIEW.dirty.add(x.key);
+                    const inp = body.querySelector(`[data-k="${x.key}"]`);
+                    if (inp) inp.value = name;
+                    const h = body.querySelector(`[data-f="${x.key}"] .fsi-hint`);
+                    if (h) h.textContent = 'vergeten: in FitOn wordt op de naam gezocht';
+                });
+            };
         });
 
         const pasteGo = body.querySelector('[data-paste-go]');
@@ -1590,7 +1619,7 @@
             if (!closed) { closeLov(dlg); return { status: 'error', note: 'rij kon niet worden gekozen' }; }
             await ajaxIdle(6000);
             const changed = !hidden || hidden.value !== before || (spec.same && spec.same(shownValue()));
-            return changed ? { status: 'set', display: shownValue() } : { status: 'error', note: 'waarde bleef hetzelfde' };
+            return changed ? { status: 'set', display: shownValue(), strength: spec.score(hit) } : { status: 'error', note: 'waarde bleef hetzelfde' };
         }
         const debug = lovDiag(input, id, lovDialog(input));
         log('LOV gave no answer', debug);
@@ -1652,9 +1681,10 @@
                     const t = fold(r.text);
                     if (r.cells.some(c => fold(c) === n || fold(c) === core)) return 3;
                     if (t.includes(n) || t.includes(core) || (words.length > 1 && words.every(w => t.includes(w)))) return 2;
-                    if (words[0] && t.includes(words[0])) return 1;
-                    // a lone code row with the right first letters (EVERAMS when Rotterdam was expected): weak
-                    return prefixed(r) ? 1 : 0;
+                    /* The first word alone is not this party: KUEHNE is also Kuehne + Nagel
+                       (KUEHROT). Only a one-word name may match on it, and only as the one row.
+                       A code with the right first letters alone (KUEH...) is never enough. */
+                    return words.length === 1 && t.includes(words[0]) ? 1 : 0;
                 } };
         },
         /* A discharge terminal as FitOn names it: "ECT Delta Marine Terminal"
@@ -1737,7 +1767,9 @@
             const near = sp.near ? sp.near(rows) : [];
             return { status: 'notfound', note: near.length ? `geen keuze voor ${label}; wel ${near.join(', ')}` : `geen keuze voor ${label}` };
         }
-        return setSelect(id, o => o === hit.node, label);
+        const res = await setSelect(id, o => o === hit.node, label);
+        res.strength = sp.score(hit);
+        return res;
     }
     async function setRadio(id, value) {
         const radios = [...document.querySelectorAll(`input[type="radio"][name="${id}"]`)];
@@ -1893,7 +1925,8 @@
             plan.results[t.id] = res;
             if (res.status === 'set' || res.status === 'same') {
                 mark(t.id, true);
-                if (t.learn && res.status === 'set' && t.kind === 'lov' && !/^[A-Z0-9][A-Z0-9._&-]{1,14}$/.test(String(v[t.learn[1]] || '')))
+                // Only a clear match is remembered; a weak one (the only row) is used this once.
+                if (t.learn && res.status === 'set' && t.kind === 'lov' && !(res.strength < 2) && !/^[A-Z0-9][A-Z0-9._&-]{1,14}$/.test(String(v[t.learn[1]] || '')))
                     await learn(t.learn[0], (v._names || {})[t.learn[1]] || v[t.learn[1]], res.display);
             } else {
                 mark(t.id, false);
