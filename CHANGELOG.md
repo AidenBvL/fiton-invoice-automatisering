@@ -1,5 +1,21 @@
 # Wat er veranderd is
 
+## 9.67.0
+
+**"Lezen lukte niet: A listener indicated an asynchronous response…"** Bij een
+groot documentenpakket (19 pagina's, 3,5 MB) stopte het lezen halverwege.
+Chrome sluit de achtergrond van een extensie na 30 seconden zonder
+activiteit, ook als die nog op Gemini wacht. Het antwoord ging dan verloren.
+
+- **De extensie blijft wakker zolang Gemini bezig is**: elke 20 seconden een
+  kleine extensie-aanroep. Dat geldt voor het lezen van shipments, facturen,
+  de testknoppen en het versturen van rapporten.
+- **Meer tijd voor grote scans**: 90 seconden, plus 30 seconden per MB, tot
+  4 minuten. Een factuur houdt 90 seconden.
+- **Een begrijpelijke melding**: in plaats van Chrome's Engelse tekst zegt
+  het controlescherm wat er gebeurde en wat je kunt doen, met de knop
+  **Opnieuw lezen**.
+
 ## 9.66.0
 
 **Contractor op de FitOn-code: EVERROT, KUHNDOR.** Bij het aanmaken van een

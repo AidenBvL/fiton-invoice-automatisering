@@ -52,6 +52,23 @@ chrome.runtime.onStartup.addListener(() => {
   checkLatestVersion();
 });
 
+/* Chrome stops an idle service worker after 30 seconds, also while it waits
+   for Gemini (a scan of 9 pages easily takes longer) or for a free slot in the
+   per-minute budget. The page then gets "the message channel closed before a
+   response was received" and the reading is lost. An extension call every 20
+   seconds counts as activity, so the worker stays up while work is running. */
+let keepAliveCount = 0, keepAliveTimer = null;
+function keepAlive(promise) {
+  keepAliveCount++;
+  if (!keepAliveTimer) keepAliveTimer = setInterval(() => { chrome.runtime.getPlatformInfo(() => void chrome.runtime.lastError); }, 20000);
+  const done = () => {
+    keepAliveCount = Math.max(0, keepAliveCount - 1);
+    if (!keepAliveCount && keepAliveTimer) { clearInterval(keepAliveTimer); keepAliveTimer = null; }
+  };
+  promise.then(done, done);
+  return promise;
+}
+
 // Lets the popup force an update check instead of waiting for the 5-hour cycle.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'checkForUpdate') {
@@ -102,7 +119,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
      worker is not bound by the page's origin, so the dashboard does not have to
      allow every FitOn tab through CORS. */
   if (msg && msg.type === 'sendReport') {
-    sendReport(msg.report)
+    keepAlive(sendReport(msg.report))
       .then(result => sendResponse(result))
       .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
     return true;
@@ -110,7 +127,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   /* Gemini reads a document alongside the extension's own parser. The key
      stays here and on the settings page; the page only gets the reading. */
   if (msg && (msg.type === 'geminiRead' || msg.type === 'geminiReadOffer')) {
-    geminiRead(msg.doc, msg.type === 'geminiReadOffer')
+    keepAlive(geminiRead(msg.doc, msg.type === 'geminiReadOffer'))
       .then(data => sendResponse({ ok: true, data }))
       .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
     return true;
@@ -118,10 +135,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   /* The test buttons on the settings page, with the settings as typed (not
      yet saved), through the same budget as everything else. */
   if (msg && msg.type === 'geminiTest') {
-    geminiSettings(false, msg.settings || {})
+    keepAlive(geminiSettings(false, msg.settings || {})
       .then(settings => msg.what === 'search'
         ? FitonGemini.lookupVessel(settings, msg.query || {})
-        : FitonGemini.readDocument(settings, msg.doc || {}))
+        : FitonGemini.readDocument(settings, msg.doc || {})))
       .then(data => sendResponse({ ok: true, data }))
       .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
     return true;
@@ -131,18 +148,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
      under Instellingen > Gemini is about invoices reading along. */
   // Vessel data pasted from a page the person opened: read as text, no search.
   if (msg && msg.type === 'geminiVesselText') {
-    geminiSettings(false)
+    keepAlive(geminiSettings(false)
       .then(settings => FitonGemini.readDocument(settings, { text: String(msg.text || '').slice(0, 60000) },
-        FitonShipmentTasks.pasteTask(msg.query || {})))
+        FitonShipmentTasks.pasteTask(msg.query || {}))))
       .then(data => sendResponse({ ok: true, data }))
       .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
     return true;
   }
   if (msg && (msg.type === 'geminiShipment' || msg.type === 'geminiVessel')) {
-    geminiSettings(false)
+    keepAlive(geminiSettings(false)
       .then(settings => msg.type === 'geminiShipment'
         ? FitonGemini.readShipment(settings, msg.doc || {})
-        : FitonGemini.lookupVessel(settings, msg.query || {}))
+        : FitonGemini.lookupVessel(settings, msg.query || {})))
       .then(data => sendResponse({ ok: true, data }))
       .catch(e => sendResponse({ ok: false, error: String(e.message || e) }));
     return true;
