@@ -59,6 +59,27 @@
     const fmtNum = v => (v === null || v === undefined ? '' : String(Math.round(Number(v) * 1000) / 1000));
     const iso = d => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
     const nlDate = d => (iso(d) ? d.split('-').reverse().join('-') : '');
+    /* A date typed in the review: dd-mm-jjjj (also with . or /), or jjjj-mm-dd.
+       '' when empty, null when it is not a real date. */
+    function fromNl(text) {
+        const t = String(text || '').trim();
+        if (!t) return '';
+        let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/), d = m ? [m[1], m[2], m[3]] : null;
+        if (!d && (m = t.match(/^(\d{1,2})[-./](\d{1,2})[-./](\d{4})$/))) d = [m[3], m[2], m[1]];
+        if (!d) return null;
+        const out = `${d[0]}-${d[1].padStart(2, '0')}-${d[2].padStart(2, '0')}`;
+        const real = new Date(out + 'T00:00:00Z');
+        return !isNaN(real) && real.toISOString().slice(0, 10) === out ? out : null;
+    }
+    /* Review inputs: a date field shows dd-mm-jjjj whatever the browser's
+       language, the form keeps jjjj-mm-dd. */
+    const isDateInput = inp => inp && inp.hasAttribute('data-date');
+    const readInput = inp => {
+        if (!isDateInput(inp)) return inp.value.trim();
+        const d = fromNl(inp.value);
+        return d === null ? inp.value.trim() : d;
+    };
+    const showInput = (inp, value) => { if (inp) inp.value = isDateInput(inp) ? (nlDate(value) || value || '') : value; };
     const today = () => new Date().toISOString().slice(0, 10);
     const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -309,6 +330,48 @@
         const words = core.split(' ').filter(w => w.length >= 3);
         return [...new Set([String(name || '').trim(), core, words.slice(0, 2).join(' '), words[0]].filter(t => t && t.length >= 3))];
     }
+    /* KUEHNE on a B/L is Kühne in FitOn: the German spelling without umlaut.
+       fold() makes both KUHNE, for comparing. */
+    const fold = s => norm(s).replace(/([A-Z])([AOU])E/g, '$1$2');
+    const UMLAUT = { AE: 'Ä', OE: 'Ö', UE: 'Ü' };
+    const umlauted = t => String(t || '').replace(/([B-DF-HJ-NPR-TV-Z])(AE|OE|UE)/gi, (m, c, v) => c + (v === v.toUpperCase() ? UMLAUT[v.toUpperCase()] : UMLAUT[v.toUpperCase()].toLowerCase()));
+    /* FitOn relation codes: the first 4 letters of the name and the first 3 of
+       the city - EVERGREEN in Rotterdam is EVERROT, KÜHNE + HEITZ in Dordrecht
+       KUHNDOR. The new-shipment page lists contractors by that code only. */
+    /* KUEHNE may be KUHN (Kühne) or KUEH, MAERSK MAER or MARS: both are
+       tried, only one that is in the list is taken. */
+    const codePrefixes = name => {
+        const n = String(name || '').replace(/^\s*THE\s+/i, '');
+        return [...new Set([norm(n), fold(n)].map(x => x.replace(/[^A-Z0-9]/g, '').slice(0, 4)))].filter(x => x.length === 4);
+    };
+    const cityCode = city => fold(city).replace(/[^A-Z]/g, '').slice(0, 3);
+    function relationCodes(name, city) {
+        const b = cityCode(city);
+        return b.length === 3 ? codePrefixes(name).map(a => a + b) : [];
+    }
+    /* The city in an address: the word after the postcode
+       ("WILGENBOS 20 3311JX DORDRECHT THE NETHERLANDS" -> DORDRECHT). */
+    function addressCity(address) {
+        const t = norm(address);
+        const m = t.match(/\b(?:[A-Z]{1,2} )?\d{4,5}(?: ?[A-Z]{2}\b)? ([A-Z]{3,}(?: AAN DEN IJSSEL| AAN ZEE)?)/);
+        return m ? m[1] : '';
+    }
+
+    /* What to type in a relation list, best first: the name, its core, the
+       umlaut spelling (KÜHNE + HEITZ) and a word that needs no umlaut (HEITZ). */
+    function relationTerms(name) {
+        const base = nameTerms(name);
+        const core = base[1] || norm(name);
+        const words = core.split(' ').filter(w => w.length >= 4);
+        const ambiguous = w => /[B-DF-HJ-NPR-TV-Z](AE|OE|UE)/.test(w);
+        const extra = [];
+        if (ambiguous(core)) {
+            extra.push(umlauted(String(name || '').trim()), umlauted(core), umlauted(words[0] || ''));
+            const plain = words.filter(w => !ambiguous(w)).sort((a, b) => b.length - a.length)[0];
+            if (plain) extra.push(plain);
+        }
+        return [...new Set([...base.slice(0, 2), ...extra, ...base.slice(2)].filter(t => t && t.length >= 3))].slice(0, 6);
+    }
 
     let LEARNED = { relation: {}, terminal: {}, unload: {} };
     const loadLearned = async () => { const l = await store.get(LEARN_KEY); if (l) LEARNED = Object.assign(LEARNED, l); };
@@ -558,8 +621,19 @@
         const scac = String((r.carrier && r.carrier.scac) || scacFor(carrierName) || '').toUpperCase();
         const mbl = withScac(r.billOfLading && r.billOfLading.number, scac);
         const port = p => (p && (p.unlocode || p.name)) || '';
+        // UN/LOCODE -> name as printed, so a list that shows QINGDAO but not CNTAO still finds it
+        const portNames = {};
+        [r.portOfLoading, r.portOfDischarge, r.transhipmentPort, r.placeOfReceipt, r.placeOfDelivery].forEach(p => {
+            if (p && p.unlocode && p.name) portNames[String(p.unlocode).replace(/\s+/g, '').toUpperCase()] = String(p.name).split(',')[0].trim();
+        });
         const consignee = (r.consignee && r.consignee.name) || '';
         const notify = (r.notifyParty && r.notifyParty.name) || consignee;
+        // name -> city, for the FitOn code (KUHN + DOR). The line's local office sits at the port of discharge.
+        const cities = {};
+        const podCity = String((r.portOfDischarge && r.portOfDischarge.name) || '').split(',')[0].trim();
+        if (carrierName && podCity) cities[fold(carrierName)] = podCity;
+        if (consignee) cities[fold(consignee)] = addressCity(r.consignee.address);
+        if (r.notifyParty && r.notifyParty.name) cities[fold(notify)] = addressCity(r.notifyParty.address);
         const dest = r.placeOfDestination || {};
         const seal = c0.sealHealthCertificate || c0.sealBillOfLading || '';
         return {
@@ -601,6 +675,8 @@
             origin: String((r.goods && r.goods.countryOfOrigin) || '').toUpperCase().slice(0, 2),
             // what the documents call them, for learning the FitOn codes
             _names: { carrier: carrierName, client: consignee, consignee, notify, unload: dest.name || '' },
+            _ports: portNames,
+            _cities: cities,
             _sealFrom: c0.sealHealthCertificate ? 'health certificate' : c0.sealBillOfLading ? 'bill of lading' : ''
         };
     }
@@ -641,7 +717,7 @@
         { sec: 'Lading', key: 'gross', label: 'Weight (bruto kg)' },
         { sec: 'Lading', key: 'net', label: 'Nett Weight (kg)' },
         { sec: 'Lading', key: 'volume', label: 'Volume (cbm)' },
-        { sec: 'Lading', key: 'hsCode', label: 'HS-code (Customs Article)' },
+        { sec: 'Lading', key: 'hsCode', label: 'HS-code', hint: 'ter info: Customs Article wordt niet ingevuld' },
         { sec: 'Lading', key: 'origin', label: 'Country of Origin (ISO)' },
         { sec: 'Lading', key: 'marks', label: 'Marks and Numbers' },
         { sec: 'Lading', key: 'description', label: 'Goods Description', type: 'textarea', wide: true }
@@ -665,7 +741,9 @@
             } else if (f.type === 'textarea') {
                 input = `<textarea data-k="${f.key}" rows="2">${esc(v)}</textarea>`;
             } else {
-                input = `<input data-k="${f.key}" type="${f.type === 'date' ? 'date' : 'text'}" value="${esc(v)}">`;
+                input = f.type === 'date'
+                    ? `<input data-k="${f.key}" data-date type="text" inputmode="numeric" placeholder="dd-mm-jjjj" value="${esc(nlDate(v) || v)}">`
+                    : `<input data-k="${f.key}" type="text" value="${esc(v)}">`;
             }
             return `<div class="fsi-f${f.wide ? ' wide' : ''}" data-f="${f.key}"><label>${esc(f.label)}<span data-tag></span></label>${input}
                 ${hint ? `<div class="fsi-hint">${hint}</div>` : '<div class="fsi-hint" data-hint></div>'}</div>`;
@@ -675,21 +753,36 @@
             <div data-checks>${checksHtml(reading, form)}</div>
             <div class="fsi-msg info" data-vessel><div class="fsi-busy" style="padding:0"><div class="fsi-spin"></div>
               <div>Schip opzoeken via Google: IMO, callsign, vertrek, aankomst en terminal…</div></div></div>
-            <details class="fsi-msg info" data-pastebox><summary style="cursor:pointer"><b>Scheepsgegevens plakken</b> — van MarineTraffic, VesselFinder of het vaarschema van de rederij</summary>
+            <details class="fsi-msg info" data-pastebox><summary style="cursor:pointer"><b>Scheepsgegevens plakken</b> — van MarineTraffic, VesselFinder, het vaarschema van de rederij of een AI-assistent</summary>
               <div style="margin-top:6px">Open de pagina van het schip, selecteer alles (Ctrl+A), kopieer (Ctrl+C) en plak het hier (Ctrl+V).
                 IMO, callsign, vlag, ETA en terminal worden eruit gehaald.</div>
-              <div class="fsi-f" style="margin-top:6px"><textarea data-paste rows="4" placeholder="Plak hier de tekst van de pagina"></textarea></div>
+              <div style="margin-top:6px">Of laat een AI-assistent (ChatGPT, Claude, de Gemini-app) het opzoeken:
+                <button type="button" class="fsi-btn fsi-btn-sm" data-ask-copy>Vraag kopiëren</button>, plak die daar, en plak het antwoord
+                (<i>Vessel: … IMO: … ETA …</i>) hier. Dat antwoord wordt zonder Gemini-aanvraag gelezen, ook voyage en ETD.
+                <span data-ask-msg></span></div>
+              <div class="fsi-f" style="margin-top:6px"><textarea data-paste rows="4" placeholder="Plak hier de tekst van de pagina, of het antwoord van de AI-assistent"></textarea></div>
               <div style="margin-top:6px"><button type="button" class="fsi-btn fsi-btn-sm fsi-btn-hot" data-paste-go>Overnemen</button> <span data-paste-msg></span></div>
             </details>
             ${sections.map(s => `<div class="fsi-sec"><h4>${esc(s)}</h4><div class="fsi-grid">
                 ${FIELDS.filter(f => f.sec === s).map(field).join('')}</div></div>`).join('')}`;
         body.querySelectorAll('[data-k]').forEach(inp => {
-            inp.addEventListener('input', () => { form[inp.dataset.k] = inp.value; REVIEW.dirty.add(inp.dataset.k); });
-            inp.addEventListener('change', () => { form[inp.dataset.k] = inp.value; REVIEW.dirty.add(inp.dataset.k); });
+            inp.addEventListener('input', () => { form[inp.dataset.k] = readInput(inp); REVIEW.dirty.add(inp.dataset.k); });
+            inp.addEventListener('change', () => {
+                form[inp.dataset.k] = readInput(inp);
+                REVIEW.dirty.add(inp.dataset.k);
+                if (isDateInput(inp)) {
+                    const bad = fromNl(inp.value) === null;
+                    inp.style.borderColor = bad ? '#b91c1c' : '';
+                    inp.title = bad ? 'Geen datum: schrijf dd-mm-jjjj' : '';
+                    if (!bad) showInput(inp, form[inp.dataset.k]);
+                }
+            });
         });
 
         const pasteGo = body.querySelector('[data-paste-go]');
         if (pasteGo) pasteGo.onclick = () => pasteVessel(reading, form, body.querySelector('[data-paste]').value);
+        const askCopy = body.querySelector('[data-ask-copy]');
+        if (askCopy) askCopy.onclick = () => copyVesselQuestion(reading, form);
 
         const foot = modal.querySelector('.fsi-foot');
         foot.innerHTML = `<span class="fsi-note">Na <b>Aanmaken</b> drukt de extensie op Create [TE], vult P890 in, drukt op Create en vult daarna de rest.
@@ -837,8 +930,7 @@
             if (blank(value) || REVIEW.dirty.has(key)) return;
             if (!blank(form[key]) && key !== 'eta' && key !== 'terminal') return;   // the documents win
             form[key] = value;
-            const inp = modal.querySelector(`[data-k="${key}"]`);
-            if (inp) inp.value = value;
+            showInput(modal.querySelector(`[data-k="${key}"]`), value);
             const f = modal.querySelector(`[data-f="${key}"]`);
             if (f) {
                 f.classList.add('ai');
@@ -886,17 +978,227 @@
        reading of it. */
     function localVesselFacts(text) {
         const t = String(text || '');
-        const imo = (t.match(/\bIMO\b[^0-9]{0,20}(\d{7})\b/i) || [])[1] || '';
-        const mmsi = (t.match(/\bMMSI\b[^0-9]{0,20}(\d{9})\b/i) || [])[1] || '';
-        const callSign = ((t.match(/call\s*-?\s*sign\b[^A-Z0-9]{0,20}([A-Z0-9]{3,9})\b/i) || [])[1] || '').toUpperCase();
+        const imo = (t.match(/\bIMO\b[^0-9\n]{0,20}(\d{7})\b/i) || [])[1] || '';
+        const mmsi = (t.match(/\bMMSI\b[^0-9\n]{0,20}(\d{9})\b/i) || [])[1] || '';
+        let callSign = ((t.match(/call\s*-?\s*sign\b[^A-Z0-9\n]{0,20}([A-Z0-9]{3,9})\b/i) || [])[1] || '').toUpperCase();
+        if (UNKNOWN.test(callSign) || /^(FLAG|VLAG|MMSI|IMO|TYPE)$/.test(callSign)) callSign = '';   // "onbekend", an empty line
         return { imo: imoValid(imo) ? imo : '', mmsi, callSign };
+    }
+
+    /* The answer of an AI assistant (or a person) in the fixed shape the
+       question below asks for: "Vessel: ...", "IMO: ...", "ETA Rotterdam:
+       2026-12-02 (estimated)", "Terminal Rotterdam: ...". Read here, line by
+       line, without a Gemini request. "onbekend" stays empty. null when the
+       text is not in that shape (a copied web page goes to Gemini). */
+    const UNKNOWN = /^(ONBEKEND|NIET BEKEND|UNKNOWN|N\.?\s?V\.?\s?T\.?|N\/?A|NULL|NONE|GEEN|-+|—|\?+)(?![A-Z0-9])/i;
+    const FLAGS = {
+        PANAMA: 'PA', LIBERIA: 'LR', 'MARSHALL ISLANDS': 'MH', MARSHALLEILANDEN: 'MH', 'HONG KONG': 'HK', HONGKONG: 'HK',
+        SINGAPORE: 'SG', SINGAPOER: 'SG', MALTA: 'MT', BAHAMAS: 'BS', 'BAHAMA S': 'BS', CYPRUS: 'CY', GREECE: 'GR', GRIEKENLAND: 'GR',
+        CHINA: 'CN', PORTUGAL: 'PT', MADEIRA: 'PT', DENMARK: 'DK', DENEMARKEN: 'DK', NETHERLANDS: 'NL', 'THE NETHERLANDS': 'NL',
+        NEDERLAND: 'NL', GERMANY: 'DE', DUITSLAND: 'DE', 'UNITED KINGDOM': 'GB', UK: 'GB', 'VERENIGD KONINKRIJK': 'GB',
+        'ISLE OF MAN': 'IM', NORWAY: 'NO', NOORWEGEN: 'NO', BELGIUM: 'BE', BELGIE: 'BE', FRANCE: 'FR', FRANKRIJK: 'FR',
+        ITALY: 'IT', ITALIE: 'IT', SPAIN: 'ES', SPANJE: 'ES', JAPAN: 'JP', 'SOUTH KOREA': 'KR', KOREA: 'KR', 'ZUID KOREA': 'KR',
+        TAIWAN: 'TW', 'ANTIGUA AND BARBUDA': 'AG', 'ANTIGUA BARBUDA': 'AG', 'ANTIGUA EN BARBUDA': 'AG', BERMUDA: 'BM',
+        GIBRALTAR: 'GI', 'CAYMAN ISLANDS': 'KY', BARBADOS: 'BB', BELIZE: 'BZ', 'SAINT VINCENT AND THE GRENADINES': 'VC',
+        'ST VINCENT AND THE GRENADINES': 'VC', 'SAINT VINCENT': 'VC', 'COOK ISLANDS': 'CK', PALAU: 'PW', VANUATU: 'VU', TOGO: 'TG',
+        COMOROS: 'KM', TANZANIA: 'TZ', 'SIERRA LEONE': 'SL', CAMEROON: 'CM', GABON: 'GA', INDIA: 'IN', INDONESIA: 'ID',
+        MALAYSIA: 'MY', MALEISIE: 'MY', VIETNAM: 'VN', 'VIET NAM': 'VN', THAILAND: 'TH', PHILIPPINES: 'PH', FILIPIJNEN: 'PH',
+        TURKEY: 'TR', TURKIYE: 'TR', TURKIJE: 'TR', RUSSIA: 'RU', RUSLAND: 'RU', 'UNITED STATES': 'US', USA: 'US',
+        SWEDEN: 'SE', ZWEDEN: 'SE', FINLAND: 'FI', IRELAND: 'IE', IERLAND: 'IE', LUXEMBOURG: 'LU', LUXEMBURG: 'LU'
+    };
+    function flagCode(v) {
+        const n = norm(String(v || '').replace(/\(.*?\)/g, ' '));
+        if (/^[A-Z]{2}$/.test(n)) return n;
+        const code = (String(v || '').match(/\(([A-Z]{2})\)/) || [])[1];
+        return FLAGS[n] || code || '';
+    }
+    function pastedDate(v) {
+        const s = String(v || '');
+        let m = s.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
+        let d = m ? [m[1], m[2], m[3]] : null;
+        if (!d && (m = s.match(/\b(\d{1,2})[-./](\d{1,2})[-./](\d{4})\b/))) d = [m[3], m[2], m[1]];
+        if (!d) return null;
+        const out = `${d[0]}-${d[1].padStart(2, '0')}-${d[2].padStart(2, '0')}`;
+        const t = new Date(out + 'T00:00:00Z');
+        if (isNaN(t) || t.toISOString().slice(0, 10) !== out) return null;
+        const actual = /\b(actual|actueel|werkelijk|daadwerkelijk|ATA|ATD|aangekomen|vertrokken|arrived|departed|sailed)\b/i.test(s)
+            && !/\b(estimated|verwacht|geschat|gepland|planned|expected)\b/i.test(s);
+        const estimated = /\b(estimated|verwacht|geschat|gepland|planned|expected)\b/i.test(s);
+        return { date: out, actual: actual ? true : estimated ? false : null };
+    }
+    const LABEL_AHEAD = /\s+(?=(?:IMO|MMSI|Call ?-?Sign|Flag|Vlag|Voyage|Reis|ETD|ETA|ATD|ATA|Vertrek|Aankomst|Terminal|Bronnen|Sources?)\b[^:\n]{0,40}:)/gi;
+    function structuredVesselFacts(text) {
+        const t = String(text || '');
+        // A copied web page is long and in its own words: Gemini reads that.
+        if (t.split(/\n/).filter(l => l.trim()).length > 30) return null;
+        let f = structuredLines(t.split(/\r?\n/));
+        // The whole answer on one line ("Vessel: X IMO: 1234567 MMSI: ..."): split before each label.
+        if (!f) f = structuredLines(t.replace(LABEL_AHEAD, '\n').split(/\n/));
+        return f;
+    }
+    function structuredLines(lines) {
+        const out = { port: {}, sources: [] };
+        let seen = 0;
+        lines.forEach(raw => {
+            const line = raw.replace(/[*_`#>]/g, '').replace(/^\s*[-•]\s*/, '');
+            const m = line.match(/^\s*([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 .,'()\/-]{0,60}?)\s*[:：]\s*(.*?)\s*$/);
+            if (!m || /^https?$/i.test(m[1])) return;
+            const label = m[1].trim(), value = m[2].replace(/^\(.*\)$/, '').trim();   // an unfilled "(JJJJ-MM-DD, ...)"
+            const empty = !value || UNKNOWN.test(value);
+            let k, port = '', g;
+            if (/^(vessel|vessel name|ship|schip|scheepsnaam|naam schip)$/i.test(label)) k = 'vessel';
+            else if (/^imo( ?(number|nummer|nr|no)\.?)?$/i.test(label)) k = 'imo';
+            else if (/^mmsi$/i.test(label)) k = 'mmsi';
+            else if (/^(call ?-?sign|roepletters|roepnaam)$/i.test(label)) k = 'callSign';
+            else if (/^(flag|flag state|vlag|vlaggenstaat|nationaliteit)$/i.test(label)) k = 'flag';
+            else if (/^(voyage|voyage ?(nr|no|number)\.?|reis|reisnummer)$/i.test(label)) k = 'voyage';
+            else if ((g = label.match(/^(etd|atd|vertrek|departure)\b\s*(.*)$/i))) { k = 'etd'; port = g[2]; }
+            else if ((g = label.match(/^(eta|ata|aankomst|arrival)\b\s*(.*)$/i))) { k = 'eta'; port = g[2]; }
+            else if ((g = label.match(/^((discharge |los)?terminal)\b\s*(.*)$/i))) { k = 'terminal'; port = g[3]; }
+            else if (/^(bronnen|bron|sources?)$/i.test(label)) { seen++; return; }
+            else return;
+            seen++;
+            if (!(k in out.port)) out.port[k] = port.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+            if (empty || out[k]) return;
+            if (k === 'etd' || k === 'eta') {
+                const d = pastedDate(value);
+                if (!d) out.badDate = true;            // a date this reader does not know: Gemini reads it
+                else if (/^(ATA|ATD)\b/i.test(label)) d.actual = true;
+                out[k] = d;
+            } else out[k] = value.replace(/\s+\((?:estimated|verwacht|actual)\)$/i, '').trim();
+        });
+        if (seen < 4 || out.badDate) return null;
+        out.sources = [...new Set((lines.join('\n').match(/https?:\/\/[^\s)<>"'\]]+/g) || []).map(u => u.replace(/[.,;]+$/, '')))];
+        const imoRaw = String(out.imo || '').replace(/\D/g, '');
+        const callSign = String(out.callSign || '').toUpperCase().replace(/\s+/g, '');
+        return {
+            vessel: out.vessel || '', imoRaw, imo: imoValid(imoRaw) ? imoRaw : '',
+            mmsi: /^\d{9}$/.test(String(out.mmsi || '').replace(/\s/g, '')) ? String(out.mmsi).replace(/\s/g, '') : '',
+            callSign: /^[A-Z0-9]{3,10}$/.test(callSign) ? callSign : '',
+            flagRaw: out.flag || '', flag: flagCode(out.flag),
+            voyage: out.voyage || '', etd: out.etd || null, eta: out.eta || null, terminal: out.terminal || '',
+            port: out.port, sources: out.sources
+        };
+    }
+    /* "Rotterdam" in a label against "ROTTERDAM NLRTM" from the documents. No port on either side: no objection. */
+    function samePort(label, ref) {
+        const a = norm(label), b = norm(ref);
+        if (!a || !b) return true;
+        if (b.includes(a) || a.includes(b)) return true;
+        const bw = b.split(' ');
+        return a.split(' ').some(w => w.length >= 4 && bw.includes(w));
+    }
+    const sameShip = (a, b) => !a || !b || norm(a) === norm(b) || norm(a).includes(norm(b)) || norm(b).includes(norm(a));
+
+    /* The question for an AI assistant, for this shipment, asking for the
+       shape structuredVesselFacts reads. */
+    function vesselQuestion(reading, form) {
+        const title = s => String(s || '').toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (x, a, b) => a + b.toUpperCase());
+        const port = p => {
+            p = p || {};
+            const name = title(String(p.name || '').split(',')[0].trim());
+            return { name: name || String(p.unlocode || '').toUpperCase(), code: String(p.unlocode || '').toUpperCase() };
+        };
+        const pol = port(reading.portOfLoading), pod = port(reading.portOfDischarge);
+        const polName = pol.name || 'laadhaven', podName = pod.name || 'loshaven';
+        const carrier = (reading.carrier && reading.carrier.name) || '';
+        const rotterdam = /RTM|ROTTERDAM/i.test(pod.code + ' ' + pod.name);
+        return [
+            `Zoek de actuele gegevens op van het containerschip ${form.vessel}${carrier ? ` (${carrier})` : ''}${form.voyage ? `, voyage ${form.voyage}` : ''},`
+                + ` voor de reis van ${polName}${pol.code && pol.code !== polName ? ` (${pol.code})` : ''} naar ${podName}${pod.code && pod.code !== podName ? ` (${pod.code})` : ''}.`,
+            '',
+            `Gebruik betrouwbare bronnen: de vessel tracking en het vaarschema van ${carrier || 'de rederij'}, VesselFinder of MarineTraffic,`
+                + ` ${rotterdam ? 'de Port of Rotterdam' : `de havenautoriteit van ${podName}`}, of het vessel schedule van de terminal.`,
+            '',
+            'Geef alleen wat een bron echt vermeldt. Weet je iets niet zeker, schrijf dan "onbekend". Schat of bereken niets zelf, ook niet de ETA uit de vaartijd.',
+            '',
+            'Antwoord precies in dit formaat, zonder verdere tekst ervoor:',
+            '',
+            `Vessel: ${form.vessel}`,
+            'IMO:',
+            'MMSI:',
+            'Call Sign:',
+            'Flag:',
+            'Voyage:',
+            `ETD ${polName}: (JJJJ-MM-DD, en of het actual of estimated is)`,
+            `ETA ${podName}: (JJJJ-MM-DD, en of het actual of estimated is)`,
+            `Terminal ${podName}: (de terminal waar het schip gaat lossen${rotterdam ? ', bijvoorbeeld Euromax, ECT Delta, APM Terminals Maasvlakte II of Rotterdam World Gateway' : ''})`,
+            'Bronnen: (de links die je hebt gebruikt, met de datum van de informatie)'
+        ].join('\n');
+    }
+    async function copyVesselQuestion(reading, form) {
+        const msg = modal && modal.querySelector('[data-ask-msg]');
+        const q = vesselQuestion(reading, form);
+        try {
+            await navigator.clipboard.writeText(q);
+            if (msg) { msg.textContent = 'Gekopieerd.'; msg.style.color = '#15803d'; }
+        } catch (e) {
+            // No clipboard (permission, page not focused): show it to copy by hand.
+            if (msg) msg.innerHTML = `<textarea readonly rows="6" style="width:100%;margin-top:4px">${esc(q)}</textarea>`;
+            const ta = msg && msg.querySelector('textarea');
+            if (ta) { ta.focus(); ta.select(); }
+        }
+    }
+
+    async function pasteStructured(reading, form, q, f, say) {
+        if (!sameShip(f.vessel, form.vessel)) {
+            say(`Het antwoord gaat over <b>${esc(f.vessel)}</b>, niet over ${esc(form.vessel)}. Niets overgenomen.`, 'err');
+            return;
+        }
+        const got = [], notes = [];
+        const when = d => nlDate(d.date) + (d.actual === true ? ' (actual)' : d.actual === false ? ' (verwacht)' : '');
+        if (putField(form, 'imo', f.imo, 'geplakt', 'controlegetal klopt')) got.push('IMO ' + f.imo);
+        else if (f.imoRaw) notes.push(`IMO ${f.imoRaw} heeft een verkeerd controlegetal — niet overgenomen`);
+        if (putField(form, 'callSign', f.callSign, 'geplakt')) got.push('callsign ' + f.callSign);
+        if (putField(form, 'flag', f.flag, 'geplakt', f.flagRaw && f.flagRaw !== f.flag ? f.flagRaw : '')) got.push('vlag ' + f.flag);
+        else if (f.flagRaw) notes.push(`vlag "${f.flagRaw}" niet herkend — vul de ISO-code zelf in`);
+        if (f.voyage) {
+            if (blank(form.voyage)) { if (putField(form, 'voyage', f.voyage, 'geplakt')) got.push('voyage ' + f.voyage); }
+            else if (norm(form.voyage) !== norm(f.voyage)) notes.push(`voyage ${f.voyage} in het antwoord, ${form.voyage} van de documenten aangehouden`);
+        }
+        const pol = q.pol || '', pod = q.pod || '';
+        let dep = null, arr = null;
+        if (f.etd && iso(f.etd.date)) {
+            if (!samePort(f.port.etd, pol)) notes.push(`de ETD is voor ${f.port.etd}, niet voor ${pol} — niet overgenomen`);
+            else {
+                dep = f.etd;
+                if (blank(form.etd)) {
+                    if (putField(form, 'etd', f.etd.date, 'geplakt', f.etd.actual ? 'vertrokken (actual)' : 'verwacht')) got.push('ETD ' + when(f.etd));
+                } else if (form.etd !== f.etd.date) notes.push(`ETD ${when(f.etd)} in het antwoord; op de B/L staat ${nlDate(form.etd)}, die is aangehouden`);
+            }
+        }
+        if (f.eta && iso(f.eta.date)) {
+            if (!samePort(f.port.eta, pod)) notes.push(`de ETA is voor ${f.port.eta}, niet voor de loshaven ${pod} — niet overgenomen`);
+            else {
+                arr = { date: f.eta.date, actual: f.eta.actual, terminal: null };
+                if (putField(form, 'eta', f.eta.date, 'geplakt', f.eta.actual ? 'aangekomen (actual)' : 'verwacht')) got.push('ETA ' + when(f.eta));
+                if (form.etd && f.eta.date < form.etd) notes.push('let op: de ETA ligt vóór de ETD');
+            }
+        }
+        if (f.terminal) {
+            if (!samePort(f.port.terminal, pod)) notes.push(`de terminal is in ${f.port.terminal}, niet in de loshaven — niet overgenomen`);
+            else {
+                arr = Object.assign(arr || { date: null, actual: null }, { terminal: f.terminal });
+                if (putField(form, 'terminal', learnedCode('terminal', f.terminal) || f.terminal, 'geplakt')) got.push('terminal ' + f.terminal);
+            }
+        }
+        // Remembered like a lookup, so the next container on this ship needs nothing.
+        if (f.imo || dep || arr) {
+            const sources = f.sources.length
+                ? f.sources.map(u => ({ title: u.replace(/^https?:\/\/(www\.)?/, '').split('/')[0], uri: u }))
+                : [{ title: 'geplakt', uri: '' }];
+            await rememberVessel(form, q, { imo: f.imo, callSign: f.callSign || null, flag: f.flag || null, mmsi: f.mmsi || null,
+                departure: dep, arrival: arr, _sources: sources }).catch(() => {});
+        }
+        const extra = notes.length ? '<br><span style="color:#b45309">' + notes.map(esc).join('<br>') + '</span>' : '';
+        if (!got.length) say('Niets bruikbaars gevonden in het antwoord (alles "onbekend"?).' + extra, 'err');
+        else say('Overgenomen, zonder Gemini-aanvraag: ' + got.map(esc).join(', ') + '.' + extra, 'ok');
     }
     function putField(form, key, value, tag, hint) {
         if (blank(value) || !modal) return false;
         form[key] = value;
         if (REVIEW) REVIEW.dirty.add(key);
-        const inp = modal.querySelector(`[data-k="${key}"]`);
-        if (inp) inp.value = value;
+        showInput(modal.querySelector(`[data-k="${key}"]`), value);
         const f = modal.querySelector(`[data-f="${key}"]`);
         if (f) {
             f.classList.add('ai');
@@ -913,12 +1215,14 @@
             if (m) { m.innerHTML = html; m.style.color = tone === 'err' ? '#b91c1c' : tone === 'ok' ? '#15803d' : ''; }
         };
         if (String(text || '').trim().length < 20) { say('Plak eerst de tekst van de pagina.', 'err'); return; }
-        const local = localVesselFacts(text);
         const q = {
             vessel: form.vessel, voyage: form.voyage,
             pol: reading.portOfLoading && [reading.portOfLoading.name, reading.portOfLoading.unlocode].filter(Boolean).join(' '),
             pod: reading.portOfDischarge && [reading.portOfDischarge.name, reading.portOfDischarge.unlocode].filter(Boolean).join(' ')
         };
+        const structured = structuredVesselFacts(text);
+        if (structured) { await pasteStructured(reading, form, q, structured, say); return; }
+        const local = localVesselFacts(text);
         say('Bezig met lezen…');
         let ai = {};
         let aiError = '';
@@ -955,7 +1259,15 @@
     async function startPlan() {
         if (!REVIEW) return;
         const form = Object.assign({}, REVIEW.form);
-        modal.querySelectorAll('[data-k]').forEach(inp => { form[inp.dataset.k] = inp.value.trim(); });
+        const badDates = [];
+        modal.querySelectorAll('[data-k]').forEach(inp => {
+            form[inp.dataset.k] = readInput(inp);
+            if (isDateInput(inp) && fromNl(inp.value) === null) {
+                const f = FIELDS.find(x => x.key === inp.dataset.k);
+                badDates.push(`${f ? f.label : inp.dataset.k}: "${inp.value.trim()}"`);
+            }
+        });
+        if (badDates.length) { alert('Deze datum klopt niet (schrijf dd-mm-jjjj):\n' + badDates.join('\n')); return; }
         const te = teButton();
         if (!te) { alert('De knop Create [TE] staat niet meer op deze pagina.'); return; }
         const plan = { id: newId(), at: Date.now(), values: form, claim: null, createPressedAt: 0, done: false, vesselSkip: false, historyId: CURRENT_HISTORY };
@@ -1009,13 +1321,44 @@
     const savePlan = plan => store.set(PLAN_KEY, plan);
 
     /* --------------------------------------------------- popup lists (LOV) */
-    function lovDialog() {
-        const all = [...document.querySelectorAll('.a-PopupLOV-dialog, .ui-dialog')].filter(d => shown(d) && d.querySelector('input'));
+    /* A FitOn list is a dialog with a search box, or a dropdown under the
+       field (no box of its own). The field names it: aria-controls=
+       "PopupLov_890_P890_CONTRACT_RELATION_SEQ_dlg". */
+    function lovDialog(input) {
+        const ctl = input && input.getAttribute('aria-controls');
+        if (ctl) {
+            // The field's own list, never another one that happens to be open.
+            const el = document.getElementById(ctl);
+            const own = el && (el.closest('.ui-dialog') || el);
+            return own && shown(own) ? own : null;
+        }
+        const all = [...document.querySelectorAll('.a-PopupLOV-dialog, .ui-dialog')]
+            .filter(d => shown(d) && d.querySelector('input, table, [role="option"], li[data-id]'));
         return all[all.length - 1] || null;
+    }
+    const lovSearchBox = dlg => dlg.querySelector('input.a-PopupLOV-search, .a-PopupLOV-searchBar input, input[type="search"], input[type="text"]');
+    const lovMore = dlg => { const b = dlg.querySelector('.a-GV-loadMoreButton, .a-GV-loadMore button'); return b && shown(b) && !b.disabled ? b : null; };
+    async function openLov(input, id) {
+        const group = input.closest('.apex-item-group, .apex-item-wrapper, .t-Form-itemWrapper');
+        const opener = $(id + '_lov_btn') || (group && group.querySelector('button')) || input;
+        opener.click();
+        let dlg = await waitFor(() => lovDialog(input), 4000, 150);
+        if (!dlg) {
+            // A read-only field opens on Enter / arrow down as well.
+            input.focus();
+            ['keydown', 'keyup'].forEach(t => input.dispatchEvent(new KeyboardEvent(t, { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, altKey: true, bubbles: true })));
+            dlg = await waitFor(() => lovDialog(input), 3000, 150);
+        }
+        if (!dlg) return null;
+        // the empty choice ("-") is there before the rows have come in
+        await waitFor(() => lovSearchBox(dlg) || lovRows(dlg).some(r => /[A-Za-z]{3}/.test(r.text)), 6000, 150);
+        await ajaxIdle(4000);
+        return dlg;
     }
     function lovRows(dlg) {
         let rows = [...dlg.querySelectorAll('tr[data-id], li[data-id]')];
         if (!rows.length) rows = [...dlg.querySelectorAll('tbody tr')].filter(tr => tr.querySelector('td') && !tr.querySelector('th'));
+        if (!rows.length) rows = [...dlg.querySelectorAll('[role="option"], li[data-return]')];
         return rows.filter(shown).map(tr => {
             const cells = [...tr.querySelectorAll('td, .a-IconList-itemLabel, .a-PopupLOV-itemLabel')]
                 .map(c => (c.innerText || c.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -1030,7 +1373,7 @@
         else dlg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, which: 27, bubbles: true }));
     }
     async function lovSearch(dlg, term) {
-        const box = dlg.querySelector('input.a-PopupLOV-search, .a-PopupLOV-searchBar input, input[type="search"]');
+        const box = lovSearchBox(dlg);
         if (!box) return false;
         domSet(box, term);
         const go = dlg.querySelector('.a-PopupLOV-doSearch, button[aria-label="Search"]');
@@ -1060,29 +1403,42 @@
         const shownValue = () => String(input.value || '').trim();
         if (hidden && hidden.value && spec.same && spec.same(shownValue())) return { status: 'same', display: shownValue() };
         const tried = [];
+        const shut = async dlg => { closeLov(dlg); await waitFor(() => !lovDialog(input), 3000, 100); };
         for (const term of spec.terms.filter(Boolean)) {
-            if (lovDialog()) { closeLov(lovDialog()); await waitFor(() => !lovDialog(), 3000); }
-            const opener = $(id + '_lov_btn') || input;
-            opener.click();
-            const dlg = await waitFor(() => lovDialog(), 8000, 150);
-            if (!dlg) return { status: 'error', note: 'lijst ging niet open' };
-            await ajaxIdle(6000);
-            await lovSearch(dlg, term);
-            const rows = lovRows(dlg);
-            const hit = choose(rows, spec.score);
+            if (lovDialog(input)) await shut(lovDialog(input));
+            const dlg = await openLov(input, id);
+            if (!dlg) return { status: 'error', note: 'lijst ging niet open' + (tried.length ? ` (gezocht: ${tried.join('; ')})` : '') };
+            let rows, hit;
+            if (await lovSearch(dlg, term)) {
+                rows = lovRows(dlg);
+                hit = choose(rows, spec.score);
+            } else {
+                // A dropdown without a search box: look through its rows, Show More included.
+                for (let round = 0; round < 15; round++) {
+                    rows = lovRows(dlg);
+                    hit = choose(rows, spec.score);
+                    const more = !hit && lovMore(dlg);
+                    if (!more) break;
+                    const count = rows.length;
+                    more.click();
+                    if (!await waitFor(() => lovRows(dlg).length > count, 8000, 200)) break;
+                }
+            }
             if (!hit) {
-                tried.push(`"${term}": ${rows.length ? rows.slice(0, 4).map(r => r.cells[0]).join(', ') + (rows.length > 4 ? ' …' : '') : 'niets'}`);
-                closeLov(dlg);
-                await waitFor(() => !lovDialog(), 3000);
+                const near = spec.near ? spec.near(rows) : [];
+                tried.push(`"${term}": ${near.length ? 'wel ' + near.join(', ')
+                    : rows.length ? rows.slice(0, 4).map(r => r.cells[0]).join(', ') + (rows.length > 4 ? ' …' : '') : 'niets'}`);
+                await shut(dlg);
+                if (!lovSearchBox(dlg)) break;          // without a search box another term shows the same rows
                 continue;
             }
             const before = hidden ? hidden.value : '';
             const cell = hit.node.querySelector('td') || hit.node;
             ['mousedown', 'mouseup', 'click'].forEach(t => cell.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
-            let closed = await waitFor(() => !lovDialog(), 2000, 100);
+            let closed = await waitFor(() => !lovDialog(input), 2000, 100);
             if (!closed) {
                 hit.node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-                closed = await waitFor(() => !lovDialog(), 2000, 100);
+                closed = await waitFor(() => !lovDialog(input), 2000, 100);
             }
             if (!closed) { closeLov(dlg); return { status: 'error', note: 'rij kon niet worden gekozen' }; }
             await ajaxIdle(6000);
@@ -1098,26 +1454,49 @@
             return { terms: [name], same: d => norm(d) === n,
                 score: r => (r.cells.some(c => norm(c) === n) ? 3 : norm(r.text).includes(n) ? 1 : 0) };
         },
-        port(v) {
+        /* A port by UN/LOCODE (CNTAO) and by name (QINGDAO): the list may show
+           either. The code wins; the name counts when a row is called just that. */
+        port(v, name) {
             const code = String(v || '').replace(/\s+/g, '').toUpperCase();
-            if (/^[A-Z]{2}[A-Z0-9]{3}$/.test(code)) {
-                const re = new RegExp('\\b' + code + '\\b');
-                return { terms: [code], same: d => re.test(String(d).toUpperCase()), score: r => (re.test(r.text.toUpperCase()) ? 3 : 0) };
-            }
-            const n = norm(v);
-            return { terms: [v], same: d => norm(d).startsWith(n),
-                score: r => (r.cells.some(c => norm(c) === n || norm(c).startsWith(n + ' ')) ? 2 : norm(r.text).includes(n) ? 1 : 0) };
+            const isCode = /^[A-Z]{2}[A-Z0-9]{3}$/.test(code);
+            const n = norm(String(isCode ? name || '' : v).split(',')[0]);
+            const re = isCode ? new RegExp('\\b' + code + '\\b') : null;
+            // "NL RTM" written apart counts as the code too
+            const reSplit = isCode ? new RegExp('\\b' + code.slice(0, 2) + '[ -]?' + code.slice(2) + '\\b') : null;
+            const byCode = t => !!(re && (re.test(t.toUpperCase()) || reSplit.test(t.toUpperCase())));
+            // ROTTERDAM itself beats ROTTERDAM MAASVLAKTE
+            const byName = r => (!n ? 0 : r.cells.some(c => norm(c) === n) ? 2.5
+                : r.cells.some(c => norm(c).startsWith(n + ' ')) ? 2 : norm(r.text).includes(n) ? 1 : 0);
+            return { terms: [...new Set([isCode ? code : '', n].filter(Boolean))],
+                same: d => byCode(String(d)) || (!!n && (norm(d) === n || norm(d).startsWith(n + ' '))),
+                score: r => (byCode(r.text) ? 3 : byName(r)) };
         },
-        relation(v) {
+        /* city: where this party sits (from its address, or the port of
+           discharge for the line's local office), for its FitOn code. */
+        relation(v, city) {
             const raw = String(v || '').trim();
             const isCode = /^[A-Z0-9][A-Z0-9._&-]{1,14}$/.test(raw);
             // A one-word name (MAERSK) looks like a code too: an exact code wins, a row containing it is weak.
             if (isCode) return { terms: [raw], same: d => d.toUpperCase() === raw,
                 score: r => (r.cells.some(c => c.toUpperCase() === raw) ? 3 : norm(r.text).includes(raw) ? 1 : 0) };
-            const n = norm(raw), terms = nameTerms(raw);
-            const two = norm(terms[2] || terms[1] || raw);
-            return { terms, same: () => false,
-                score: r => (r.cells.some(c => norm(c) === n) ? 3 : norm(r.text).includes(n) ? 2 : two && norm(r.text).includes(two) ? 1 : 0) };
+            const n = fold(raw), core = fold(nameTerms(raw)[1] || raw);
+            const words = core.split(' ').filter(w => w.length >= 3);
+            const codes = relationCodes(raw, city), prefixes = codePrefixes(raw);
+            const codeCell = c => /^[A-Z0-9]{5,10}$/.test(String(c).trim().toUpperCase());
+            const prefixed = r => r.cells.some(c => codeCell(c) && prefixes.some(p => c.trim().toUpperCase().startsWith(p)));
+            return { terms: [...new Set([...codes, ...relationTerms(raw)].filter(Boolean))],
+                same: d => codes.includes(String(d).trim().toUpperCase()),
+                // rows that are only a code with the right first letters, to show when none fits
+                near: rows => rows.filter(prefixed).slice(0, 6).map(r => r.cells[0]),
+                score: r => {
+                    if (r.cells.some(c => codes.includes(c.trim().toUpperCase()))) return 3;
+                    const t = fold(r.text);
+                    if (r.cells.some(c => fold(c) === n || fold(c) === core)) return 3;
+                    if (t.includes(n) || t.includes(core) || (words.length > 1 && words.every(w => t.includes(w)))) return 2;
+                    if (words[0] && t.includes(words[0])) return 1;
+                    // a lone code row with the right first letters (EVERAMS when Rotterdam was expected): weak
+                    return prefixed(r) ? 1 : 0;
+                } };
         },
         words(v) {
             const raw = String(v || '').trim();
@@ -1129,12 +1508,6 @@
             return { terms: [...new Set([raw, key.slice(0, 2).join(' '), key[0]].filter(t => t && t.length >= 2))], same: () => false,
                 score: r => { const t = norm(r.text); return t.includes(n) ? 3 : key.length && key.every(k => t.includes(k)) ? 2 : key[0] && t.includes(key[0]) ? 1 : 0; } };
         },
-        hs(code) {
-            const d = String(code || '').replace(/\D/g, '');
-            const terms = [...new Set([d.slice(0, 8), d.slice(0, 6), d.slice(0, 4)].filter(t => t.length >= 4))];
-            return { terms, same: dsp => String(dsp).replace(/\D/g, '').startsWith(d.slice(0, 6)),
-                score: r => { const digits = (r.text.match(/\d{4,}/g) || []); return digits.some(x => x.startsWith(d)) ? 3 : digits.some(x => d.startsWith(x) || x.startsWith(d.slice(0, 6))) ? 2 : 0; } };
-        }
     };
 
     /* --------------------------------------------- plain items: text, list, radio, date */
@@ -1171,6 +1544,18 @@
         await ajaxIdle(3000);
         return node.value === opt.value ? { status: 'set', display: opt.text } : { status: 'error', note: 'keuze kwam niet aan' };
     }
+    /* The same choice as a popup list, on a page that draws the field as a
+       plain dropdown (the new-shipment page lists contractors as EVERROT, KUHNDOR). */
+    async function pickSelect(id, sp, label) {
+        const node = $(id);
+        const rows = [...node.options].filter(o => o.value).map(o => ({ node: o, cells: [o.text.trim()], text: o.text.trim() }));
+        const hit = choose(rows, sp.score);
+        if (!hit) {
+            const near = sp.near ? sp.near(rows) : [];
+            return { status: 'notfound', note: near.length ? `geen keuze voor ${label}; wel ${near.join(', ')}` : `geen keuze voor ${label}` };
+        }
+        return setSelect(id, o => o === hit.node, label);
+    }
     async function setRadio(id, value) {
         const radios = [...document.querySelectorAll(`input[type="radio"][name="${id}"]`)];
         if (!radios.length) return { status: 'absent' };
@@ -1193,23 +1578,27 @@
     function targets(v) {
         const T = [];
         const add = (id, label, kind, arg, extra) => T.push(Object.assign({ id, label, kind, arg }, extra || {}));
+        const ports = v._ports || {};
+        const port = code => spec.port(code, ports[String(code || '').replace(/\s+/g, '').toUpperCase()]);
         if (v.vessel) add('P890_VESSEL_SEQ', 'Vessel', 'lov', spec.exact(v.vessel), { vessel: true });
-        if (v.pol) add('P890_LOAD_PORT_SEQ', 'POL', 'lov', spec.port(v.pol));
-        if (v.pod) add('P890_DISCHARGE_PORT_SEQ', 'POD', 'lov', spec.port(v.pod));
-        if (v.pot) add('P890_TRANSHIPMENT_PORT_SEQ', 'POT', 'lov', spec.port(v.pot));
-        if (v.placeOfReceipt) add('P890_LOAD_PORT_SEQ_1', 'Place of Receipt', 'lov', spec.port(v.placeOfReceipt));
-        if (v.placeOfDelivery) add('P890_DISCHARGE_PORT_SEQ_1', 'Place of Delivery', 'lov', spec.port(v.placeOfDelivery));
+        if (v.pol) add('P890_LOAD_PORT_SEQ', 'POL', 'lov', port(v.pol));
+        if (v.pod) add('P890_DISCHARGE_PORT_SEQ', 'POD', 'lov', port(v.pod));
+        if (v.pot) add('P890_TRANSHIPMENT_PORT_SEQ', 'POT', 'lov', port(v.pot));
+        if (v.placeOfReceipt) add('P890_LOAD_PORT_SEQ_1', 'Place of Receipt', 'lov', port(v.placeOfReceipt));
+        if (v.placeOfDelivery) add('P890_DISCHARGE_PORT_SEQ_1', 'Place of Delivery', 'lov', port(v.placeOfDelivery));
+        // The city only while the name is still the one from the documents (not edited to another party).
+        const rel = name => spec.relation(name, (v._cities || {})[fold(name)] || '');
         if (v.carrier) {
-            add('P890_CONTRACT_RELATION_SEQ', 'Contractor', 'lov', spec.relation(v.carrier), { learn: ['relation', 'carrier'] });
-            add('P890_CARRIER_RELATION_SEQ', 'Carrier', 'lov', spec.relation(v.carrier), { learn: ['relation', 'carrier'] });
-            add('P890_SHIP_AG_RELATION_SEQ', 'Shipping Agent', 'lov', spec.relation(v.carrier), { learn: ['relation', 'carrier'] });
+            add('P890_CONTRACT_RELATION_SEQ', 'Contractor', 'lov', rel(v.carrier), { learn: ['relation', 'carrier'] });
+            add('P890_CARRIER_RELATION_SEQ', 'Carrier', 'lov', rel(v.carrier), { learn: ['relation', 'carrier'] });
+            add('P890_SHIP_AG_RELATION_SEQ', 'Shipping Agent', 'lov', rel(v.carrier), { learn: ['relation', 'carrier'] });
         }
-        if (v.client) add('P890_CLIENT_RELATION_SEQ', 'Client', 'lov', spec.relation(v.client), { learn: ['relation', 'client'] });
-        if (v.consignee) add('P890_CONSIGNEE_RELATION_SEQ', 'Consignee', 'lov', spec.relation(v.consignee), { learn: ['relation', 'consignee'] });
-        if (v.notify) add('P890_NOTIFY_1_RELATION_SEQ', '1st Notify', 'lov', spec.relation(v.notify), { learn: ['relation', 'notify'] });
+        if (v.client) add('P890_CLIENT_RELATION_SEQ', 'Client', 'lov', rel(v.client), { learn: ['relation', 'client'] });
+        if (v.consignee) add('P890_CONSIGNEE_RELATION_SEQ', 'Consignee', 'lov', rel(v.consignee), { learn: ['relation', 'consignee'] });
+        if (v.notify) add('P890_NOTIFY_1_RELATION_SEQ', '1st Notify', 'lov', rel(v.notify), { learn: ['relation', 'notify'] });
         if (v.terminal) add('P890_TERMINAL_ADDRESS_SEQ', 'Discharge Terminal', 'lov', spec.words(v.terminal), { learn: ['terminal', 'terminal'] });
         if (v.unload) add('P890_UNLOADING_ADDRESS_SEQ', 'Unload', 'lov', spec.words(v.unload), { learn: ['unload', 'unload'] });
-        if (v.hsCode && v.hsCode.length >= 4) add('P890_CUSTOMS_ARTICLE_SEQ', 'Customs Article', 'lov', spec.hs(v.hsCode));
+        // Customs Article is left alone: not used for these shipments.
 
         if (v.incoterm) {
             const inco = o => optionCode(o) === codeOf(v.incoterm);
@@ -1254,6 +1643,7 @@
 
     async function fillOne(t) {
         try {
+            if (t.kind === 'lov' && $(t.id) && $(t.id).tagName === 'SELECT') return await pickSelect(t.id, t.arg, t.label);
             if (t.kind === 'lov') return await pickLov(t.id, t.arg);
             if (t.kind === 'select') return await setSelect(t.id, t.arg, t.label);
             if (t.kind === 'radio') return await setRadio(t.id, t.arg);

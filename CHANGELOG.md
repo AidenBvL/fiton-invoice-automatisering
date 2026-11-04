@@ -1,5 +1,88 @@
 # Wat er veranderd is
 
+## 9.66.0
+
+**Contractor op de FitOn-code: EVERROT, KUHNDOR.** Bij het aanmaken van een
+nieuwe shipment toont FitOn de contractors alleen als code: de eerste 4
+letters van het bedrijf en de eerste 3 van de stad. De extensie maakt die
+code nu zelf:
+
+| Op de B/L | Stad | Code |
+|---|---|---|
+| Evergreen (carrier) | Rotterdam (loshaven) | EVERROT |
+| KUEHNE + HEITZ HOLLAND B.V. | Dordrecht (uit het adres) | KUHNDOR |
+
+- **Carrier, contractor en shipping agent**: de stad is de loshaven, want
+  daar zit het kantoor van de rederij.
+- **Client, consignee en notify**: de stad komt uit hun adres op de B/L (het
+  woord na de postcode).
+- **Umlauten**: KUEHNE geeft KUHN én KUEH, MAERSK geeft MAER én MARS. Alleen
+  een code die echt in de lijst staat, wordt gekozen.
+- **Geen passende code**: dan blijft het veld leeg, en het overzicht noemt de
+  codes die wel met die letters beginnen (*wel EVERAMS, EVERANT*).
+- **Gewone dropdown**: dat werkt ook, niet alleen bij een popup-lijst.
+- **Naam aangepast** in het controlescherm: dan gebruikt de extensie de stad
+  van de B/L niet meer.
+
+## 9.65.0
+
+**Contractor, POL en POD worden weer gekozen.** FitOn toont die lijsten als
+een uitklaplijst onder het veld, zonder eigen zoekvak. De extensie zocht een
+venster met zoekvak, zag niets, en liet het veld leeg. Nu:
+
+- De lijst wordt gevonden via het veld zelf, ook als het een uitklaplijst
+  is. Zonder zoekvak leest de extensie de rijen en drukt zo nodig op
+  *Show More*.
+- Wordt de lijst van het veld niet gevonden, dan wordt nooit een andere
+  open lijst gebruikt.
+- **POL en POD**: gezocht op UN/LOCODE (CNTAO) én op de naam van de B/L
+  (QINGDAO). Een lijst die de code niet toont, vindt de haven zo toch.
+  *ROTTERDAM* wint van *ROTTERDAM MAASVLAKTE*.
+
+**Kuehne is Kühne.** Op de B/L staat *KUEHNE + HEITZ*, in FitOn *Kühne +
+Heitz*. De extensie vergelijkt nu zonder umlaut (ue = ü, oe = ö, ae = ä) en
+zoekt ook op *KÜHNE* en op *HEITZ*. Dat geldt voor client, consignee, notify,
+carrier, contractor en shipping agent.
+
+**Customs Article wordt niet meer ingevuld.** De HS-code staat nog wel in
+het controlescherm, ter info.
+
+**Datums altijd als dd-mm-jjjj.** In het controlescherm stond *12/02/2026*
+(Chrome in het Engels: maand/dag). Nu staat er *02-12-2026*, wat de taal van
+de browser ook is. Je kunt typen in dd-mm-jjjj, met - . of /. Een datum die
+niet bestaat, krijgt een rode rand, en **Aanmaken** zegt welke datum niet
+klopt.
+
+## 9.64.0
+
+**Het antwoord van een AI-assistent plakken.** Onder **Scheepsgegevens
+plakken** staat nu **Vraag kopiëren**. Dat kopieert een vraag voor déze
+shipment (schip, rederij, voyage, laadhaven en loshaven). Plak die in ChatGPT,
+Claude of de Gemini-app en plak het antwoord terug, bijvoorbeeld:
+
+    Vessel: EVER ACT
+    IMO: 9893905
+    MMSI: 352978199
+    Call Sign: HPAN
+    Flag: Panama
+    Voyage: 1424-019W
+    ETD Shanghai: 2026-10-29 (actual)
+    ETA Rotterdam: 2026-12-02 (estimated)
+    Terminal Rotterdam: Rotterdam World Gateway
+
+Na **Overnemen** staan IMO (alleen met een kloppend controlegetal), callsign,
+vlag (*Panama* wordt *PA*), voyage, ETD, ETA (met *actual* of *verwacht*) en
+terminal in het formulier. Dit antwoord leest de extensie zelf, zonder
+Gemini-aanvraag, dus ook als je limiet op is. Het mag ook op één regel staan.
+
+- *onbekend* blijft leeg.
+- Gaat het antwoord over een ander schip, dan wordt niets overgenomen.
+- Een ETA of terminal voor een andere haven dan de loshaven wordt niet gebruikt.
+- Voyage en ETD van de documenten (B/L) blijven staan. Wijkt het antwoord
+  af, dan zie je dat.
+- Een gekopieerde webpagina gaat zoals voorheen naar Gemini. Een callsign
+  "onbekend" wordt daar niet meer als callsign gelezen.
+
 ## 9.63.0
 
 **Shipment inlezen onthoudt wat er al is ingelezen.**
