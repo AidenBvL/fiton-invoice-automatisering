@@ -22,6 +22,10 @@
   const STORAGE_KEY = 'gemini';
   const DEFAULT_MODEL = 'gemini-flash-latest';
   const TIMEOUT_MS = 90000;
+  /* A big scan takes Gemini longer: 19 pages of shipping documents (3.5 MB)
+     easily over 90 seconds. 30 seconds more per MB, at most 4 minutes - under
+     the 5 minutes Chrome gives one task in the service worker. */
+  const timeoutFor = bytes => Math.min(240000, TIMEOUT_MS + Math.round(Math.max(0, bytes) / 1048576 * 30000));
   // Inline data goes in the request itself; Google takes up to 20 MB per request.
   const MAX_INLINE_BYTES = 14 * 1024 * 1024;
 
@@ -150,9 +154,10 @@
     required: ['transport', 'charges']
   };
 
-  async function request(url, init) {
+  async function request(url, init, timeoutMs) {
+    const limit = timeoutMs || TIMEOUT_MS;
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+    const timer = setTimeout(() => ctrl.abort(), limit);
     try {
       const res = await fetch(url, Object.assign({ signal: ctrl.signal }, init));
       const body = await res.text();
@@ -168,7 +173,7 @@
       return json;
     } catch (e) {
       if (e.name === 'AbortError') {
-        const err = new Error(`Gemini gaf binnen ${TIMEOUT_MS / 1000} seconden geen antwoord`);
+        const err = new Error(`Gemini gaf binnen ${Math.round(limit / 1000)} seconden geen antwoord`);
         err.status = 'timeout';
         throw err;
       }
@@ -394,11 +399,12 @@
     if (!t.search) Object.assign(generationConfig, { responseMimeType: 'application/json', responseSchema: t.schema });
     const body = { contents: [{ role: 'user', parts }], generationConfig };
     if (t.search) body.tools = [{ google_search: {} }];
+    const payload = JSON.stringify(body);
     const json = await request(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(body)
-    });
+      body: payload
+    }, timeoutFor(payload.length * 0.75));
     const cand = json && json.candidates && json.candidates[0];
     const text = cand && cand.content && (cand.content.parts || []).map(p => p.text || '').join('');
     if (!text) {

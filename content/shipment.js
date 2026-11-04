@@ -94,12 +94,21 @@
         del: k => { try { sessionStorage.removeItem(k); } catch (e) { /* private mode */ } }
     };
 
+    /* Chrome's own messages, in words that say what to do. */
+    function chromeError(text) {
+        const t = String(text || '');
+        if (/message channel closed|message port closed|receiving end does not exist|could not establish connection/i.test(t))
+            return 'de extensie op de achtergrond stopte voordat het antwoord er was (Chrome sloot hem, of de extensie werd net bijgewerkt). '
+                + 'Probeer het opnieuw; lukt het dan nog niet, herlaad deze pagina (F5).';
+        if (/context invalidated/i.test(t)) return 'De extensie is net bijgewerkt: herlaad deze pagina (F5).';
+        return t;
+    }
     function ask(type, payload) {
         return new Promise((resolve, reject) => {
             try {
                 chrome.runtime.sendMessage(Object.assign({ type }, payload), res => {
                     const err = chrome.runtime.lastError;
-                    if (err) return reject(new Error(err.message));
+                    if (err) return reject(new Error(chromeError(err.message)));
                     if (!res || !res.ok) return reject(new Error((res && res.error) || 'geen antwoord'));
                     resolve(res.data);
                 });
@@ -586,7 +595,7 @@
 
     async function readDocuments(files, hashes) {
         await loadLearned();
-        busy(`Gemini leest ${files.length === 1 ? 'het document' : files.length + ' documenten'}… (een scan van 10 pagina's duurt zo'n halve minuut)`);
+        busy(`Gemini leest ${files.length === 1 ? 'het document' : files.length + ' documenten'}… (een scan van 10 pagina's duurt zo'n halve minuut, 20 pagina's een à twee minuten; laat dit tabblad open)`);
         let reading;
         try {
             const docs = await Promise.all(files.map(async f => ({
@@ -596,7 +605,10 @@
         } catch (e) {
             const body = modal && modal.querySelector('[data-body]');
             if (body) body.innerHTML = `<div class="fsi-msg err">Lezen lukte niet: ${esc(e.message)}</div>`
-                + (/sleutel|Gemini staat|toegang/i.test(e.message) ? '<p>Vul de Gemini-sleutel in onder Instellingen → Gemini (het icoon van de extensie → Instellingen).</p>' : '');
+                + (/sleutel|Gemini staat|toegang/i.test(e.message) ? '<p>Vul de Gemini-sleutel in onder Instellingen → Gemini (het icoon van de extensie → Instellingen).</p>' : '')
+                + '<div style="margin-top:8px"><button type="button" class="fsi-btn fsi-btn-hot" data-read-again>Opnieuw lezen</button></div>';
+            const again = body && body.querySelector('[data-read-again]');
+            if (again) again.onclick = () => readDocuments(files, hashes);
             return;
         }
         log('reading', reading);
