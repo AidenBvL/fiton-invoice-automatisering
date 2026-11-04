@@ -1,5 +1,31 @@
 # Wat er veranderd is
 
+## 9.69.0
+
+**Backup voor grote documenten: zelf via Gemini of Copilot.** Een pakket dat
+te groot is voor de API, of een tegoed dat op is? In het venster **Shipment
+inlezen** staat nu **Backup: zelf via Gemini of Copilot**:
+
+1. **Vraag kopiëren**: dezelfde instructies die de extensie zelf aan Gemini
+   geeft, met het JSON-formaat erbij.
+2. Open gemini.google.com (of Copilot), voeg de PDF('s) toe en plak de
+   vraag.
+3. Plak het antwoord terug en druk op **Antwoord inlezen**.
+
+Het antwoord gaat verder als een gewone lezing: controlescherm, geschiedenis
+(met de vingerafdruk van de PDF als je die eerst in het vak sleept) en het
+opzoeken van het schip. Er gaat geen API-aanvraag uit en er is geen
+tijdslimiet.
+
+- Mislukt het lezen, dan staat de backup meteen open onder de foutmelding.
+- Wat de extensie verdraagt in het antwoord:
+  - codeblok-tekens (```json) en tekst eromheen
+  - een komma te veel
+  - getallen als tekst
+  - velden waar nog "text or null" staat: die blijven leeg
+- Is het antwoord geen geldige JSON, of geen lezing van shipping-documenten,
+  dan zegt de extensie dat en wordt niets overgenomen.
+
 ## 9.68.0
 
 **Vessel, POL, POD en contractor: de lijst wordt echt geopend.** Deze velden

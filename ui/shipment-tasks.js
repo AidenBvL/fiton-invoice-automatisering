@@ -174,5 +174,32 @@
     };
   }
 
-  root.FitonShipmentTasks = { READ: { prompt: READ_PROMPT, schema: READ_SCHEMA, kind: 'document' }, vesselTask, pasteTask };
+  /* The same reading done by hand: the person uploads the PDF(s) to the Gemini
+     app (or Copilot) with this question and pastes the answer back into the
+     reader. No API request, no time limit - a backup for big scans. The schema
+     is written out as an example, since a chat has no schema setting. */
+  function example(schema) {
+    if (!schema) return null;
+    if (schema.type === 'OBJECT') {
+      const o = {};
+      Object.entries(schema.properties || {}).forEach(([k, v]) => { o[k] = example(v); });
+      return o;
+    }
+    if (schema.type === 'ARRAY') return [example(schema.items)];
+    return { STRING: 'text or null', NUMBER: 'number or null', BOOLEAN: 'true, false or null' }[schema.type] || null;
+  }
+  function manualPrompt() {
+    return [
+      READ_PROMPT.replace('Return the shipment\ndata as JSON in the given schema.', 'Return the shipment data as JSON.')
+        .replace('as JSON in the given schema.', 'as JSON.'),
+      '',
+      'Answer with ONLY one JSON object in exactly this shape, nothing before or after it. Use null where the',
+      'example says "or null" and the documents do not say it; numbers as plain numbers (12345.6), not text.',
+      'One object in "containers" per container.',
+      '',
+      JSON.stringify(example(READ_SCHEMA), null, 1)
+    ].join('\n');
+  }
+
+  root.FitonShipmentTasks = { READ: { prompt: READ_PROMPT, schema: READ_SCHEMA, kind: 'document' }, vesselTask, pasteTask, manualPrompt };
 })(typeof self !== 'undefined' ? self : this);

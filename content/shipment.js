@@ -497,6 +497,7 @@
               <input type="file" accept="application/pdf,image/*" multiple hidden data-file>
               <ul class="fsi-files" data-files></ul>
               <div data-seen></div>
+              ${manualHtml()}
               <div data-history style="margin-top:14px"></div>
             </div>
             <div class="fsi-foot"><span class="fsi-note">Gemini leest de documenten. Er gebeurt niets in FitOn tot je op Aanmaken drukt.</span>
@@ -570,6 +571,78 @@
         drop.addEventListener('dragleave', () => drop.classList.remove('over'));
         drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); add(e.dataTransfer.files); });
         readBtn.onclick = () => readDocuments(files, hashes);
+        wireManual(files, hashes);
+    }
+
+    /* ------------------------------------- backup: read by hand in Gemini
+       For a pack too big for the API (or no allowance left): the person puts
+       the PDF(s) in the Gemini app or Copilot with the same question and
+       pastes the JSON answer here. It goes on exactly like a reading. */
+    function manualHtml(open) {
+        return `<details class="fsi-msg info" style="margin-top:12px" data-manual${open ? ' open' : ''}>
+            <summary style="cursor:pointer"><b>Backup: zelf via Gemini of Copilot</b> — voor grote documenten, of als het tegoed op is</summary>
+            <ol style="margin:6px 0 0 18px;padding:0">
+              <li><button type="button" class="fsi-btn fsi-btn-sm" data-manual-copy>Vraag kopiëren</button> <span data-manual-copied></span></li>
+              <li>Open <a href="https://gemini.google.com/app" target="_blank" rel="noopener">gemini.google.com</a> (of Copilot),
+                voeg de PDF('s) toe en plak de vraag.</li>
+              <li>Kopieer het antwoord (de JSON) en plak het hier:</li>
+            </ol>
+            <div class="fsi-f" style="margin-top:6px"><textarea data-manual-text rows="4" placeholder='{ "documentsFound": [...], "vessel": {...}, ... }'></textarea></div>
+            <div style="margin-top:6px"><button type="button" class="fsi-btn fsi-btn-sm fsi-btn-hot" data-manual-go>Antwoord inlezen</button>
+              <span data-manual-msg></span></div>
+          </details>`;
+    }
+    function wireManual(files, hashes) {
+        const box = modal && modal.querySelector('[data-manual]');
+        if (!box) return;
+        box.querySelector('[data-manual-copy]').onclick = async () => {
+            const said = box.querySelector('[data-manual-copied]');
+            const q = root().FitonShipmentTasks ? root().FitonShipmentTasks.manualPrompt() : '';
+            if (!q) { said.textContent = 'De vraag is niet beschikbaar: herlaad de pagina.'; return; }
+            try { await navigator.clipboard.writeText(q); said.textContent = 'Gekopieerd.'; said.style.color = '#15803d'; }
+            catch (e) {
+                said.innerHTML = `<textarea readonly rows="5" style="width:100%;margin-top:4px">${esc(q)}</textarea>`;
+                const ta = said.querySelector('textarea'); ta.focus(); ta.select();
+            }
+        };
+        box.querySelector('[data-manual-go]').onclick = async () => {
+            const msg = box.querySelector('[data-manual-msg]');
+            const r = parseManual(box.querySelector('[data-manual-text]').value);
+            if (r.error) { msg.textContent = r.error; msg.style.color = '#b91c1c'; return; }
+            await loadLearned();
+            await afterReading(r.reading, files || [], hashes || new Map());
+        };
+    }
+    const root = () => (typeof self !== 'undefined' ? self : window);
+    /* The pasted answer: the JSON object, also inside ```json fences or with
+       text around it; trailing commas forgiven. */
+    function parseManual(text) {
+        const t = String(text || '').replace(/```(?:json)?/gi, '').trim();
+        const a = t.indexOf('{'), b = t.lastIndexOf('}');
+        if (a < 0 || b <= a) return { error: 'Geen JSON gevonden: plak het hele antwoord, van { tot }.' };
+        const raw = t.slice(a, b + 1);
+        let r;
+        try { r = JSON.parse(raw); }
+        catch (e) {
+            try { r = JSON.parse(raw.replace(/,\s*([}\]])/g, '$1')); }
+            catch (e2) { return { error: 'Het antwoord is geen geldige JSON (' + e2.message + '). Vraag Gemini om "alleen de JSON".' }; }
+        }
+        if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: 'Het antwoord is geen JSON-object.' };
+        // "text or null" copied back unchanged means: not on the documents.
+        const clean = v => {
+            if (Array.isArray(v)) return v.map(clean).filter(x => x !== null && x !== undefined);
+            if (v && typeof v === 'object') { const o = {}; Object.entries(v).forEach(([k, x]) => { o[k] = clean(x); }); return o; }
+            if (typeof v === 'string' && /^(text|number|true, false) or null$/i.test(v.trim())) return null;
+            return v;
+        };
+        r = clean(r);
+        if (!Array.isArray(r.containers)) r.containers = r.containers && typeof r.containers === 'object' ? [r.containers] : [];
+        ['packages', 'grossWeightKg', 'netWeightKg', 'volumeCbm', 'temperatureC'].forEach(k => r.containers.forEach(c => {
+            if (c && typeof c[k] === 'string') { const n = Number(c[k].replace(/\s/g, '').replace(',', '.')); c[k] = isNaN(n) ? null : n; }
+        }));
+        if (!r.vessel && !r.billOfLading && !r.containers.length) return { error: 'Dit lijkt geen lezing van shipping-documenten (geen schip, B/L of container).' };
+        r._model = 'zelf via Gemini/Copilot';
+        return { reading: r };
     }
 
     async function openFromHistory(entry) {
@@ -610,11 +683,16 @@
             const body = modal && modal.querySelector('[data-body]');
             if (body) body.innerHTML = `<div class="fsi-msg err">Lezen lukte niet: ${esc(e.message)}</div>`
                 + (/sleutel|Gemini staat|toegang/i.test(e.message) ? '<p>Vul de Gemini-sleutel in onder Instellingen → Gemini (het icoon van de extensie → Instellingen).</p>' : '')
-                + '<div style="margin-top:8px"><button type="button" class="fsi-btn fsi-btn-hot" data-read-again>Opnieuw lezen</button></div>';
+                + '<div style="margin-top:8px"><button type="button" class="fsi-btn fsi-btn-hot" data-read-again>Opnieuw lezen</button></div>'
+                + manualHtml(true);
             const again = body && body.querySelector('[data-read-again]');
             if (again) again.onclick = () => readDocuments(files, hashes);
+            wireManual(files, hashes);
             return;
         }
+        await afterReading(reading, files, hashes);
+    }
+    async function afterReading(reading, files, hashes) {
         log('reading', reading);
         const fingerprints = await Promise.all(files.map(async f => ({
             name: f.name, size: f.size, hash: (hashes && hashes.get(f)) || await fileHash(f).catch(() => '')
