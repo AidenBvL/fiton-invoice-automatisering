@@ -1,5 +1,29 @@
 # Wat er veranderd is
 
+## 9.71.0
+
+**Het controlescherm toont de FitOn-code, niet de volledige naam.** Bij
+*Carrier / Contractor / Shipping Agent* stond de naam van de B/L
+(*EVERGREEN NETHERLANDS*). Nu staat er de code: de eerste 4 letters van de
+rederij en de eerste 3 van de stad.
+
+| Op de B/L | Stad | In het veld |
+|---|---|---|
+| EVERGREEN NETHERLANDS | Rotterdam (loshaven) | **EVERROT** |
+| MAERSK | Kopenhagen | **MAERCOP** |
+| KUEHNE + HEITZ HOLLAND B.V. | Dordrecht (adres) | **KUHNDOR** |
+
+- Onder het veld staat waar de code vandaan komt. Je kunt hem aanpassen.
+- Een geleerde code gaat voor.
+- Staat de code niet in FitOn, dan zoekt de extensie bij **Aanmaken** alsnog
+  op de naam.
+- Hetzelfde voor client, consignee en 1st notify.
+
+**Verbeterd:** een kale naam als *EVERGREEN NETHERLANDS* (zonder B.V. of
+andere toevoeging) werd vergeleken op alleen het eerste woord. Daardoor
+telde ook *EVERGREEN MARINE (ASIA)* als goede treffer. Nu moeten alle woorden
+van de naam kloppen.
+
 ## 9.70.0
 
 **Een verkeerd geleerde code vergeten.** In het controlescherm staat bij

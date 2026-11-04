@@ -333,6 +333,10 @@
     }
 
     const LEGAL = /\b(B ?V|N ?V|GMBH|LTD|LIMITED|CO|COMPANY|CORP|INC|LLC|S ?A|SAS|SRL|SPA|BVBA|IMPORT|EXPORT|AND|THE|HOLLAND|NEDERLAND)\b/g;
+    /* The name without legal form and filler: KUEHNE + HEITZ HOLLAND B.V. ->
+       KUEHNE HEITZ. (nameTerms()[1] is not it: the list drops repeats, so for
+       a bare name like EVERGREEN NETHERLANDS it moved up to the first word.) */
+    const coreName = name => norm(name).replace(LEGAL, ' ').replace(/\s+/g, ' ').trim();
     function nameTerms(name) {
         const full = norm(name);
         const core = full.replace(LEGAL, ' ').replace(/\s+/g, ' ').trim();
@@ -354,6 +358,13 @@
         return [...new Set([norm(n), fold(n)].map(x => x.replace(/[^A-Z0-9]/g, '').slice(0, 4)))].filter(x => x.length === 4);
     };
     const cityCode = city => fold(city).replace(/[^A-Z]/g, '').slice(0, 3);
+    /* The one code shown in the review: ue/oe read as ü/ö (KUEHNE -> KUHNDOR),
+       ae kept (MAERSK -> MAER...). Matching still tries both readings. */
+    function relationCode(name, city) {
+        const b = cityCode(city);
+        const a = norm(String(name || '').replace(/^\s*THE\s+/i, '')).replace(/([B-DF-HJ-NPR-TV-Z])([UO])E/g, '$1$2').replace(/[^A-Z0-9]/g, '').slice(0, 4);
+        return a.length === 4 && b.length === 3 ? a + b : '';
+    }
     function relationCodes(name, city) {
         const b = cityCode(city);
         return b.length === 3 ? codePrefixes(name).map(a => a + b) : [];
@@ -374,7 +385,7 @@
        umlaut spelling (KÜHNE + HEITZ) and a word that needs no umlaut (HEITZ). */
     function relationTerms(name) {
         const base = nameTerms(name);
-        const core = base[1] || norm(name);
+        const core = coreName(name) || norm(name);
         const words = core.split(' ').filter(w => w.length >= 4);
         const ambiguous = w => /[B-DF-HJ-NPR-TV-Z](AE|OE|UE)/.test(w);
         const extra = [];
@@ -735,6 +746,15 @@
         if (carrierName && (lineCity || podCity)) cities[fold(carrierName)] = lineCity || podCity;
         if (consignee) cities[fold(consignee)] = addressCity(r.consignee.address);
         if (r.notifyParty && r.notifyParty.name) cities[fold(notify)] = addressCity(r.notifyParty.address);
+        /* FitOn's code for each party (EVERGREEN NETHERLANDS + Rotterdam = EVERROT),
+           shown in the review instead of the name when the city is known. */
+        const cityOf = n => (n ? cities[fold(n)] || '' : '');
+        const auto = {
+            carrier: relationCode(carrierName, cityOf(carrierName)),
+            client: relationCode(consignee, cityOf(consignee)),
+            consignee: relationCode(consignee, cityOf(consignee)),
+            notify: relationCode(notify, cityOf(notify))
+        };
         const dest = r.placeOfDestination || {};
         const seal = c0.sealHealthCertificate || c0.sealBillOfLading || '';
         return {
@@ -745,14 +765,14 @@
             etd: iso(r.shippedOnBoardDate) || '', eta: '',
             terminal: '',
             imo: '', callSign: '', flag: '',
-            carrier: learnedCode('relation', carrierName) || carrierName,
+            carrier: learnedCode('relation', carrierName) || auto.carrier || carrierName,
             mbl, houseBl: (r.billOfLading && r.billOfLading.houseNumber) || mbl,
             freight: r.freightTerms === 'PREPAID' ? 'P' : r.freightTerms === 'COLLECT' ? 'C' : '',
             incoterm: String((r.incoterm && r.incoterm.code) || '').toUpperCase(),
             incotermPlace: String((r.incoterm && r.incoterm.place) || '').toUpperCase().replace(/,.*$/, '').trim(),
-            client: learnedCode('relation', consignee) || consignee,
-            consignee: learnedCode('relation', consignee) || consignee,
-            notify: learnedCode('relation', notify) || notify,
+            client: learnedCode('relation', consignee) || auto.client || consignee,
+            consignee: learnedCode('relation', consignee) || auto.consignee || consignee,
+            notify: learnedCode('relation', notify) || auto.notify || notify,
             shipper: String((r.shipper && r.shipper.name) || '').toUpperCase(),
             reference: r.orderReference || '',
             placeOfReceipt: port(r.placeOfReceipt) || port(r.portOfLoading),
@@ -780,6 +800,7 @@
             depot: DEPOT_DEFAULT, depotRef: DEPOT_DEFAULT,
             _ports: portNames,
             _cities: cities,
+            _auto: auto,
             _sealFrom: c0.sealHealthCertificate ? 'health certificate' : c0.sealBillOfLading ? 'bill of lading' : ''
         };
     }
@@ -838,8 +859,13 @@
         const sections = [...new Set(FIELDS.map(f => f.sec))];
         const field = f => {
             const v = form[f.key] == null ? '' : form[f.key];
-            const learnedHint = f.name && form._names[f.name] && form[f.key] !== form._names[f.name]
-                ? `geleerd voor ${esc(form._names[f.name])} · <a href="#" data-forget="${f.key}" title="Deze code niet meer gebruiken voor deze naam">vergeten</a>` : '';
+            const docName = f.name && form._names[f.name];
+            const kind = f.name === 'unload' ? 'unload' : 'relation';
+            const isAuto = docName && form._auto && form._auto[f.name] && form[f.key] === form._auto[f.name] && learnedCode(kind, docName) !== form[f.key];
+            const city = docName && (form._cities || {})[fold(docName)];
+            const learnedHint = !docName || form[f.key] === docName ? ''
+                : isAuto ? `code voor ${esc(docName)}: 4 letters naam + 3 letters ${esc(city || 'stad')}; niet in FitOn? dan op de naam`
+                : `geleerd voor ${esc(docName)} · <a href="#" data-forget="${f.key}" title="Deze code niet meer gebruiken voor deze naam">vergeten</a>`;
             const hint = learnedHint || f.hint || '';
             let input;
             if (f.type === 'select') {
@@ -1667,7 +1693,7 @@
             // A one-word name (MAERSK) looks like a code too: an exact code wins, a row containing it is weak.
             if (isCode) return { terms: [raw], same: d => d.toUpperCase() === raw,
                 score: r => (r.cells.some(c => c.toUpperCase() === raw) ? 3 : norm(r.text).includes(raw) ? 1 : 0) };
-            const n = fold(raw), core = fold(nameTerms(raw)[1] || raw);
+            const n = fold(raw), core = fold(coreName(raw) || raw);
             const words = core.split(' ').filter(w => w.length >= 3);
             const codes = relationCodes(raw, city), prefixes = codePrefixes(raw);
             const codeCell = c => /^[A-Z0-9]{5,10}$/.test(String(c).trim().toUpperCase());
@@ -1811,15 +1837,21 @@
         if (v.placeOfReceipt) add('P890_LOAD_PORT_SEQ_1', 'Place of Receipt', 'lov', port(v.placeOfReceipt));
         if (v.placeOfDelivery) add('P890_DISCHARGE_PORT_SEQ_1', 'Place of Delivery', 'lov', port(v.placeOfDelivery));
         // The city only while the name is still the one from the documents (not edited to another party).
-        const rel = name => spec.relation(name, (v._cities || {})[fold(name)] || '');
+        /* A code made from name + city (EVERROT) is searched as that name in that
+           city: the code first, the name if FitOn has no such code. */
+        const rel = key => {
+            const value = v[key], name = (v._names || {})[key];
+            if (name && v._auto && v._auto[key] && value === v._auto[key]) return spec.relation(name, (v._cities || {})[fold(name)] || '');
+            return spec.relation(value, (v._cities || {})[fold(value)] || '');
+        };
         if (v.carrier) {
-            add('P890_CONTRACT_RELATION_SEQ', 'Contractor', 'lov', rel(v.carrier), { learn: ['relation', 'carrier'] });
-            add('P890_CARRIER_RELATION_SEQ', 'Carrier', 'lov', rel(v.carrier), { learn: ['relation', 'carrier'] });
-            add('P890_SHIP_AG_RELATION_SEQ', 'Shipping Agent', 'lov', rel(v.carrier), { learn: ['relation', 'carrier'] });
+            add('P890_CONTRACT_RELATION_SEQ', 'Contractor', 'lov', rel('carrier'), { learn: ['relation', 'carrier'] });
+            add('P890_CARRIER_RELATION_SEQ', 'Carrier', 'lov', rel('carrier'), { learn: ['relation', 'carrier'] });
+            add('P890_SHIP_AG_RELATION_SEQ', 'Shipping Agent', 'lov', rel('carrier'), { learn: ['relation', 'carrier'] });
         }
-        if (v.client) add('P890_CLIENT_RELATION_SEQ', 'Client', 'lov', rel(v.client), { learn: ['relation', 'client'] });
-        if (v.consignee) add('P890_CONSIGNEE_RELATION_SEQ', 'Consignee', 'lov', rel(v.consignee), { learn: ['relation', 'consignee'] });
-        if (v.notify) add('P890_NOTIFY_1_RELATION_SEQ', '1st Notify', 'lov', rel(v.notify), { learn: ['relation', 'notify'] });
+        if (v.client) add('P890_CLIENT_RELATION_SEQ', 'Client', 'lov', rel('client'), { learn: ['relation', 'client'] });
+        if (v.consignee) add('P890_CONSIGNEE_RELATION_SEQ', 'Consignee', 'lov', rel('consignee'), { learn: ['relation', 'consignee'] });
+        if (v.notify) add('P890_NOTIFY_1_RELATION_SEQ', '1st Notify', 'lov', rel('notify'), { learn: ['relation', 'notify'] });
         if (v.terminal) add('P890_TERMINAL_ADDRESS_SEQ', 'Discharge Terminal', 'lov', spec.terminal(v.terminal), { learn: ['terminal', 'terminal'] });
         if (v.unload) add('P890_UNLOADING_ADDRESS_SEQ', 'Unload', 'lov', spec.words(v.unload), { learn: ['unload', 'unload'] });
         // Customs Article is left alone: not used for these shipments.
