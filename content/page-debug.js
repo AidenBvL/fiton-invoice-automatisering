@@ -213,6 +213,11 @@
       if (!window.apex || !window.apex.item) return answer({ ok: false, error: 'apex niet beschikbaar' });
       const item = window.apex.item(req.id);
       if (!item || !item.node) return answer({ ok: false, error: 'onbekend item ' + req.id });
+      // A list loaded with the page knows nothing created since: fetch its rows again.
+      if (req.action === 'refresh') {
+        if (typeof item.refresh === 'function') item.refresh();
+        return answer({ ok: true });
+      }
       if (req.display !== undefined && req.display !== null) item.setValue(req.value, req.display);
       else item.setValue(req.value);
       answer({ ok: true, now: String(item.getValue() == null ? '' : item.getValue()) });

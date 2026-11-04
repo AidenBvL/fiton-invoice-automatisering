@@ -1,5 +1,50 @@
 # Wat er veranderd is
 
+## 9.68.0
+
+**Vessel, POL, POD en contractor: de lijst wordt echt geopend.** Deze velden
+openen pas met een echte muisklik. Een klik van een script is alleen het
+klik-event, en een lijst die op het indrukken van de muis opent, reageert
+daar niet op.
+
+- De extensie bootst nu de hele klik na (muis omlaag, omhoog, klik), eerst
+  op de knop van het veld en dan op het veld zelf. Daarna probeert ze Enter
+  en pijl-omlaag.
+- **Gaat een lijst toch niet open**, of geeft hij geen antwoord? Dan staat in
+  het overzicht **Details van de lijsten die niet lukten**, met de knop
+  **Kopiëren**. Daarin staat wat de extensie op de pagina zag. Stuur dat door,
+  dan kan het precies passend gemaakt worden.
+
+**Terminal: ECT Delta.** *ECT Delta Marine Terminal* werd niet gevonden,
+terwijl FitOn *ECT DELTA* (meerdere keren) kent.
+
+- Alles wat onder ECT Delta valt, wordt *ECT DELTA*. Staat die meer dan eens
+  in de lijst, dan wordt de eerste gekozen.
+- Hetzelfde voor Euromax, RWG (Rotterdam World Gateway) en APM.
+- Andere namen worden gezocht van de hele naam terug naar de eerste twee
+  woorden.
+
+**Depot en Depot Reference: altijd ZIE DELIVERY ORDER.** Beide staan in het
+controlescherm en worden bij elke shipment ingevuld. Het veld wordt gevonden
+op het label (*Depot*, *Depot Reference*). Is het een lijst, dan kiest de
+extensie de rij *ZIE DELIVERY ORDER*. Is het een tekstveld, dan typt ze het in.
+
+**Maersk is MAERCOP.** Contractor, carrier en shipping agent van Maersk
+krijgen Kopenhagen als stad, niet de loshaven: MAERCOP, nooit Maersk
+Rotterdam.
+
+**Schip aanmaken via Vessel Control (P578).**
+
+- **Schip aanmaken** opent de lijst van Vessel Control (P578) en drukt daar
+  op **Create**. Zo komt er altijd een leeg formulier (P579).
+- Toont het formulier al een bestaand schip, dan gaat de extensie terug naar
+  P578 en drukt ze opnieuw op Create.
+- Na het aanmaken zoekt de extensie de naam opnieuw op bij **Vessel**. De
+  lijst onthoudt de vorige zoekopdracht en toonde het nieuwe schip daardoor
+  niet. Nu zoekt ze eerst op niets en dan op de naam. Is het een gewone
+  dropdown, dan wordt die opnieuw geladen. Vindt ze het schip nog niet, dan
+  probeert ze het tot twee keer opnieuw.
+
 ## 9.67.0
 
 **"Lezen lukte niet: A listener indicated an asynchronous response…"** Bij een
