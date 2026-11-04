@@ -1,5 +1,52 @@
 # Wat er veranderd is
 
+## 9.70.0
+
+**Een verkeerd geleerde code vergeten.** In het controlescherm staat bij
+client, consignee, notify, carrier en unload nu *geleerd voor … ·
+**vergeten***. Klik je op **vergeten**, dan:
+
+- gebruikt de extensie die code niet meer voor die naam,
+- staat in elk veld dat de code van die naam kreeg weer de naam van de B/L.
+
+Bij de volgende **Aanmaken** zoekt de extensie in FitOn op de naam, of op de
+code (KUHNDOR).
+
+**Waarom KUEHNE + HEITZ op KUEHROT kwam.** Zocht de extensie op *KUEHNE* en
+gaf FitOn één rij (KUEHROT, een andere Kuehne), dan werd die genomen, ook
+al klopte alleen het eerste woord. Daarna werd hij ook nog geleerd. Nu:
+
+- Bij een naam van meer woorden is alleen het eerste woord nooit genoeg.
+  Een code met dezelfde beginletters alleen (KUEH…) ook niet.
+- Alleen een duidelijke treffer wordt onthouden: de code (KUHNDOR) of de
+  volledige naam.
+
+## 9.69.0
+
+**Backup voor grote documenten: zelf via Gemini of Copilot.** Een pakket dat
+te groot is voor de API, of een tegoed dat op is? In het venster **Shipment
+inlezen** staat nu **Backup: zelf via Gemini of Copilot**:
+
+1. **Vraag kopiëren**: dezelfde instructies die de extensie zelf aan Gemini
+   geeft, met het JSON-formaat erbij.
+2. Open gemini.google.com (of Copilot), voeg de PDF('s) toe en plak de
+   vraag.
+3. Plak het antwoord terug en druk op **Antwoord inlezen**.
+
+Het antwoord gaat verder als een gewone lezing: controlescherm, geschiedenis
+(met de vingerafdruk van de PDF als je die eerst in het vak sleept) en het
+opzoeken van het schip. Er gaat geen API-aanvraag uit en er is geen
+tijdslimiet.
+
+- Mislukt het lezen, dan staat de backup meteen open onder de foutmelding.
+- Wat de extensie verdraagt in het antwoord:
+  - codeblok-tekens (```json) en tekst eromheen
+  - een komma te veel
+  - getallen als tekst
+  - velden waar nog "text or null" staat: die blijven leeg
+- Is het antwoord geen geldige JSON, of geen lezing van shipping-documenten,
+  dan zegt de extensie dat en wordt niets overgenomen.
+
 ## 9.68.0
 
 **Vessel, POL, POD en contractor: de lijst wordt echt geopend.** Deze velden
