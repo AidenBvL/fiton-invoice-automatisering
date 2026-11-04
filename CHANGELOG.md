@@ -1,5 +1,29 @@
 # Wat er veranderd is
 
+## 9.66.0
+
+**Contractor op de FitOn-code: EVERROT, KUHNDOR.** Bij het aanmaken van een
+nieuwe shipment toont FitOn de contractors alleen als code: de eerste 4
+letters van het bedrijf en de eerste 3 van de stad. De extensie maakt die
+code nu zelf:
+
+| Op de B/L | Stad | Code |
+|---|---|---|
+| Evergreen (carrier) | Rotterdam (loshaven) | EVERROT |
+| KUEHNE + HEITZ HOLLAND B.V. | Dordrecht (uit het adres) | KUHNDOR |
+
+- **Carrier, contractor en shipping agent**: de stad is de loshaven, want
+  daar zit het kantoor van de rederij.
+- **Client, consignee en notify**: de stad komt uit hun adres op de B/L (het
+  woord na de postcode).
+- **Umlauten**: KUEHNE geeft KUHN én KUEH, MAERSK geeft MAER én MARS. Alleen
+  een code die echt in de lijst staat, wordt gekozen.
+- **Geen passende code**: dan blijft het veld leeg, en het overzicht noemt de
+  codes die wel met die letters beginnen (*wel EVERAMS, EVERANT*).
+- **Gewone dropdown**: dat werkt ook, niet alleen bij een popup-lijst.
+- **Naam aangepast** in het controlescherm: dan gebruikt de extensie de stad
+  van de B/L niet meer.
+
 ## 9.65.0
 
 **Contractor, POL en POD worden weer gekozen.** FitOn toont die lijsten als

@@ -335,6 +335,28 @@
     const fold = s => norm(s).replace(/([A-Z])([AOU])E/g, '$1$2');
     const UMLAUT = { AE: 'Ä', OE: 'Ö', UE: 'Ü' };
     const umlauted = t => String(t || '').replace(/([B-DF-HJ-NPR-TV-Z])(AE|OE|UE)/gi, (m, c, v) => c + (v === v.toUpperCase() ? UMLAUT[v.toUpperCase()] : UMLAUT[v.toUpperCase()].toLowerCase()));
+    /* FitOn relation codes: the first 4 letters of the name and the first 3 of
+       the city - EVERGREEN in Rotterdam is EVERROT, KÜHNE + HEITZ in Dordrecht
+       KUHNDOR. The new-shipment page lists contractors by that code only. */
+    /* KUEHNE may be KUHN (Kühne) or KUEH, MAERSK MAER or MARS: both are
+       tried, only one that is in the list is taken. */
+    const codePrefixes = name => {
+        const n = String(name || '').replace(/^\s*THE\s+/i, '');
+        return [...new Set([norm(n), fold(n)].map(x => x.replace(/[^A-Z0-9]/g, '').slice(0, 4)))].filter(x => x.length === 4);
+    };
+    const cityCode = city => fold(city).replace(/[^A-Z]/g, '').slice(0, 3);
+    function relationCodes(name, city) {
+        const b = cityCode(city);
+        return b.length === 3 ? codePrefixes(name).map(a => a + b) : [];
+    }
+    /* The city in an address: the word after the postcode
+       ("WILGENBOS 20 3311JX DORDRECHT THE NETHERLANDS" -> DORDRECHT). */
+    function addressCity(address) {
+        const t = norm(address);
+        const m = t.match(/\b(?:[A-Z]{1,2} )?\d{4,5}(?: ?[A-Z]{2}\b)? ([A-Z]{3,}(?: AAN DEN IJSSEL| AAN ZEE)?)/);
+        return m ? m[1] : '';
+    }
+
     /* What to type in a relation list, best first: the name, its core, the
        umlaut spelling (KÜHNE + HEITZ) and a word that needs no umlaut (HEITZ). */
     function relationTerms(name) {
@@ -606,6 +628,12 @@
         });
         const consignee = (r.consignee && r.consignee.name) || '';
         const notify = (r.notifyParty && r.notifyParty.name) || consignee;
+        // name -> city, for the FitOn code (KUHN + DOR). The line's local office sits at the port of discharge.
+        const cities = {};
+        const podCity = String((r.portOfDischarge && r.portOfDischarge.name) || '').split(',')[0].trim();
+        if (carrierName && podCity) cities[fold(carrierName)] = podCity;
+        if (consignee) cities[fold(consignee)] = addressCity(r.consignee.address);
+        if (r.notifyParty && r.notifyParty.name) cities[fold(notify)] = addressCity(r.notifyParty.address);
         const dest = r.placeOfDestination || {};
         const seal = c0.sealHealthCertificate || c0.sealBillOfLading || '';
         return {
@@ -648,6 +676,7 @@
             // what the documents call them, for learning the FitOn codes
             _names: { carrier: carrierName, client: consignee, consignee, notify, unload: dest.name || '' },
             _ports: portNames,
+            _cities: cities,
             _sealFrom: c0.sealHealthCertificate ? 'health certificate' : c0.sealBillOfLading ? 'bill of lading' : ''
         };
     }
@@ -1396,7 +1425,9 @@
                 }
             }
             if (!hit) {
-                tried.push(`"${term}": ${rows.length ? rows.slice(0, 4).map(r => r.cells[0]).join(', ') + (rows.length > 4 ? ' …' : '') : 'niets'}`);
+                const near = spec.near ? spec.near(rows) : [];
+                tried.push(`"${term}": ${near.length ? 'wel ' + near.join(', ')
+                    : rows.length ? rows.slice(0, 4).map(r => r.cells[0]).join(', ') + (rows.length > 4 ? ' …' : '') : 'niets'}`);
                 await shut(dlg);
                 if (!lovSearchBox(dlg)) break;          // without a search box another term shows the same rows
                 continue;
@@ -1440,7 +1471,9 @@
                 same: d => byCode(String(d)) || (!!n && (norm(d) === n || norm(d).startsWith(n + ' '))),
                 score: r => (byCode(r.text) ? 3 : byName(r)) };
         },
-        relation(v) {
+        /* city: where this party sits (from its address, or the port of
+           discharge for the line's local office), for its FitOn code. */
+        relation(v, city) {
             const raw = String(v || '').trim();
             const isCode = /^[A-Z0-9][A-Z0-9._&-]{1,14}$/.test(raw);
             // A one-word name (MAERSK) looks like a code too: an exact code wins, a row containing it is weak.
@@ -1448,12 +1481,21 @@
                 score: r => (r.cells.some(c => c.toUpperCase() === raw) ? 3 : norm(r.text).includes(raw) ? 1 : 0) };
             const n = fold(raw), core = fold(nameTerms(raw)[1] || raw);
             const words = core.split(' ').filter(w => w.length >= 3);
-            return { terms: relationTerms(raw), same: () => false,
+            const codes = relationCodes(raw, city), prefixes = codePrefixes(raw);
+            const codeCell = c => /^[A-Z0-9]{5,10}$/.test(String(c).trim().toUpperCase());
+            const prefixed = r => r.cells.some(c => codeCell(c) && prefixes.some(p => c.trim().toUpperCase().startsWith(p)));
+            return { terms: [...new Set([...codes, ...relationTerms(raw)].filter(Boolean))],
+                same: d => codes.includes(String(d).trim().toUpperCase()),
+                // rows that are only a code with the right first letters, to show when none fits
+                near: rows => rows.filter(prefixed).slice(0, 6).map(r => r.cells[0]),
                 score: r => {
+                    if (r.cells.some(c => codes.includes(c.trim().toUpperCase()))) return 3;
                     const t = fold(r.text);
                     if (r.cells.some(c => fold(c) === n || fold(c) === core)) return 3;
                     if (t.includes(n) || t.includes(core) || (words.length > 1 && words.every(w => t.includes(w)))) return 2;
-                    return words[0] && t.includes(words[0]) ? 1 : 0;
+                    if (words[0] && t.includes(words[0])) return 1;
+                    // a lone code row with the right first letters (EVERAMS when Rotterdam was expected): weak
+                    return prefixed(r) ? 1 : 0;
                 } };
         },
         words(v) {
@@ -1502,6 +1544,18 @@
         await ajaxIdle(3000);
         return node.value === opt.value ? { status: 'set', display: opt.text } : { status: 'error', note: 'keuze kwam niet aan' };
     }
+    /* The same choice as a popup list, on a page that draws the field as a
+       plain dropdown (the new-shipment page lists contractors as EVERROT, KUHNDOR). */
+    async function pickSelect(id, sp, label) {
+        const node = $(id);
+        const rows = [...node.options].filter(o => o.value).map(o => ({ node: o, cells: [o.text.trim()], text: o.text.trim() }));
+        const hit = choose(rows, sp.score);
+        if (!hit) {
+            const near = sp.near ? sp.near(rows) : [];
+            return { status: 'notfound', note: near.length ? `geen keuze voor ${label}; wel ${near.join(', ')}` : `geen keuze voor ${label}` };
+        }
+        return setSelect(id, o => o === hit.node, label);
+    }
     async function setRadio(id, value) {
         const radios = [...document.querySelectorAll(`input[type="radio"][name="${id}"]`)];
         if (!radios.length) return { status: 'absent' };
@@ -1532,14 +1586,16 @@
         if (v.pot) add('P890_TRANSHIPMENT_PORT_SEQ', 'POT', 'lov', port(v.pot));
         if (v.placeOfReceipt) add('P890_LOAD_PORT_SEQ_1', 'Place of Receipt', 'lov', port(v.placeOfReceipt));
         if (v.placeOfDelivery) add('P890_DISCHARGE_PORT_SEQ_1', 'Place of Delivery', 'lov', port(v.placeOfDelivery));
+        // The city only while the name is still the one from the documents (not edited to another party).
+        const rel = name => spec.relation(name, (v._cities || {})[fold(name)] || '');
         if (v.carrier) {
-            add('P890_CONTRACT_RELATION_SEQ', 'Contractor', 'lov', spec.relation(v.carrier), { learn: ['relation', 'carrier'] });
-            add('P890_CARRIER_RELATION_SEQ', 'Carrier', 'lov', spec.relation(v.carrier), { learn: ['relation', 'carrier'] });
-            add('P890_SHIP_AG_RELATION_SEQ', 'Shipping Agent', 'lov', spec.relation(v.carrier), { learn: ['relation', 'carrier'] });
+            add('P890_CONTRACT_RELATION_SEQ', 'Contractor', 'lov', rel(v.carrier), { learn: ['relation', 'carrier'] });
+            add('P890_CARRIER_RELATION_SEQ', 'Carrier', 'lov', rel(v.carrier), { learn: ['relation', 'carrier'] });
+            add('P890_SHIP_AG_RELATION_SEQ', 'Shipping Agent', 'lov', rel(v.carrier), { learn: ['relation', 'carrier'] });
         }
-        if (v.client) add('P890_CLIENT_RELATION_SEQ', 'Client', 'lov', spec.relation(v.client), { learn: ['relation', 'client'] });
-        if (v.consignee) add('P890_CONSIGNEE_RELATION_SEQ', 'Consignee', 'lov', spec.relation(v.consignee), { learn: ['relation', 'consignee'] });
-        if (v.notify) add('P890_NOTIFY_1_RELATION_SEQ', '1st Notify', 'lov', spec.relation(v.notify), { learn: ['relation', 'notify'] });
+        if (v.client) add('P890_CLIENT_RELATION_SEQ', 'Client', 'lov', rel(v.client), { learn: ['relation', 'client'] });
+        if (v.consignee) add('P890_CONSIGNEE_RELATION_SEQ', 'Consignee', 'lov', rel(v.consignee), { learn: ['relation', 'consignee'] });
+        if (v.notify) add('P890_NOTIFY_1_RELATION_SEQ', '1st Notify', 'lov', rel(v.notify), { learn: ['relation', 'notify'] });
         if (v.terminal) add('P890_TERMINAL_ADDRESS_SEQ', 'Discharge Terminal', 'lov', spec.words(v.terminal), { learn: ['terminal', 'terminal'] });
         if (v.unload) add('P890_UNLOADING_ADDRESS_SEQ', 'Unload', 'lov', spec.words(v.unload), { learn: ['unload', 'unload'] });
         // Customs Article is left alone: not used for these shipments.
@@ -1587,6 +1643,7 @@
 
     async function fillOne(t) {
         try {
+            if (t.kind === 'lov' && $(t.id) && $(t.id).tagName === 'SELECT') return await pickSelect(t.id, t.arg, t.label);
             if (t.kind === 'lov') return await pickLov(t.id, t.arg);
             if (t.kind === 'select') return await setSelect(t.id, t.arg, t.label);
             if (t.kind === 'radio') return await setRadio(t.id, t.arg);
