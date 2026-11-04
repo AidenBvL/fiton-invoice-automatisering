@@ -163,13 +163,13 @@
     /* The bridge is injected by content/invoice.js a moment after the page
        loads; it marks <html> with data-fiton-ajax once it runs. Wait for that
        first, and give up on the bridge only after it missed twice. */
-    async function apexSet(id, value, display) {
+    async function apexSet(id, value, display, action) {
         if (bridgeMisses >= 2) return { ok: false };
         await waitFor(() => document.documentElement.hasAttribute('data-fiton-ajax'), 4000, 100);
         const ticket = newId();
         return new Promise(resolve => {
             waiting.set(ticket, resolve);
-            window.dispatchEvent(new CustomEvent('fiton-apex-set', { detail: JSON.stringify({ ticket, id, value, display }) }));
+            window.dispatchEvent(new CustomEvent('fiton-apex-set', { detail: JSON.stringify({ ticket, id, value, display, action }) }));
             setTimeout(() => {
                 if (!waiting.has(ticket)) return;
                 waiting.delete(ticket);
@@ -365,6 +365,10 @@
         const m = t.match(/\b(?:[A-Z]{1,2} )?\d{4,5}(?: ?[A-Z]{2}\b)? ([A-Z]{3,}(?: AAN DEN IJSSEL| AAN ZEE)?)/);
         return m ? m[1] : '';
     }
+
+    /* Lines booked under an office elsewhere than the port of discharge:
+       Maersk is MAERCOP (Copenhagen), never Maersk Rotterdam. */
+    const LINE_CITY = [[/MAERSK|SEALAND/i, 'COPENHAGEN']];
 
     /* What to type in a relation list, best first: the name, its core, the
        umlaut spelling (KÜHNE + HEITZ) and a word that needs no umlaut (HEITZ). */
@@ -643,7 +647,8 @@
         // name -> city, for the FitOn code (KUHN + DOR). The line's local office sits at the port of discharge.
         const cities = {};
         const podCity = String((r.portOfDischarge && r.portOfDischarge.name) || '').split(',')[0].trim();
-        if (carrierName && podCity) cities[fold(carrierName)] = podCity;
+        const lineCity = (LINE_CITY.find(([re]) => re.test(carrierName)) || [])[1];
+        if (carrierName && (lineCity || podCity)) cities[fold(carrierName)] = lineCity || podCity;
         if (consignee) cities[fold(consignee)] = addressCity(r.consignee.address);
         if (r.notifyParty && r.notifyParty.name) cities[fold(notify)] = addressCity(r.notifyParty.address);
         const dest = r.placeOfDestination || {};
@@ -687,12 +692,15 @@
             origin: String((r.goods && r.goods.countryOfOrigin) || '').toUpperCase().slice(0, 2),
             // what the documents call them, for learning the FitOn codes
             _names: { carrier: carrierName, client: consignee, consignee, notify, unload: dest.name || '' },
+            // Always, for these shipments: the depot comes with the delivery order.
+            depot: DEPOT_DEFAULT, depotRef: DEPOT_DEFAULT,
             _ports: portNames,
             _cities: cities,
             _sealFrom: c0.sealHealthCertificate ? 'health certificate' : c0.sealBillOfLading ? 'bill of lading' : ''
         };
     }
 
+    const DEPOT_DEFAULT = 'ZIE DELIVERY ORDER';
     const FIELDS = [
         { sec: 'Schip en reis', key: 'vessel', label: 'Vessel' },
         { sec: 'Schip en reis', key: 'voyage', label: 'Voyage Nr', hint: 'mag leeg blijven' },
@@ -729,6 +737,8 @@
         { sec: 'Lading', key: 'gross', label: 'Weight (bruto kg)' },
         { sec: 'Lading', key: 'net', label: 'Nett Weight (kg)' },
         { sec: 'Lading', key: 'volume', label: 'Volume (cbm)' },
+        { sec: 'Depot', key: 'depot', label: 'Depot' },
+        { sec: 'Depot', key: 'depotRef', label: 'Depot Reference' },
         { sec: 'Lading', key: 'hsCode', label: 'HS-code', hint: 'ter info: Customs Article wordt niet ingevuld' },
         { sec: 'Lading', key: 'origin', label: 'Country of Origin (ISO)' },
         { sec: 'Lading', key: 'marks', label: 'Marks and Numbers' },
@@ -1350,16 +1360,46 @@
     }
     const lovSearchBox = dlg => dlg.querySelector('input.a-PopupLOV-search, .a-PopupLOV-searchBar input, input[type="search"], input[type="text"]');
     const lovMore = dlg => { const b = dlg.querySelector('.a-GV-loadMoreButton, .a-GV-loadMore button'); return b && shown(b) && !b.disabled ? b : null; };
+    /* What the page showed when a list would not open or gave no answer: for
+       whoever has to make it work on FitOn's real markup. */
+    function lovDiag(input, id, dlg) {
+        const attr = n => (n ? ['class', 'readonly', 'aria-controls', 'aria-expanded', 'role', 'type']
+            .map(a => n.hasAttribute(a) ? `${a}="${String(n.getAttribute(a) || '').slice(0, 80)}"` : '').filter(Boolean).join(' ') : '');
+        const ctl = input.getAttribute('aria-controls');
+        const el = ctl ? document.getElementById(ctl) : null;
+        const group = input.closest('.apex-item-group, .apex-item-wrapper, .t-Form-itemWrapper');
+        const d = dlg || el;
+        return [`${id}: <${input.tagName.toLowerCase()} ${attr(input)}>`,
+            `knop ${$(id + '_lov_btn') ? id + '_lov_btn' : group && group.querySelector('button') ? 'in de groep: ' + attr(group.querySelector('button')) : 'geen'}`,
+            ctl ? `lijst #${ctl}: ${el ? (shown(el) ? 'zichtbaar' : 'verborgen') + ' ' + attr(el) : 'niet op de pagina'}` : 'geen aria-controls',
+            d ? `zoekvak: ${lovSearchBox(d) ? attr(lovSearchBox(d)) : 'geen'}; rijen: ${lovRows(d).length}` : '',
+            d && lovRows(d)[0] ? `eerste rij: ${lovRows(d)[0].node.outerHTML.replace(/\s+/g, ' ').slice(0, 300)}` : '',
+            `andere lijsten open: ${[...document.querySelectorAll('.a-PopupLOV-dialog, .ui-dialog')].filter(shown).map(x => '#' + (x.id || x.className.split(' ')[0])).join(', ') || 'geen'}`
+        ].filter(Boolean).join(' | ');
+    }
     async function openLov(input, id) {
+        await sleep(300);
         const group = input.closest('.apex-item-group, .apex-item-wrapper, .t-Form-itemWrapper');
         const opener = $(id + '_lov_btn') || (group && group.querySelector('button')) || input;
-        opener.click();
-        let dlg = await waitFor(() => lovDialog(input), 4000, 150);
-        if (!dlg) {
-            // A read-only field opens on Enter / arrow down as well.
-            input.focus();
-            ['keydown', 'keyup'].forEach(t => input.dispatchEvent(new KeyboardEvent(t, { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, which: 40, altKey: true, bubbles: true })));
+        /* A real click is pointer down, mouse down, up and click: a list that
+           opens on mousedown ignores a bare click(). */
+        const press = node => {
+            const r = node.getBoundingClientRect();
+            const at = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+            try { node.dispatchEvent(new PointerEvent('pointerdown', at)); } catch (e) { /* no PointerEvent */ }
+            node.dispatchEvent(new MouseEvent('mousedown', at));
+            try { node.dispatchEvent(new PointerEvent('pointerup', at)); } catch (e) { /* no PointerEvent */ }
+            node.dispatchEvent(new MouseEvent('mouseup', at));
+            node.click();
+        };
+        const key = (k, code, extra) => ['keydown', 'keyup'].forEach(t => input.dispatchEvent(new KeyboardEvent(t, Object.assign({ key: k, code: k, keyCode: code, which: code, bubbles: true }, extra || {}))));
+        const tries = [() => press(opener), () => { if (opener !== input) press(input); },
+            () => { input.focus(); key('Enter', 13); }, () => { input.focus(); key('ArrowDown', 40, { altKey: true }); }];
+        let dlg = null;
+        for (const attempt of tries) {
+            attempt();
             dlg = await waitFor(() => lovDialog(input), 3000, 150);
+            if (dlg) break;
         }
         if (!dlg) return null;
         // the empty choice ("-") is there before the rows have come in
@@ -1387,10 +1427,21 @@
     async function lovSearch(dlg, term) {
         const box = lovSearchBox(dlg);
         if (!box) return false;
+        const go = () => {
+            const btn = dlg.querySelector('.a-PopupLOV-doSearch, button[aria-label="Search"]');
+            if (btn) btn.click();
+            else ['keydown', 'keypress', 'keyup'].forEach(t => box.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', keyCode: 13, which: 13, bubbles: true })));
+        };
+        /* The list remembers its last search: the same term again shows the
+           old rows, without a vessel created since. Search for nothing first. */
+        if (norm(box.value) === norm(term)) {
+            domSet(box, '');
+            go();
+            await sleep(250);
+            await ajaxIdle(6000);
+        }
         domSet(box, term);
-        const go = dlg.querySelector('.a-PopupLOV-doSearch, button[aria-label="Search"]');
-        if (go) go.click();
-        else ['keydown', 'keypress', 'keyup'].forEach(t => box.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', keyCode: 13, which: 13, bubbles: true })));
+        go();
         await sleep(250);
         await ajaxIdle(8000);
         await sleep(150);
@@ -1398,11 +1449,13 @@
     }
 
     /* Only one clear answer is taken. score: 3 = exact, 2 = good, 1 = weak (taken only when it is the only row). */
-    function choose(rows, score) {
+    function choose(rows, score, firstOfEqual) {
         const scored = rows.map(r => ({ r, s: score(r) })).filter(x => x.s > 0);
         if (!scored.length) return null;
         const best = Math.max(...scored.map(x => x.s));
         const top = scored.filter(x => x.s === best);
+        // Several rows of one terminal (ECT DELTA three times): any of them is it.
+        if (top.length > 1 && firstOfEqual && best >= 2 && top.every(x => norm(x.r.cells[0]) === norm(top[0].r.cells[0]))) return top[0].r;
         if (top.length !== 1) return null;
         if (best < 2 && rows.length > 1) return null;
         return top[0].r;
@@ -1419,16 +1472,20 @@
         for (const term of spec.terms.filter(Boolean)) {
             if (lovDialog(input)) await shut(lovDialog(input));
             const dlg = await openLov(input, id);
-            if (!dlg) return { status: 'error', note: 'lijst ging niet open' + (tried.length ? ` (gezocht: ${tried.join('; ')})` : '') };
+            if (!dlg) {
+                const debug = lovDiag(input, id, null);
+                log('LOV did not open', debug);
+                return { status: 'error', note: 'lijst ging niet open' + (tried.length ? ` (gezocht: ${tried.join('; ')})` : ''), debug };
+            }
             let rows, hit;
             if (await lovSearch(dlg, term)) {
                 rows = lovRows(dlg);
-                hit = choose(rows, spec.score);
+                hit = choose(rows, spec.score, spec.firstOfEqual);
             } else {
                 // A dropdown without a search box: look through its rows, Show More included.
                 for (let round = 0; round < 15; round++) {
                     rows = lovRows(dlg);
-                    hit = choose(rows, spec.score);
+                    hit = choose(rows, spec.score, spec.firstOfEqual);
                     const more = !hit && lovMore(dlg);
                     if (!more) break;
                     const count = rows.length;
@@ -1457,8 +1514,20 @@
             const changed = !hidden || hidden.value !== before || (spec.same && spec.same(shownValue()));
             return changed ? { status: 'set', display: shownValue() } : { status: 'error', note: 'waarde bleef hetzelfde' };
         }
-        return { status: 'notfound', note: tried.join('; ') };
+        const debug = lovDiag(input, id, lovDialog(input));
+        log('LOV gave no answer', debug);
+        return { status: 'notfound', note: tried.join('; '), debug };
     }
+
+    /* Rotterdam terminals by what Google or a schedule may call them:
+       pattern, FitOn name, what to type in the list. */
+    const TERMINALS = [
+        [/\bECT\b.*\bDELTA\b|\bDELTA\b.*\bECT\b|^DELTA (MARINE )?TERMINAL/, 'ECT DELTA', ['ECT DELTA', 'DELTA']],
+        [/EUROMAX/, 'EUROMAX', ['EUROMAX']],
+        [/\bRWG\b|ROTTERDAM WORLD GATEWAY|WORLD GATEWAY/, 'RWG', ['RWG', 'WORLD GATEWAY']],
+        [/\bAPM\b.*(MAASVLAKTE|\bMV ?II\b|\bMVII\b|\bMV ?2\b|\bII\b)/, 'APM', ['APM', 'MAASVLAKTE']],
+        [/\bAPM\b/, 'APM', ['APM']]
+    ];
 
     const spec = {
         exact(name) {
@@ -1508,6 +1577,30 @@
                     if (words[0] && t.includes(words[0])) return 1;
                     // a lone code row with the right first letters (EVERAMS when Rotterdam was expected): weak
                     return prefixed(r) ? 1 : 0;
+                } };
+        },
+        /* A discharge terminal as FitOn names it: "ECT Delta Marine Terminal"
+           is ECT DELTA, and every row under ECT DELTA will do. Searched from
+           the full name down to its first two words. */
+        terminal(v) {
+            const raw = String(v || '').trim();
+            if (/^[A-Z0-9][A-Z0-9._&-]{1,14}$/.test(raw)) return spec.relation(raw);
+            const n = norm(raw);
+            const known = TERMINALS.find(([re]) => re.test(n));
+            const base = known ? known[1] : '';
+            const STOP = /^(TERMINAL|TERMINALS|MARINE|ROTTERDAM|THE|BV|B|V|PORT|PORTS|CONTAINER|CONTAINERS|HUTCHISON|CO|LTD|NV)$/;
+            const words = n.split(' ').filter(w => w && !STOP.test(w));
+            const shorter = [];
+            for (let k = words.length; k >= 1; k--) if (k >= 2 || words[0].length >= 4) shorter.push(words.slice(0, k).join(' '));
+            const names = [...new Set([base, ...shorter].filter(Boolean))];
+            const terms = [...new Set([...(known ? known[2] : []), raw, ...shorter])].filter(t => t && t.length >= 2).slice(0, 5);
+            return { terms, same: d => names.some(x => norm(d) === x || norm(d).startsWith(x + ' ')), firstOfEqual: true,
+                score: r => {
+                    const c = norm(r.cells[0]), t = norm(r.text);
+                    if (names.some(x => c === x)) return 3;
+                    // ECT DELTA BARGE under ECT DELTA: good, the shortest name wins
+                    const hit = names.find(x => c.startsWith(x + ' ') || t.includes(x));
+                    return hit ? 2 + hit.length / 100 - c.length / 10000 : 0;
                 } };
         },
         words(v) {
@@ -1561,7 +1654,7 @@
     async function pickSelect(id, sp, label) {
         const node = $(id);
         const rows = [...node.options].filter(o => o.value).map(o => ({ node: o, cells: [o.text.trim()], text: o.text.trim() }));
-        const hit = choose(rows, sp.score);
+        const hit = choose(rows, sp.score, sp.firstOfEqual);
         if (!hit) {
             const near = sp.near ? sp.near(rows) : [];
             return { status: 'notfound', note: near.length ? `geen keuze voor ${label}; wel ${near.join(', ')}` : `geen keuze voor ${label}` };
@@ -1583,6 +1676,15 @@
     const dateForms = d => (iso(d) ? [nlDate(d), d, nlDate(d).replace(/-/g, '/'),
         `${d.slice(8)}-${['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'][Number(d.slice(5, 7)) - 1]}-${d.slice(0, 4)}`] : []);
     const hasDate = (text, d) => dateForms(d).some(f => String(text).toUpperCase().includes(f.toUpperCase()));
+
+    /* An item found by the text of its label ("Depot", "Depot Reference"),
+       for fields whose item name is not known here. */
+    function idByLabel(re) {
+        const label = [...document.querySelectorAll('label[for]')].find(l => re.test(String(l.innerText || l.textContent || '').replace(/\s+/g, ' ').trim()));
+        const id = label && label.getAttribute('for');
+        return id && $(id) ? id.replace(/_input$/, '') : '';
+    }
+    const isLovInput = node => !!node && node.tagName === 'INPUT' && (node.hasAttribute('aria-controls') || /popup-lov|popup_lov/.test(node.className) || !!$(node.id + '_lov_btn'));
 
     /* Every P890 item the plan can fill, in the order that respects the page's
        cascades: popup lists first (they refresh other lists), dates last (the
@@ -1608,9 +1710,21 @@
         if (v.client) add('P890_CLIENT_RELATION_SEQ', 'Client', 'lov', rel(v.client), { learn: ['relation', 'client'] });
         if (v.consignee) add('P890_CONSIGNEE_RELATION_SEQ', 'Consignee', 'lov', rel(v.consignee), { learn: ['relation', 'consignee'] });
         if (v.notify) add('P890_NOTIFY_1_RELATION_SEQ', '1st Notify', 'lov', rel(v.notify), { learn: ['relation', 'notify'] });
-        if (v.terminal) add('P890_TERMINAL_ADDRESS_SEQ', 'Discharge Terminal', 'lov', spec.words(v.terminal), { learn: ['terminal', 'terminal'] });
+        if (v.terminal) add('P890_TERMINAL_ADDRESS_SEQ', 'Discharge Terminal', 'lov', spec.terminal(v.terminal), { learn: ['terminal', 'terminal'] });
         if (v.unload) add('P890_UNLOADING_ADDRESS_SEQ', 'Unload', 'lov', spec.words(v.unload), { learn: ['unload', 'unload'] });
         // Customs Article is left alone: not used for these shipments.
+        /* Depot and its reference: a list (take the row with that text) or a
+           text field, whichever this page draws. */
+        [['depot', 'Depot', /^depot\s*\*?$/i, ['P890_DEPOT_ADDRESS_SEQ', 'P890_DEPOT_SEQ', 'P890_DEPOT']],
+         ['depotRef', 'Depot Reference', /^depot\s*ref(erence)?\.?\s*\*?$/i, ['P890_DEPOT_REFERENCE', 'P890_DEPOT_REF']]].forEach(([key, label, re, guesses]) => {
+            const value = String(v[key] || '').trim();
+            if (!value) return;
+            const id = guesses.find(g => $(g)) || idByLabel(re);
+            if (!id) return;
+            const node = $(id);
+            if (node.tagName === 'SELECT' || isLovInput(node)) add(id, label, 'lov', spec.exact(value));
+            else add(id, label, 'text', value.toUpperCase());
+        });
 
         if (v.incoterm) {
             const inco = o => optionCode(o) === codeOf(v.incoterm);
@@ -1684,7 +1798,17 @@
             const prev = plan.results[t.id];
             if (prev && prev.status === 'set' && t.kind === 'lov' && $(t.id + '_HIDDENVALUE') && $(t.id + '_HIDDENVALUE').value) continue;
             bar('Shipment invullen', `${esc(t.label)}…`, [{ label: 'Stoppen', run: stopPlan }]);
-            const res = await fillOne(t);
+            let res = await fillOne(t);
+            /* A vessel created a moment ago: the list may not show it yet.
+               Fetch the list again and search again, twice at most. */
+            for (let again = 0; t.vessel && plan.vesselCreatedAt && Date.now() - plan.vesselCreatedAt < 600000
+                && (res.status === 'notfound' || res.status === 'error') && again < 2; again++) {
+                bar('Shipment invullen', `${esc(t.label)}: het nieuwe schip opnieuw opzoeken…`, [{ label: 'Stoppen', run: stopPlan }]);
+                if ($(t.id) && $(t.id).tagName === 'SELECT') await apexSet(t.id, null, null, 'refresh');
+                await sleep(2000);
+                await ajaxIdle(5000);
+                res = await fillOne(t);
+            }
             if (res.status === 'absent') continue;
             if (t.optional && res.status === 'notfound') continue;
             res.label = t.label;
@@ -1736,9 +1860,10 @@
                 const errs = pageErrors();
                 halted = true;
                 bar('Shipment niet aangemaakt', `<div class="fsi-msg err">FitOn maakte de shipment niet aan${errs.length ? ':<ul>' + errs.map(e => `<li>${esc(e)}</li>`).join('') + '</ul>' : '.'}</div>
-                    Vul aan wat ontbreekt en druk zelf op <b>Create</b>; daarna vult de extensie de rest in.`,
+                    Vul aan wat ontbreekt en druk zelf op <b>Create</b>; daarna vult de extensie de rest in.` + debugHtml(plan),
                     [{ label: 'Opnieuw invullen en Create', hot: true, run: async () => { plan.createPressedAt = 0; await savePlan(plan); resume(); } },
                      { label: 'Stoppen', run: stopPlan }]);
+                wireDebug();
                 return;
             }
 
@@ -1780,6 +1905,25 @@
         }
     }
 
+    /* The lists that did not work, with what the page showed, to copy and send. */
+    function debugHtml(plan) {
+        const bad = Object.values(plan.results || {}).filter(r => r.debug && r.status !== 'set' && r.status !== 'same');
+        if (!bad.length) return '';
+        let version = '?';
+        try { version = chrome.runtime.getManifest().version; } catch (e) { /* extension reloaded */ }
+        const text = [`versie ${version} · pagina ${pageId() || '?'}`, ...bad.map(r => `${r.label}: ${r.note || r.status}\n  ${r.debug}`)].join('\n');
+        return `<details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px">Details van de lijsten die niet lukten</summary>
+            <textarea readonly rows="5" style="width:100%;font-size:11px" data-debug>${esc(text)}</textarea>
+            <button type="button" class="fsi-btn fsi-btn-sm" data-debug-copy>Kopiëren</button>
+            <span style="font-size:11px">stuur dit naar wie de extensie onderhoudt</span></details>`;
+    }
+    function wireDebug() {
+        const copy = document.querySelector('[data-debug-copy]');
+        if (copy) copy.onclick = async () => {
+            const ta = document.querySelector('[data-debug]');
+            try { await navigator.clipboard.writeText(ta.value); copy.textContent = 'Gekopieerd'; } catch (e) { ta.focus(); ta.select(); }
+        };
+    }
     function summary(plan) {
         const rows = Object.entries(plan.results || {});
         const ok = rows.filter(([, r]) => r.status === 'set' || r.status === 'same');
@@ -1788,8 +1932,10 @@
               Kijk de pagina na (groen = ingevuld, rood = niet gelukt) en druk op <b>Apply Changes</b>.</div>
             ${bad.length ? `<ul class="fsi-res">${bad.map(([, r]) => `<li class="no">✗ <b>${esc(r.label)}</b>: ${esc(r.note || (r.status === 'notfound' ? 'niet gevonden' : r.status))}</li>`).join('')}</ul>` : ''}
             <details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px">Ingevuld</summary><ul class="fsi-res">
-              ${ok.map(([, r]) => `<li class="ok">✓ ${esc(r.label)}${r.display ? ': ' + esc(r.display) : ''}</li>`).join('')}</ul></details>`;
+              ${ok.map(([, r]) => `<li class="ok">✓ ${esc(r.label)}${r.display ? ': ' + esc(r.display) : ''}</li>`).join('')}</ul></details>`
+            + debugHtml(plan);
         bar('Shipment ingevuld', html);
+        wireDebug();
     }
 
     /* What someone picks by hand before Apply Changes is the FitOn code for
@@ -1839,9 +1985,10 @@
         const task = { id: newId(), planId: plan.id, at: Date.now(), state: 'pending',
             name: v.vessel, imo: imoValid(v.imo) ? String(v.imo).replace(/\D/g, '') : '', callSign: v.callSign || '', flag: v.flag || '' };
         await store.set(VESSEL_KEY, task);
-        const url = pageUrl(579);
+        // Vessel Control's list (P578); its Create button gives a fresh form (P579).
+        const url = pageUrl(578);
         const w = url ? window.open(url, '_blank') : null;
-        bar('Schip aanmaken', (w ? 'Vessel Control is geopend in een nieuw tabblad.' : 'Open zelf <b>Vessel Control → Create</b> in een ander tabblad; de extensie vult het schip daar in.')
+        bar('Schip aanmaken', (w ? 'Vessel Control is geopend in een nieuw tabblad; daar wordt op Create gedrukt.' : 'Open zelf <b>Vessel Control</b> in een ander tabblad; de extensie drukt daar op Create en vult het schip in.')
             + ' Zodra het schip er is, gaat het hier verder.', [{ label: 'Zonder schip verder', run: () => skipVessel(plan) }, { label: 'Stoppen', run: stopPlan }]);
         if (again) log('vessel task retried');
     }
@@ -1860,6 +2007,26 @@
        P579 - VESSEL CONTROL
        ====================================================================== */
     const onP579 = () => !!$('P579_NAME');
+    const onP578 = () => pageId() === '578' && !onP579();
+    const vesselCreateButton = () => document.querySelector('button[data-otel-label="CREATE"]')
+        || [...document.querySelectorAll('button')].find(b => shown(b) && /^create$/i.test(buttonText(b)));
+    // A vessel task this tab may act on: waiting, recent, and not yet pressed Create for too often.
+    const freshVesselTask = t => t && t.state === 'pending' && Date.now() - t.at < 10 * 60 * 1000;
+
+    /* P578 - Vessel Control's list: press Create for a new vessel. Once per
+       task (and once more after coming back from a filled-in form). */
+    async function runP578() {
+        const task = await store.get(VESSEL_KEY);
+        if (!freshVesselTask(task) || (task.createClicks || 0) >= 2 || (task.createdClickAt && Date.now() - task.createdClickAt < 15000)) return;
+        const btn = await waitFor(vesselCreateButton, 8000, 200);
+        if (!btn) { bar('Schip aanmaken', `Druk op <b>Create</b> voor een nieuw schip; de extensie vult <b>${esc(task.name)}</b> daarna in.`); return; }
+        task.createClicks = (task.createClicks || 0) + 1;
+        task.createdClickAt = Date.now();
+        await store.set(VESSEL_KEY, task);
+        bar('Schip aanmaken', `Create wordt ingedrukt voor <b>${esc(task.name)}</b>…`);
+        await sleep(300);
+        btn.click();
+    }
 
     async function runP579() {
         const task = await store.get(VESSEL_KEY);
@@ -1890,6 +2057,18 @@
         const createBtn = document.querySelector('button[data-otel-label="CREATE"]')
             || [...document.querySelectorAll('button')].find(b => shown(b) && /^create$/i.test(buttonText(b)));
         if ((seq && seq.value) || !createBtn || String($('P579_NAME').value || '').trim()) {
+            /* A form that already holds a vessel: back to the list (P578) and
+               Create from there - only for the tab the extension sent here. */
+            const ours = task.createdClickAt && Date.now() - task.createdClickAt < 5 * 60 * 1000;
+            const back = pageUrl(578);
+            if (ours && back && (task.createClicks || 0) < 2) {
+                task.createdClickAt = 0;
+                await store.set(VESSEL_KEY, task);
+                bar('Schip aanmaken', `Dit formulier toont een bestaand schip; terug naar Vessel Control voor een nieuw schip…`);
+                await sleep(500);
+                location.href = back;
+                return;
+            }
             bar('Schip aanmaken', `Dit formulier toont een bestaand schip. Ga naar <b>Vessel Control</b> en druk op <b>Create</b>; dan vult de extensie <b>${esc(task.name)}</b> in.`);
             return;
         }
@@ -1924,6 +2103,7 @@
             if (task.state === 'created') {
                 plan.results = plan.results || {};
                 delete plan.results.P890_VESSEL_SEQ;
+                plan.vesselCreatedAt = Date.now();
                 await savePlan(plan);
                 bar('Shipment inlezen', 'Schip aangemaakt; het wordt nu gekozen…');
                 await sleep(800);
@@ -1938,12 +2118,13 @@
        BOOT
        ====================================================================== */
     loadLearned();
-    let p579Done = false;
+    let p579Done = false, p578Done = false;
     function boot() {
         try {
             if (teButton()) placeButton();
             if (onP890()) runP890();
             if (!p579Done && (onP579() || session.get(VESSEL_TAB))) { p579Done = true; runP579(); }
+            if (!p578Done && onP578()) { p578Done = true; runP578(); }
         } catch (e) { log('boot failed: ' + e.message); }
     }
     boot();
