@@ -95,7 +95,7 @@
         <div data-ton><label>Maximum (€)</label>
           <input type="number" data-f="max" step="0.01" value="${r.max === undefined ? '' : esc(r.max)}"></div>
       </div>
-      <div class="when">Geldt als de zending dit zegt · leeg = altijd</div>
+      <div class="when">Geldt als de zending dit zegt · leeg = altijd · meerdere waarden met een komma: één ervan is genoeg</div>
       <div class="grid4">
         ${R.CONDITIONS.map(c => `<div><label>${esc(c.label)}</label>
           <input type="text" data-w="${c.key}" value="${esc(when[c.key] || '')}" placeholder="${esc(c.hint)}"></div>`).join('')}

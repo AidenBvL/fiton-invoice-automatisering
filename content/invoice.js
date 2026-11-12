@@ -4775,10 +4775,15 @@
     }
 
     const condText = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+    /* A condition may list alternatives - "ECT DELTA, ECT DELTA TERMINAL GATE"
+       or "RWG; EUROMAX" - and one of them is enough. Each is matched on whole
+       words: terminal "ECT" is in "ECT DELTA TERMINAL GATE", not in "SECTION". */
+    const condOptions = v => String(v || '').split(/[,;|\n]+/).map(condText).filter(Boolean);
     const ruleMatches = (rule, ctx) => Object.keys(rule.when || {}).every(k => {
-        const want = condText(rule.when[k]);
-        // whole words: terminal "ECT" is not in "SECTION"
-        return !want || (' ' + condText(ctx[k]) + ' ').includes(' ' + want + ' ');
+        const wants = condOptions(rule.when[k]);
+        if (!wants.length) return true;
+        const have = ' ' + condText(ctx[k]) + ' ';
+        return wants.some(w => have.includes(' ' + w + ' '));
     });
 
     /* The expected cost lines for a shipment: the settings' rules, the
@@ -4798,7 +4803,9 @@
 
         const ctxOf = box => ({
             terminal: box.terminal || facts.terminal, checkpoint: box.checkpoint || facts.checkpoint,
-            unload: box.unload || facts.unload, carrier: facts.carrier || facts.contractor,
+            // losadres: the code (CONSNIJ) or the city (NIJKERK), whichever the rule names
+            unload: [box.unload || facts.unload, box.unloadCity || facts.unloadCity].filter(v => v && v.trim() !== '-').join(' '),
+            carrier: facts.carrier || facts.contractor,
             containerType: box.type || facts.containerType, client: facts.client
         });
         ['terminal', 'checkpoint', 'unload'].forEach(k => {

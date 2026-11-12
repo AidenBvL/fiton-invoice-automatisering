@@ -14,7 +14,8 @@
        when: { terminal, checkpoint, unload, carrier, containerType, client } }
    An empty condition matches anything; a filled one must appear in what the
    shipment says (case and spacing ignored): checkpoint "LINEAGE" matches
-   "LINEAGE  MAASVLAKTE". */
+   "LINEAGE  MAASVLAKTE". Alternatives are separated by a comma: terminal
+   "ECT DELTA, EUROMAX" matches either. *Losadres* is the unload code or city. */
 
 (function (root) {
   'use strict';
@@ -26,7 +27,7 @@
   const MAX_CHUNKS = 40;
 
   const CONDITIONS = [
-    { key: 'terminal',      label: 'Terminal',      hint: 'RWG, ECT…' },
+    { key: 'terminal',      label: 'Terminal',      hint: 'RWG, ECT DELTA…' },
     { key: 'checkpoint',    label: 'Checkpoint',    hint: 'LINEAGE, AMERICOLD…' },
     { key: 'unload',        label: 'Losadres',      hint: 'WIJLEV…' },
     { key: 'carrier',       label: 'Rederij',       hint: 'YANGROT…' },

@@ -1,5 +1,20 @@
 # Wat er veranderd is
 
+## 9.70.1
+
+**Verwachte kosten vonden tarieven met meerdere waarden niet.** Stond bij een
+tarief *Terminal: ECT DELTA, ECT DELTA TERMINAL GATE*, dan zocht de extensie
+naar die hele zin als één terminal, en die bestaat niet. Daardoor viel het
+tarief weg, en met het transporttarief ook de diesel. Nu:
+
+- Een komma (of puntkomma) scheidt alternatieven: één ervan is genoeg.
+  *ECT DELTA, EUROMAX* past op *ECT DELTA TERMINAL GATE* en op *EUROMAX*.
+  Geldt voor alle voorwaarden: terminal, checkpoint, losadres, rederij,
+  containertype en klant.
+- Nog steeds hele woorden: *ECT* past op *ECT DELTA*, niet op *SECTION*.
+- **Losadres** kijkt nu naar de code (CONSNIJ) én de plaats (Unload City),
+  dus *NIJKERK* past ook zodra de plaats op de containerpagina staat.
+
 ## 9.70.0
 
 **Een verkeerd geleerde code vergeten.** In het controlescherm staat bij
