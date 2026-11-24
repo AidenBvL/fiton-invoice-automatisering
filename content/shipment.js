@@ -2226,6 +2226,410 @@
     } catch (e) { log('storage events unavailable'); }
 
     /* ======================================================================
+       P890 - SHIPMENT EXPORTEREN
+       ----------------------------------------------------------------------
+       The [TE] page of an existing shipment holds the booking, the shipment,
+       the container and its cargo on one page. "Shipment exporteren" puts
+       all of it on the clipboard as one JSON object, for another portal:
+         booking / shipment / containers  - named keys, values cleaned up
+                                            (dates ISO, numbers as numbers,
+                                            lists as { seq, text })
+         reports                          - every report on the page (Costs,
+                                            Revenues, History, ...) as rows
+         fields                           - every P890 item as it is, by id
+       What each key holds and where it comes from: docs/shipment-export.md.
+       The values are what the screen shows now, saved or not.
+       ====================================================================== */
+    const EXPORT_FORMAT = 'fiton-shipment-export';
+    const EXPORT_VERSION = 1;
+
+    /* [json path, item (without P890_), kind]. containers.0 is the container
+       on the page; cargo packages (1..5) are added separately. */
+    const EXPORT_MAP = [
+        ['booking.bookingNo', 'FILE_NO', 'text'],
+        ['booking.fileSeq', 'FILE_SEQ', 'text'],
+        ['booking.status', 'STATUS', 'code'],
+        ['booking.bookPeriod', 'BOOKPERIOD', 'text'],
+        ['booking.vessel', 'VESSEL_SEQ', 'lov'],
+        ['booking.voyageNr', 'VOYAGE_NR', 'text'],
+        ['booking.pol', 'LOAD_PORT_SEQ', 'port'],
+        ['booking.pod', 'DISCHARGE_PORT_SEQ', 'port'],
+        ['booking.pot', 'TRANSHIPMENT_PORT_SEQ', 'port'],
+        ['booking.etaSchedule', 'SCHEDULE_SEQ', 'select'],
+        ['booking.eta', 'ETA', 'date'],
+        ['booking.etdSchedule', 'PORT_SCHEDULE_SEQ', 'select'],
+        ['booking.etd', 'ETD', 'date'],
+        ['booking.bookedEta', 'BOOKED_ETA', 'date'],
+        ['booking.bookedEtd', 'BOOKED_ETD', 'date'],
+        ['booking.agentNominatedCargo', 'AGENT_NOMINAT_CARGO_FLAG', 'flag'],
+        ['booking.agent', 'AGENT_RELATION_SEQ', 'lov'],
+        ['booking.agentContact', 'AGENT_CONTACT_SEQ', 'select'],
+        ['booking.mblIncoterm', 'INCOTERM_SEQ', 'select'],
+        ['booking.freightTerms', 'PREPAID_COLLECT_FLAG', 'freight'],
+        ['booking.incotermPlace', 'INCOTERM_CITY', 'text'],
+        ['booking.contractor', 'CONTRACT_RELATION_SEQ', 'lov'],
+        ['booking.carrier', 'CARRIER_RELATION_SEQ', 'lov'],
+        ['booking.purchaseQuotation', 'QUOTATION_SEQ', 'select'],
+        ['booking.shippingAgent', 'SHIP_AG_RELATION_SEQ', 'lov'],
+        ['booking.shippingAgentContact', 'SHIP_AG_CONTACT_SEQ', 'select'],
+        ['booking.dischargeTerminal', 'TERMINAL_ADDRESS_SEQ', 'lov'],
+        ['booking.masterBl.number', 'MASTER_BL', 'text'],
+        ['booking.masterBl.weightKg', 'MASTER_BL_WEIGHT_KG', 'num'],
+        ['booking.masterBl.volumeCbm', 'MASTER_BL_CBM', 'num'],
+        ['booking.masterBl.copy', 'MASTER_BL_COPY_FLAG', 'flag'],
+        ['booking.masterBl.copyDate', 'MASTER_BL_COPY_DATE', 'date'],
+        ['booking.masterBl.original', 'MASTER_BL_ORIG_FLAG', 'flag'],
+        ['booking.masterBl.originalDate', 'MASTER_BL_ORIG_DATE', 'date'],
+        ['booking.invoiceAgent.copy', 'INVOICE_AGENT_COPY_FLAG', 'flag'],
+        ['booking.invoiceAgent.copyDate', 'INVOICE_AGENT_COPY_DATE', 'date'],
+        ['booking.totals.weightKg', 'BOOKING_TOT_WEIGHT', 'num'],
+        ['booking.totals.volumeCbm', 'BOOKING_TOT_CBM', 'num'],
+        ['booking.remark', 'REMARK', 'text'],
+
+        ['shipment.shipmentNo', 'BOOKING_NO', 'text'],
+        ['shipment.bookingSeq', 'BOOKING_SEQ', 'text'],
+        ['shipment.status', 'STATUS_1', 'code'],
+        ['shipment.placeOfReceipt', 'LOAD_PORT_SEQ_1', 'port'],
+        ['shipment.placeOfDelivery', 'DISCHARGE_PORT_SEQ_1', 'port'],
+        ['shipment.client', 'CLIENT_RELATION_SEQ', 'lov'],
+        ['shipment.clientReference', 'CLIENT_REFERENCE', 'text'],
+        ['shipment.clientContact', 'CLIENT_CONTACT_SEQ', 'select'],
+        ['shipment.clientBlocked', 'CLIENT_BLOCKED_FLAG', 'flag'],
+        ['shipment.incoterm', 'INCOTERM_SEQ_1', 'select'],
+        ['shipment.incotermCity', 'INCOTERM_CITY_1', 'text'],
+        ['shipment.salesQuotation', 'QUOTATION_SEQ_1', 'select'],
+        ['shipment.serviceLevel', 'SERVICE_LEVEL_SEQ', 'select'],
+        ['shipment.scenario', 'SCENARIO_SEQ', 'select'],
+        ['shipment.shipper', 'SHIPPER', 'text'],
+        ['shipment.productReadyDate', 'PRODUCT_READY_DATE', 'date'],
+        ['shipment.consignee', 'CONSIGNEE_RELATION_SEQ', 'lov'],
+        ['shipment.consigneeReference', 'CONSIGNEE_REFERENCE', 'text'],
+        ['shipment.notify1', 'NOTIFY_1_RELATION_SEQ', 'lov'],
+        ['shipment.notify1Contact', 'NOTIFY_1_CONTACT_SEQ', 'select'],
+        ['shipment.notify2', 'NOTIFY_2_RELATION_SEQ', 'lov'],
+        ['shipment.notify2Contact', 'NOTIFY_2_CONTACT_SEQ', 'select'],
+        ['shipment.handledBy', 'HANDLED_USER', 'select'],
+        ['shipment.handoverToFinance', 'HANDOVER_FINANCE_FLAG', 'flag'],
+        ['shipment.department', 'DEPARTMENT_SEQ', 'select'],
+        ['shipment.houseBl.number', 'HOUSE_BL', 'text'],
+        ['shipment.houseBl.copy', 'HOUSE_BL_COPY_FLAG', 'flag'],
+        ['shipment.houseBl.copyDate', 'HOUSE_BL_COPY_DATE', 'date'],
+        ['shipment.houseBl.original', 'HOUSE_BL_ORIG_FLAG', 'flag'],
+        ['shipment.houseBl.originalDate', 'HOUSE_BL_ORIG_DATE', 'date'],
+        ...[['commercialInvoice', 'COMMERCIAL_INV'], ['packingList', 'PACKING_LIST'], ['formA', 'FORM_A'],
+            ['certificateOfOrigin', 'COO'], ['other', 'OTHER']].flatMap(([key, item]) => [
+            [`shipment.documents.${key}.copy`, `${item}_COPY_FLAG`, 'flag'],
+            [`shipment.documents.${key}.copyDate`, `${item}_COPY_DATE`, 'date'],
+            [`shipment.documents.${key}.original`, `${item}_ORIG_FLAG`, 'flag'],
+            [`shipment.documents.${key}.originalDate`, `${item}_ORIG_DATE`, 'date']]),
+        ['shipment.documents.other.description', 'OTHER', 'text'],
+        ['shipment.financials.revenues', 'REVENUES', 'num'],
+        ['shipment.financials.expectedCosts', 'EXPECTED_COSTS', 'num'],
+        ['shipment.financials.profitLoss', 'PROFIT_LOSS', 'num'],
+        ['shipment.remark', 'REMARK_1', 'text'],
+
+        ['containers.0.containerSeq', 'CONTAINER_SEQ', 'text'],
+        ['containers.0.containerNr', 'CONTAINER_NR', 'text'],
+        ['containers.0.containerType', 'CONTAINER_TYPE_SEQ', 'select'],
+        ['containers.0.reefer', 'REEFER_FLAG', 'flag'],
+        ['containers.0.temperatureC', 'TEMPERATURE_C', 'num'],
+        ['containers.0.ventilation', 'VENTILATION', 'radio'],
+        ['containers.0.drainHoles', 'DRAIN_HOLES', 'radio'],
+        ['containers.0.foodGrade', 'FOOD_GRADE_FLAG', 'flag'],
+        ['containers.0.carrierSealNr', 'CARRIER_SEAL_NR', 'text'],
+        ['containers.0.shipperSealNr', 'SHIPPER_SEAL_NR', 'text'],
+        ['containers.0.customsDocumentNr', 'CUSTOMS_DOCUMENT_NR', 'text'],
+        ['containers.0.customsBlocked', 'CUSTOMS_BLOCKED_FLAG', 'flag'],
+        ['containers.0.dischargeDate', 'DISCHARGE_DATE', 'date'],
+        ['containers.0.emptyPickupDate', 'DEPOT_LOADING_DATE', 'date'],
+        ['containers.0.fullGateInDate', 'FULL_GATE_IN_DATE', 'date'],
+        ['containers.0.releaseNr', 'RELEASE_NR', 'text'],
+        ['containers.0.releaseValidUntil', 'RELEASE_VALID_UNTIL', 'date'],
+        ['containers.0.checkpoint', 'CHECKPOINT_ADDRESS_SEQ', 'lov'],
+        ['containers.0.checkpointDateTime', 'CHECKPOINT_DATE', 'date'],
+        ['containers.0.unload', 'UNLOADING_ADDRESS_SEQ', 'lov'],
+        ['containers.0.unloadReference', 'UNLOADING_REFERENCE', 'text'],
+        ['containers.0.unloadDateTime', 'UNLOADING_DATE', 'date'],
+        ['containers.0.depot', 'DEPOT_ADDRESS_SEQ', 'lov'],
+        ['containers.0.depotReference', 'DEPOT_REFERENCE', 'text'],
+        ['containers.0.transportOrderSeq', 'TRANSPORT_ORDER_SEQ', 'text'],
+        ['containers.0.cargo.bookingLineSeq', 'BOOKING_LINE_SEQ', 'text'],
+        ['containers.0.cargo.itemNr', 'ITEM_NO', 'text'],
+        ['containers.0.cargo.dangerousGoods', 'DANGEROUS_GOODS_FLAG', 'flag'],
+        ['containers.0.cargo.unCode', 'UN_CODE', 'text'],
+        ['containers.0.cargo.class', 'CLASS', 'text'],
+        ['containers.0.cargo.packingGroup', 'PACKING_GROUP', 'text'],
+        ['containers.0.cargo.grossWeightKg', 'WEIGHT_KG', 'num'],
+        ['containers.0.cargo.nettWeightKg', 'NETT_WEIGHT_KG', 'num'],
+        ['containers.0.cargo.volumeCbm', 'VOLUME_CBM', 'num'],
+        ['containers.0.cargo.marksAndNumbers', 'MARKS_AND_NUMBERS', 'text'],
+        ['containers.0.cargo.goodsDescription', 'GOODS_DESCRIPTION', 'text'],
+        ['containers.0.cargo.customsArticle', 'CUSTOMS_ARTICLE_SEQ', 'lov'],
+        ['containers.0.cargo.countryOfOrigin', 'ORIGIN_COUNTRY_SEQ', 'select'],
+        ['containers.0.cargo.product', 'GRP_PRODUCT_SEQ', 'select']
+    ];
+
+    const clean = s => String(s == null ? '' : s).replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+    const itemLabel = id => { const l = $(id + '_LABEL') || document.querySelector(`label[for="${id}"]`); return l ? clean(l.textContent) : ''; };
+
+    /* One APEX item as the screen has it now, whatever kind it is. */
+    function itemRaw(id) {
+        const node = $(id);
+        const lovValue = $(id + '_HIDDENVALUE');
+        if (lovValue) return { kind: 'lov', value: lovValue.value, text: node ? node.value : '' };
+        if (!node) {
+            const named = document.querySelector(`[name="${id}"]`);
+            return named ? { kind: 'hidden', value: named.value } : null;
+        }
+        const tag = node.tagName;
+        if (tag === 'A-DATE-PICKER') {
+            const inp = $(id + '_input') || node.querySelector('input');
+            return { kind: 'date', value: inp ? inp.value : (node.getAttribute('value') || '') };
+        }
+        if (tag === 'SELECT') {
+            const o = node.options[node.selectedIndex];
+            return { kind: 'select', value: node.value, text: o ? clean(o.text) : '' };
+        }
+        if (node.classList.contains('radio_group')) {
+            const on = node.querySelector('input:checked');
+            return { kind: 'radio', value: on ? on.value : '', text: on ? (on.getAttribute('data-display') || on.value) : '' };
+        }
+        if (node.classList.contains('checkbox_group')) {
+            const boxes = [...node.querySelectorAll('input[type="checkbox"]')];
+            const on = boxes.filter(b => b.checked).map(b => b.value);
+            return { kind: 'checkbox', value: on.join(':'), checked: on.length > 0 };
+        }
+        if (tag === 'INPUT' || tag === 'TEXTAREA') {
+            const shownAs = $(id + '_DISPLAY');
+            return shownAs ? { kind: 'display', value: node.value, text: clean(shownAs.textContent) }
+                : { kind: node.type === 'hidden' ? 'hidden' : 'text', value: node.value };
+        }
+        return { kind: 'other', value: clean(node.textContent) };
+    }
+
+    const nothing = v => blank(v) || String(v).trim() === '-';
+    function isoFrom(v) {
+        const t = clean(v);
+        const m = t.match(/^(\d{1,2})-(\d{1,2})-(\d{4})(?:\s*(\d{1,2}):(\d{2}))?$/);
+        if (!m) return t || null;
+        const d = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+        return m[4] ? `${d}T${m[4].padStart(2, '0')}:${m[5]}` : d;
+    }
+    function numFrom(v) {
+        let t = clean(v).replace(/\s/g, '');
+        if (!t) return null;
+        if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');   // 1.234,50
+        else t = t.replace(/,/g, '');                                         // 1,234.50
+        const n = Number(t);
+        return isNaN(n) ? null : n;
+    }
+    // "40HC RF - 40 FT HIGH CUBE REEFER CONTAINER" -> "40HC RF"; "Aiden van Lent (...)" -> null
+    const codeFrom = text => { const m = clean(text).match(/^(.+?) - /); return m ? m[1] : null; };
+
+    const KINDS = {
+        text: r => (nothing(r.value) ? null : clean(r.value)),
+        num: r => numFrom(r.value),
+        date: r => (nothing(r.value) ? null : isoFrom(r.value)),
+        flag: r => (r.kind === 'checkbox' ? r.checked : /^y$/i.test(r.value) ? true : /^n$/i.test(r.value) ? false : null),
+        radio: r => (nothing(r.value) ? null : clean(r.text || r.value)),
+        freight: r => ({ P: 'PREPAID', C: 'COLLECT' })[String(r.value || '').toUpperCase()] || null,
+        code: r => (nothing(r.value) ? null : { code: clean(r.value), text: clean(r.text) || null }),
+        select: r => (nothing(r.value) ? null : { value: clean(r.value), code: codeFrom(r.text), text: clean(r.text) || null }),
+        lov: r => (nothing(r.value) && nothing(r.text) ? null : { seq: nothing(r.value) ? null : clean(r.value), text: nothing(r.text) ? null : clean(r.text) }),
+        // "Haikou (CNHAK)" -> name Haikou, unlocode CNHAK
+        port: r => {
+            if (nothing(r.value) && nothing(r.text)) return null;
+            const t = nothing(r.text) ? '' : clean(r.text);
+            const m = t.match(/^(.*?)\s*\(([A-Z]{2}[A-Z0-9]{3})\)$/);
+            return { seq: nothing(r.value) ? null : clean(r.value), text: t || null, name: m ? m[1] : (t || null), unlocode: m ? m[2] : null };
+        }
+    };
+
+    function setPath(obj, path, value) {
+        const keys = path.split('.');
+        let o = obj;
+        keys.slice(0, -1).forEach((k, i) => {
+            const nextIsIndex = /^\d+$/.test(keys[i + 1]);
+            if (o[k] === undefined) o[k] = nextIsIndex ? [] : {};
+            o = o[k];
+        });
+        o[keys[keys.length - 1]] = value;
+    }
+
+    /* Every report on the page, by its region's title: rows of { column: text }.
+       A control break (Creditor, Debtor) goes on each row as "group". */
+    function exportReports() {
+        const out = {};
+        const titleOf = region => {
+            const h = region && region.querySelector(':scope > .t-Region-header .t-Region-title');
+            return h ? clean(h.textContent).replace(/\s*\((shipment|booking)\s+\d+\)\s*$/i, '') : '';
+        };
+        const add = (region, rows) => {
+            let key = titleOf(region) || 'Report';
+            if (out[key] && rows === null) return;
+            while (out[key] && out[key].__region !== region) key += ' (2)';
+            if (!out[key]) { out[key] = []; Object.defineProperty(out[key], '__region', { value: region }); }
+            if (rows) out[key].push(...rows);
+        };
+        document.querySelectorAll('.t-Region').forEach(region => {
+            const own = el => el.closest('.t-Region') === region;
+            const tables = [...region.querySelectorAll('table.t-Report-report, table.a-IRR-table')].filter(own);
+            tables.forEach(t => add(region, tableRows(t)));
+            if (!tables.length && [...region.querySelectorAll('.nodatafound, .a-IRR-noDataMsg')].some(own)) add(region, null);
+        });
+        return out;
+    }
+    function tableRows(table) {
+        const trs = [...table.querySelectorAll('tr')].filter(tr => tr.closest('table') === table);
+        const head = trs.find(tr => tr.querySelector('th') && !tr.querySelector('td'));
+        const names = head ? [...head.children].map(th => clean(th.textContent)) : [];
+        const rows = [];
+        let group = null;
+        trs.forEach(tr => {
+            if (tr === head) return;
+            const cells = [...tr.children];
+            if (!cells.length) return;
+            if (cells.length === 1 || cells.every(c => c.tagName === 'TH')) { group = clean(tr.textContent) || group; return; }
+            const row = {};
+            cells.forEach((c, i) => {
+                const v = clean(c.innerText !== undefined ? c.innerText : c.textContent);
+                const k = names[i] || `col${i + 1}`;
+                if (!names[i] && !v) return;
+                row[k] = v;
+            });
+            const vals = Object.values(row).filter(Boolean);
+            if (!vals.length || vals.some(v => /^report total/i.test(v)) || vals.every(v => /^sum\s*:/i.test(v))) return;
+            if (group) row.group = group;
+            rows.push(row);
+        });
+        return rows;
+    }
+
+    /* Every P890 item: { label, kind, value, text? }, by item id. */
+    function exportFields() {
+        const ids = [...new Set([...document.querySelectorAll('[name^="P890_"]')].map(n => n.getAttribute('name')))]
+            .filter(id => /^P890_[A-Z0-9_]+$/.test(id)).sort();
+        const out = {};
+        ids.forEach(id => {
+            const r = itemRaw(id);
+            if (!r) return;
+            const f = { label: itemLabel(id) || null, kind: r.kind, value: r.kind === 'checkbox' ? r.checked : (r.value === undefined ? null : r.value) };
+            if (r.text !== undefined && r.text !== r.value) f.text = r.text;
+            out[id] = f;
+        });
+        return out;
+    }
+
+    function buildExport() {
+        const data = {
+            format: EXPORT_FORMAT,
+            version: EXPORT_VERSION,
+            exportedAt: new Date().toISOString(),
+            source: { system: 'FitOn', page: 'P890', extension: (() => { try { return chrome.runtime.getManifest().version; } catch (e) { return null; } })() },
+            booking: {}, shipment: {}, containers: []
+        };
+        EXPORT_MAP.forEach(([path, item, kind]) => {
+            const r = itemRaw('P890_' + item);
+            setPath(data, path, r ? KINDS[kind](r) : null);
+        });
+        // cargo: up to five package lines
+        const box = data.containers[0];
+        if (box) {
+            box.cargo.packages = [1, 2, 3, 4, 5].map(i => {
+                const count = itemRaw('P890_NUMBER_OF_PACKAGES_' + i), type = itemRaw('P890_PACKAGE_PACKAGE_SEQ_' + i);
+                const n = count ? numFrom(count.value) : null, t = type ? KINDS.select(type) : null;
+                return n === null && !t ? null : { line: i, count: n, type: t };
+            }).filter(Boolean);
+            if (!box.containerNr && !box.containerSeq) data.containers = [];
+        }
+        data.reports = exportReports();
+        data.fields = exportFields();
+        return data;
+    }
+
+    /* Only on a shipment that exists: a new [TE] page has nothing to export. */
+    const exportable = () => onP890() && !!clean(($('P890_BOOKING_NO') || {}).value || ($('P890_BOOKING_SEQ') || {}).value);
+
+    function placeExportButton() {
+        if ($('fsi-export') || !exportable()) return;
+        const anchor = document.querySelector('button[data-otel-label="MESSAGE"]') || document.querySelector('button[data-otel-label="CANCEL"]');
+        if (!anchor) return;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.id = 'fsi-export';
+        b.className = 't-Button';
+        b.innerHTML = '<span class="t-Button-label">Shipment exporteren</span>';
+        b.addEventListener('click', openExport);
+        anchor.insertAdjacentElement('afterend', b);
+    }
+
+    async function copyText(text) {
+        try { await navigator.clipboard.writeText(text); return true; }
+        catch (e) {
+            // older route: a selected textarea and the copy command
+            const ta = document.createElement('textarea');
+            ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.select();
+            let ok = false;
+            try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+            ta.remove();
+            return ok;
+        }
+    }
+
+    async function openExport() {
+        closeModal();
+        let data, json;
+        try { data = buildExport(); json = JSON.stringify(data, null, 2); }
+        catch (e) { log('export failed', e); bar('Shipment exporteren', `<div class="fsi-msg err">Exporteren lukte niet: ${esc(e.message)}</div>`); return; }
+        const copied = await copyText(json);
+        const s = data.shipment || {}, b = data.booking || {};
+        const rowsOf = re => { const k = Object.keys(data.reports).find(x => re.test(x)); return k ? data.reports[k].length : 0; };
+        const name = `shipment-${s.shipmentNo || 'export'}.json`;
+        modal = document.createElement('div');
+        modal.className = 'fsi fsi-overlay';
+        modal.innerHTML = `
+          <div class="fsi-modal" role="dialog" aria-label="Shipment exporteren" style="max-width:820px">
+            <div class="fsi-head"><h3>Shipment exporteren</h3><button type="button" class="fsi-x" data-close>×</button></div>
+            <div class="fsi-body">
+              <div class="fsi-msg ${copied ? 'ok' : 'warn'}" data-said>${copied
+                ? '<b>Gekopieerd naar het klembord.</b> Plak het in het andere portaal (Ctrl+V).'
+                : '<b>Kopiëren lukte niet vanzelf.</b> Klik in het vak hieronder, Ctrl+A en Ctrl+C — of download het bestand.'}</div>
+              <div style="margin:0 0 8px;color:#334155">Shipment <b>${esc(s.shipmentNo || '?')}</b> · booking ${esc(b.bookingNo || '?')}
+                · ${data.containers.length} container${data.containers.length === 1 ? '' : 's'}
+                · ${rowsOf(/^costs?\b/i)} kostenregel(s) · ${rowsOf(/^revenues?\b/i)} opbrengstregel(s)
+                · ${Object.keys(data.fields).length} velden</div>
+              <div class="fsi-f"><textarea readonly rows="16" data-json style="font:12px/1.4 ui-monospace,Consolas,monospace;white-space:pre">${esc(json)}</textarea></div>
+              <div class="fsi-hint" style="font-size:11px;color:#64748b;margin-top:4px">Wat nu op het scherm staat, ook wat nog niet met Apply Changes is opgeslagen.
+                Welke sleutel wat betekent: docs/shipment-export.md in de repository van de extensie.</div>
+            </div>
+            <div class="fsi-foot">
+              <button type="button" class="fsi-btn" data-download>Downloaden (.json)</button>
+              <button type="button" class="fsi-btn" data-copy>Opnieuw kopiëren</button>
+              <button type="button" class="fsi-btn fsi-btn-hot" data-close>Sluiten</button></div>
+          </div>`;
+        document.body.appendChild(modal);
+        modal.querySelectorAll('[data-close]').forEach(x => { x.onclick = closeModal; });
+        modal.addEventListener('mousedown', e => { if (e.target === modal) closeModal(); });
+        const said = modal.querySelector('[data-said]');
+        modal.querySelector('[data-copy]').onclick = async () => {
+            const ok = await copyText(json);
+            said.className = 'fsi-msg ' + (ok ? 'ok' : 'warn');
+            said.innerHTML = ok ? '<b>Opnieuw gekopieerd.</b>' : '<b>Kopiëren lukte niet.</b> Selecteer de tekst zelf, of download het bestand.';
+        };
+        modal.querySelector('[data-download]').onclick = () => {
+            const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+            const a = document.createElement('a');
+            a.href = url; a.download = name;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+        };
+        log('exported', data);
+    }
+    // for the test page and the console: the same object as the button copies
+    window.__fitonShipmentExport = () => buildExport();
+
+    /* ======================================================================
        BOOT
        ====================================================================== */
     loadLearned();
@@ -2234,6 +2638,7 @@
         try {
             if (teButton()) placeButton();
             if (onP890()) runP890();
+            placeExportButton();
             if (!p579Done && (onP579() || session.get(VESSEL_TAB))) { p579Done = true; runP579(); }
             if (!p578Done && onP578()) { p578Done = true; runP578(); }
         } catch (e) { log('boot failed: ' + e.message); }
@@ -2243,6 +2648,6 @@
     // APEX renders regions late; look again for the first 20 seconds.
     let tries = 0;
     const poll = setInterval(() => { boot(); if (++tries > 40) clearInterval(poll); }, 500);
-    try { new MutationObserver(() => { if (teButton() && !$('fsi-open')) placeButton(); }).observe(document.documentElement, { childList: true, subtree: true }); }
+    try { new MutationObserver(() => { if (teButton() && !$('fsi-open')) placeButton(); if (!$('fsi-export')) placeExportButton(); }).observe(document.documentElement, { childList: true, subtree: true }); }
     catch (e) { /* no observer: the poll above still places the button */ }
 })();

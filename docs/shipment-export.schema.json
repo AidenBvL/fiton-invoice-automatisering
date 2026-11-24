@@ -1,0 +1,902 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fiton-shipment-export.v1.schema.json",
+  "title": "FitOn shipment export (version 1)",
+  "description": "What \"Shipment exporteren\" on FitOn page P890 copies to the clipboard. See docs/shipment-export.md.",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "exportedAt",
+    "source",
+    "booking",
+    "shipment",
+    "containers",
+    "reports",
+    "fields"
+  ],
+  "properties": {
+    "format": {
+      "const": "fiton-shipment-export"
+    },
+    "version": {
+      "const": 1
+    },
+    "exportedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "system": {
+          "const": "FitOn"
+        },
+        "page": {
+          "type": "string"
+        },
+        "extension": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "booking": {
+      "type": "object",
+      "properties": {
+        "bookingNo": {
+          "$ref": "#/$defs/text",
+          "description": "P890_FILE_NO (Booking)"
+        },
+        "fileSeq": {
+          "$ref": "#/$defs/text",
+          "description": "P890_FILE_SEQ"
+        },
+        "status": {
+          "$ref": "#/$defs/code",
+          "description": "P890_STATUS (Status)"
+        },
+        "bookPeriod": {
+          "$ref": "#/$defs/text",
+          "description": "P890_BOOKPERIOD (Book Period)"
+        },
+        "vessel": {
+          "$ref": "#/$defs/lov",
+          "description": "P890_VESSEL_SEQ (Vessel)"
+        },
+        "voyageNr": {
+          "$ref": "#/$defs/text",
+          "description": "P890_VOYAGE_NR (Voyage Nr)"
+        },
+        "pol": {
+          "$ref": "#/$defs/port",
+          "description": "P890_LOAD_PORT_SEQ (POL)"
+        },
+        "pod": {
+          "$ref": "#/$defs/port",
+          "description": "P890_DISCHARGE_PORT_SEQ (POD)"
+        },
+        "pot": {
+          "$ref": "#/$defs/port",
+          "description": "P890_TRANSHIPMENT_PORT_SEQ (POT)"
+        },
+        "etaSchedule": {
+          "$ref": "#/$defs/select",
+          "description": "P890_SCHEDULE_SEQ (ETA)"
+        },
+        "eta": {
+          "$ref": "#/$defs/date",
+          "description": "P890_ETA (ETA)"
+        },
+        "etdSchedule": {
+          "$ref": "#/$defs/select",
+          "description": "P890_PORT_SCHEDULE_SEQ (ETD)"
+        },
+        "etd": {
+          "$ref": "#/$defs/date",
+          "description": "P890_ETD (ETD)"
+        },
+        "bookedEta": {
+          "$ref": "#/$defs/date",
+          "description": "P890_BOOKED_ETA (Booked ETA)"
+        },
+        "bookedEtd": {
+          "$ref": "#/$defs/date",
+          "description": "P890_BOOKED_ETD (Booked ETD)"
+        },
+        "agentNominatedCargo": {
+          "$ref": "#/$defs/flag",
+          "description": "P890_AGENT_NOMINAT_CARGO_FLAG (Agent Nominated Cargo)"
+        },
+        "agent": {
+          "$ref": "#/$defs/lov",
+          "description": "P890_AGENT_RELATION_SEQ (Agent)"
+        },
+        "agentContact": {
+          "$ref": "#/$defs/select",
+          "description": "P890_AGENT_CONTACT_SEQ (Contact)"
+        },
+        "mblIncoterm": {
+          "$ref": "#/$defs/select",
+          "description": "P890_INCOTERM_SEQ (MBL Incoterm)"
+        },
+        "freightTerms": {
+          "$ref": "#/$defs/freight",
+          "description": "P890_PREPAID_COLLECT_FLAG (Prepaid)"
+        },
+        "incotermPlace": {
+          "$ref": "#/$defs/text",
+          "description": "P890_INCOTERM_CITY (Incoterm Place)"
+        },
+        "contractor": {
+          "$ref": "#/$defs/lov",
+          "description": "P890_CONTRACT_RELATION_SEQ (Contractor)"
+        },
+        "carrier": {
+          "$ref": "#/$defs/lov",
+          "description": "P890_CARRIER_RELATION_SEQ (Carrier)"
+        },
+        "purchaseQuotation": {
+          "$ref": "#/$defs/select",
+          "description": "P890_QUOTATION_SEQ (Purchase Quotation)"
+        },
+        "shippingAgent": {
+          "$ref": "#/$defs/lov",
+          "description": "P890_SHIP_AG_RELATION_SEQ (Shipping Agent)"
+        },
+        "shippingAgentContact": {
+          "$ref": "#/$defs/select",
+          "description": "P890_SHIP_AG_CONTACT_SEQ (Contact)"
+        },
+        "dischargeTerminal": {
+          "$ref": "#/$defs/lov",
+          "description": "P890_TERMINAL_ADDRESS_SEQ (Discharge Terminal)"
+        },
+        "masterBl": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "$ref": "#/$defs/text",
+              "description": "P890_MASTER_BL (Master BL)"
+            },
+            "weightKg": {
+              "$ref": "#/$defs/num",
+              "description": "P890_MASTER_BL_WEIGHT_KG (Weight)"
+            },
+            "volumeCbm": {
+              "$ref": "#/$defs/num",
+              "description": "P890_MASTER_BL_CBM (Volume)"
+            },
+            "copy": {
+              "$ref": "#/$defs/flag",
+              "description": "P890_MASTER_BL_COPY_FLAG (Master BL (copy))"
+            },
+            "copyDate": {
+              "$ref": "#/$defs/date",
+              "description": "P890_MASTER_BL_COPY_DATE (New)"
+            },
+            "original": {
+              "$ref": "#/$defs/flag",
+              "description": "P890_MASTER_BL_ORIG_FLAG ((orig))"
+            },
+            "originalDate": {
+              "$ref": "#/$defs/date",
+              "description": "P890_MASTER_BL_ORIG_DATE (New)"
+            }
+          }
+        },
+        "invoiceAgent": {
+          "type": "object",
+          "properties": {
+            "copy": {
+              "$ref": "#/$defs/flag",
+              "description": "P890_INVOICE_AGENT_COPY_FLAG (Invoice Agent (copy))"
+            },
+            "copyDate": {
+              "$ref": "#/$defs/date",
+              "description": "P890_INVOICE_AGENT_COPY_DATE (New)"
+            }
+          }
+        },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "weightKg": {
+              "$ref": "#/$defs/num",
+              "description": "P890_BOOKING_TOT_WEIGHT"
+            },
+            "volumeCbm": {
+              "$ref": "#/$defs/num",
+              "description": "P890_BOOKING_TOT_CBM"
+            }
+          }
+        },
+        "remark": {
+          "$ref": "#/$defs/text",
+          "description": "P890_REMARK (Remark)"
+        }
+      }
+    },
+    "shipment": {
+      "type": "object",
+      "properties": {
+        "shipmentNo": {
+          "$ref": "#/$defs/text",
+          "description": "P890_BOOKING_NO (Shipment)"
+        },
+        "bookingSeq": {
+          "$ref": "#/$defs/text",
+          "description": "P890_BOOKING_SEQ"
+        },
+        "status": {
+          "$ref": "#/$defs/code",
+          "description": "P890_STATUS_1 (Status)"
+        },
+        "placeOfReceipt": {
+          "$ref": "#/$defs/port",
+          "description": "P890_LOAD_PORT_SEQ_1 (Place of Receipt)"
+        },
+        "placeOfDelivery": {
+          "$ref": "#/$defs/port",
+          "description": "P890_DISCHARGE_PORT_SEQ_1 (Place of Delivery)"
+        },
+        "client": {
+          "$ref": "#/$defs/lov",
+          "description": "P890_CLIENT_RELATION_SEQ (Client)"
+        },
+        "clientReference": {
+          "$ref": "#/$defs/text",
+          "description": "P890_CLIENT_REFERENCE (Client Reference)"
+        },
+        "clientContact": {
+          "$ref": "#/$defs/select",
+          "description": "P890_CLIENT_CONTACT_SEQ (Contact)"
+        },
+        "clientBlocked": {
+          "$ref": "#/$defs/flag",
+          "description": "P890_CLIENT_BLOCKED_FLAG"
+        },
+        "incoterm": {
+          "$ref": "#/$defs/select",
+          "description": "P890_INCOTERM_SEQ_1 (Incoterm)"
+        },
+        "incotermCity": {
+          "$ref": "#/$defs/text",
+          "description": "P890_INCOTERM_CITY_1 (Incoterm City)"
+        },
+        "salesQuotation": {
+          "$ref": "#/$defs/select",
+          "description": "P890_QUOTATION_SEQ_1 (Sales Quotation)"
+        },
+        "serviceLevel": {
+          "$ref": "#/$defs/select",
+          "description": "P890_SERVICE_LEVEL_SEQ (Service Level)"
+        },
+        "scenario": {
+          "$ref": "#/$defs/select",
+          "description": "P890_SCENARIO_SEQ (Scenario)"
+        },
+        "shipper": {
+          "$ref": "#/$defs/text",
+          "description": "P890_SHIPPER (Shipper)"
+        },
+        "productReadyDate": {
+          "$ref": "#/$defs/date",
+          "description": "P890_PRODUCT_READY_DATE (Product Ready Date)"
+        },
+        "consignee": {
+          "$ref": "#/$defs/lov",
+          "description": "P890_CONSIGNEE_RELATION_SEQ (Consignee)"
+        },
+        "consigneeReference": {
+          "$ref": "#/$defs/text",
+          "description": "P890_CONSIGNEE_REFERENCE (Consignee Reference)"
+        },
+        "notify1": {
+          "$ref": "#/$defs/lov",
+          "description": "P890_NOTIFY_1_RELATION_SEQ (1st Notify)"
+        },
+        "notify1Contact": {
+          "$ref": "#/$defs/select",
+          "description": "P890_NOTIFY_1_CONTACT_SEQ (Contact)"
+        },
+        "notify2": {
+          "$ref": "#/$defs/lov",
+          "description": "P890_NOTIFY_2_RELATION_SEQ (2nd Notify)"
+        },
+        "notify2Contact": {
+          "$ref": "#/$defs/select",
+          "description": "P890_NOTIFY_2_CONTACT_SEQ (Contact)"
+        },
+        "handledBy": {
+          "$ref": "#/$defs/select",
+          "description": "P890_HANDLED_USER (Handled By)"
+        },
+        "handoverToFinance": {
+          "$ref": "#/$defs/flag",
+          "description": "P890_HANDOVER_FINANCE_FLAG (Handover to Finance Department)"
+        },
+        "department": {
+          "$ref": "#/$defs/select",
+          "description": "P890_DEPARTMENT_SEQ (Department)"
+        },
+        "houseBl": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "$ref": "#/$defs/text",
+              "description": "P890_HOUSE_BL (House BL)"
+            },
+            "copy": {
+              "$ref": "#/$defs/flag",
+              "description": "P890_HOUSE_BL_COPY_FLAG (HOUSE_BL (copy))"
+            },
+            "copyDate": {
+              "$ref": "#/$defs/date",
+              "description": "P890_HOUSE_BL_COPY_DATE (New)"
+            },
+            "original": {
+              "$ref": "#/$defs/flag",
+              "description": "P890_HOUSE_BL_ORIG_FLAG ((orig))"
+            },
+            "originalDate": {
+              "$ref": "#/$defs/date",
+              "description": "P890_HOUSE_BL_ORIG_DATE (New)"
+            }
+          }
+        },
+        "documents": {
+          "type": "object",
+          "properties": {
+            "commercialInvoice": {
+              "type": "object",
+              "properties": {
+                "copy": {
+                  "$ref": "#/$defs/flag",
+                  "description": "P890_COMMERCIAL_INV_COPY_FLAG (COMMERCIAL_INV (copy))"
+                },
+                "copyDate": {
+                  "$ref": "#/$defs/date",
+                  "description": "P890_COMMERCIAL_INV_COPY_DATE (New)"
+                },
+                "original": {
+                  "$ref": "#/$defs/flag",
+                  "description": "P890_COMMERCIAL_INV_ORIG_FLAG ((orig))"
+                },
+                "originalDate": {
+                  "$ref": "#/$defs/date",
+                  "description": "P890_COMMERCIAL_INV_ORIG_DATE (New)"
+                }
+              }
+            },
+            "packingList": {
+              "type": "object",
+              "properties": {
+                "copy": {
+                  "$ref": "#/$defs/flag",
+                  "description": "P890_PACKING_LIST_COPY_FLAG (PACKING_LIST (copy))"
+                },
+                "copyDate": {
+                  "$ref": "#/$defs/date",
+                  "description": "P890_PACKING_LIST_COPY_DATE (New)"
+                },
+                "original": {
+                  "$ref": "#/$defs/flag",
+                  "description": "P890_PACKING_LIST_ORIG_FLAG ((orig))"
+                },
+                "originalDate": {
+                  "$ref": "#/$defs/date",
+                  "description": "P890_PACKING_LIST_ORIG_DATE (New)"
+                }
+              }
+            },
+            "formA": {
+              "type": "object",
+              "properties": {
+                "copy": {
+                  "$ref": "#/$defs/flag",
+                  "description": "P890_FORM_A_COPY_FLAG (FORM_A (copy))"
+                },
+                "copyDate": {
+                  "$ref": "#/$defs/date",
+                  "description": "P890_FORM_A_COPY_DATE (New)"
+                },
+                "original": {
+                  "$ref": "#/$defs/flag",
+                  "description": "P890_FORM_A_ORIG_FLAG ((orig))"
+                },
+                "originalDate": {
+                  "$ref": "#/$defs/date",
+                  "description": "P890_FORM_A_ORIG_DATE (New)"
+                }
+              }
+            },
+            "certificateOfOrigin": {
+              "type": "object",
+              "properties": {
+                "copy": {
+                  "$ref": "#/$defs/flag",
+                  "description": "P890_COO_COPY_FLAG (COO (copy))"
+                },
+                "copyDate": {
+                  "$ref": "#/$defs/date",
+                  "description": "P890_COO_COPY_DATE (New)"
+                },
+                "original": {
+                  "$ref": "#/$defs/flag",
+                  "description": "P890_COO_ORIG_FLAG ((orig))"
+                },
+                "originalDate": {
+                  "$ref": "#/$defs/date",
+                  "description": "P890_COO_ORIG_DATE (New)"
+                }
+              }
+            },
+            "other": {
+              "type": "object",
+              "properties": {
+                "copy": {
+                  "$ref": "#/$defs/flag",
+                  "description": "P890_OTHER_COPY_FLAG (OTHER (copy))"
+                },
+                "copyDate": {
+                  "$ref": "#/$defs/date",
+                  "description": "P890_OTHER_COPY_DATE (New)"
+                },
+                "original": {
+                  "$ref": "#/$defs/flag",
+                  "description": "P890_OTHER_ORIG_FLAG ((orig))"
+                },
+                "originalDate": {
+                  "$ref": "#/$defs/date",
+                  "description": "P890_OTHER_ORIG_DATE (New)"
+                },
+                "description": {
+                  "$ref": "#/$defs/text",
+                  "description": "P890_OTHER (Other)"
+                }
+              }
+            }
+          }
+        },
+        "financials": {
+          "type": "object",
+          "properties": {
+            "revenues": {
+              "$ref": "#/$defs/num",
+              "description": "P890_REVENUES (Revenues)"
+            },
+            "expectedCosts": {
+              "$ref": "#/$defs/num",
+              "description": "P890_EXPECTED_COSTS (Expected Costs)"
+            },
+            "profitLoss": {
+              "$ref": "#/$defs/num",
+              "description": "P890_PROFIT_LOSS (Profit Loss)"
+            }
+          }
+        },
+        "remark": {
+          "$ref": "#/$defs/text",
+          "description": "P890_REMARK_1 (Remark)"
+        }
+      }
+    },
+    "containers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "containerSeq": {
+            "$ref": "#/$defs/text",
+            "description": "P890_CONTAINER_SEQ"
+          },
+          "containerNr": {
+            "$ref": "#/$defs/text",
+            "description": "P890_CONTAINER_NR (Container Nr)"
+          },
+          "containerType": {
+            "$ref": "#/$defs/select",
+            "description": "P890_CONTAINER_TYPE_SEQ (Container Type)"
+          },
+          "reefer": {
+            "$ref": "#/$defs/flag",
+            "description": "P890_REEFER_FLAG"
+          },
+          "temperatureC": {
+            "$ref": "#/$defs/num",
+            "description": "P890_TEMPERATURE_C (Temperature)"
+          },
+          "ventilation": {
+            "$ref": "#/$defs/radio",
+            "description": "P890_VENTILATION (Ventilation)"
+          },
+          "drainHoles": {
+            "$ref": "#/$defs/radio",
+            "description": "P890_DRAIN_HOLES (Drain Holes)"
+          },
+          "foodGrade": {
+            "$ref": "#/$defs/flag",
+            "description": "P890_FOOD_GRADE_FLAG (Food Grade)"
+          },
+          "carrierSealNr": {
+            "$ref": "#/$defs/text",
+            "description": "P890_CARRIER_SEAL_NR (Carrier Seal Nr)"
+          },
+          "shipperSealNr": {
+            "$ref": "#/$defs/text",
+            "description": "P890_SHIPPER_SEAL_NR (Shipper Seal Nr)"
+          },
+          "customsDocumentNr": {
+            "$ref": "#/$defs/text",
+            "description": "P890_CUSTOMS_DOCUMENT_NR (Customs Document Nr)"
+          },
+          "customsBlocked": {
+            "$ref": "#/$defs/flag",
+            "description": "P890_CUSTOMS_BLOCKED_FLAG"
+          },
+          "dischargeDate": {
+            "$ref": "#/$defs/date",
+            "description": "P890_DISCHARGE_DATE (Discharge Date)"
+          },
+          "emptyPickupDate": {
+            "$ref": "#/$defs/date",
+            "description": "P890_DEPOT_LOADING_DATE (Empty Pickup Date)"
+          },
+          "fullGateInDate": {
+            "$ref": "#/$defs/date",
+            "description": "P890_FULL_GATE_IN_DATE (Full Gate In Date)"
+          },
+          "releaseNr": {
+            "$ref": "#/$defs/text",
+            "description": "P890_RELEASE_NR (Release Nr)"
+          },
+          "releaseValidUntil": {
+            "$ref": "#/$defs/date",
+            "description": "P890_RELEASE_VALID_UNTIL (Release Valid Until)"
+          },
+          "checkpoint": {
+            "$ref": "#/$defs/lov",
+            "description": "P890_CHECKPOINT_ADDRESS_SEQ (Checkpoint)"
+          },
+          "checkpointDateTime": {
+            "$ref": "#/$defs/date",
+            "description": "P890_CHECKPOINT_DATE (Checkpoint Date/Time)"
+          },
+          "unload": {
+            "$ref": "#/$defs/lov",
+            "description": "P890_UNLOADING_ADDRESS_SEQ (Unload)"
+          },
+          "unloadReference": {
+            "$ref": "#/$defs/text",
+            "description": "P890_UNLOADING_REFERENCE (Unload Reference)"
+          },
+          "unloadDateTime": {
+            "$ref": "#/$defs/date",
+            "description": "P890_UNLOADING_DATE (Unload Date/Time)"
+          },
+          "depot": {
+            "$ref": "#/$defs/lov",
+            "description": "P890_DEPOT_ADDRESS_SEQ (Depot)"
+          },
+          "depotReference": {
+            "$ref": "#/$defs/text",
+            "description": "P890_DEPOT_REFERENCE (Depot Reference)"
+          },
+          "transportOrderSeq": {
+            "$ref": "#/$defs/text",
+            "description": "P890_TRANSPORT_ORDER_SEQ"
+          },
+          "cargo": {
+            "type": "object",
+            "properties": {
+              "bookingLineSeq": {
+                "$ref": "#/$defs/text",
+                "description": "P890_BOOKING_LINE_SEQ"
+              },
+              "itemNr": {
+                "$ref": "#/$defs/text",
+                "description": "P890_ITEM_NO (Item Nr)"
+              },
+              "dangerousGoods": {
+                "$ref": "#/$defs/flag",
+                "description": "P890_DANGEROUS_GOODS_FLAG (Dangerous Goods)"
+              },
+              "unCode": {
+                "$ref": "#/$defs/text",
+                "description": "P890_UN_CODE (UN Code)"
+              },
+              "class": {
+                "$ref": "#/$defs/text",
+                "description": "P890_CLASS (Class)"
+              },
+              "packingGroup": {
+                "$ref": "#/$defs/text",
+                "description": "P890_PACKING_GROUP (Packing Group)"
+              },
+              "grossWeightKg": {
+                "$ref": "#/$defs/num",
+                "description": "P890_WEIGHT_KG (Weight)"
+              },
+              "nettWeightKg": {
+                "$ref": "#/$defs/num",
+                "description": "P890_NETT_WEIGHT_KG (Nett Weight)"
+              },
+              "volumeCbm": {
+                "$ref": "#/$defs/num",
+                "description": "P890_VOLUME_CBM (Volume)"
+              },
+              "marksAndNumbers": {
+                "$ref": "#/$defs/text",
+                "description": "P890_MARKS_AND_NUMBERS (Marks and Numbers)"
+              },
+              "goodsDescription": {
+                "$ref": "#/$defs/text",
+                "description": "P890_GOODS_DESCRIPTION (Goods Description)"
+              },
+              "customsArticle": {
+                "$ref": "#/$defs/lov",
+                "description": "P890_CUSTOMS_ARTICLE_SEQ (Customs Article)"
+              },
+              "countryOfOrigin": {
+                "$ref": "#/$defs/select",
+                "description": "P890_ORIGIN_COUNTRY_SEQ (Country of Origin)"
+              },
+              "product": {
+                "$ref": "#/$defs/select",
+                "description": "P890_GRP_PRODUCT_SEQ (Product)"
+              },
+              "packages": {
+                "type": "array",
+                "description": "P890_NUMBER_OF_PACKAGES_n + P890_PACKAGE_PACKAGE_SEQ_n (n = 1..5), only filled lines",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "line",
+                    "count",
+                    "type"
+                  ],
+                  "properties": {
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 5
+                    },
+                    "count": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "type": {
+                      "$ref": "#/$defs/select"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "reports": {
+      "type": "object",
+      "description": "every report on the page by region title (Costs, Revenues, History, Booking Profit/Loss, ...): rows of { column heading: cell text }; a control break (Creditor, Debtor) is on each row as \"group\"",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "fields": {
+      "type": "object",
+      "description": "every P890 item by id, as the screen has it",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "label",
+          "kind",
+          "value"
+        ],
+        "properties": {
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "lov",
+              "date",
+              "select",
+              "radio",
+              "checkbox",
+              "display",
+              "text",
+              "hidden",
+              "other"
+            ]
+          },
+          "value": {
+            "type": [
+              "string",
+              "boolean",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "code": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "code",
+        "text"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "select": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "value",
+        "code",
+        "text"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "description": "FitOn id of the chosen option"
+        },
+        "code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the part before \" - \" in the text (FOB, 40HC RF, CN); null when the text has none"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "lov": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "seq",
+        "text"
+      ],
+      "properties": {
+        "seq": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "FitOn id (relation / address / vessel seq)"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "what FitOn shows: a relation or address code (KUHNDOR, CONSNIJ), or a name (vessel)"
+        }
+      }
+    },
+    "port": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "seq",
+        "text",
+        "name",
+        "unlocode"
+      ],
+      "properties": {
+        "seq": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "as shown: \"Haikou (CNHAK)\""
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unlocode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Z]{2}[A-Z0-9]{3}$"
+        }
+      }
+    },
+    "date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2})?$"
+    },
+    "text": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "num": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "flag": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "radio": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "freight": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "PREPAID",
+        "COLLECT",
+        null
+      ]
+    }
+  }
+}

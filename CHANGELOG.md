@@ -1,5 +1,25 @@
 # Wat er veranderd is
 
+## 9.71.0
+
+**Shipment exporteren.** Op de [TE]-pagina van een bestaande shipment (P890)
+staat naast **Back / Message** de knop **Shipment exporteren**. Eén klik zet
+alles van de pagina als JSON op het klembord, om in een ander portaal te
+plakken:
+
+- **booking**: schip, reis, POL/POD, ETA/ETD, carrier, master B/L, …
+- **shipment**: klant, consignee, notify, referenties, house B/L, documenten
+- **containers**: container, type, temperatuur, seals, data, losadres, depot,
+  en de lading (colli, gewicht, omschrijving, land van herkomst)
+- **reports**: Costs, Revenues, History en de andere tabellen op de pagina
+- **fields**: elk veld van de pagina zoals het er staat
+
+Datums staan erin als 2026-12-16, getallen als getallen, een leeg veld als
+null. Wat elke sleutel betekent en uit welk FitOn-veld hij komt staat in
+`docs/shipment-export.md`; het formele schema in
+`docs/shipment-export.schema.json`. Lukt kopiëren niet, dan staat de JSON in
+het venster om zelf te kopiëren, of download hem als `.json`.
+
 ## 9.70.1
 
 **Verwachte kosten vonden tarieven met meerdere waarden niet.** Stond bij een
