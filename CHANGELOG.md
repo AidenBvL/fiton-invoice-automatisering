@@ -1,5 +1,17 @@
 # Wat er veranderd is
 
+## 9.74.5
+
+**De container is leidend; een afwijkend dossiernummer staat in het
+verslag.** 9.74.4 zocht een wachturenbericht op het dossiernummer; dat is
+teruggedraaid. Er wordt weer op de container gezocht en op die zending
+geboekt. Noemt het document een ander dossier (*UW REFERENTIE 1002002835*
+terwijl de container op 1002002832 staat), of staat de container niet op de
+zending die gevonden is, dan komt dat vooraan in de reden: *Let op: container
+ONEU9481285 staat op dossier 1002002832, het document noemt dossier
+1002002835.* Dat geldt voor elk document dat een dossiernummer noemt, niet
+alleen wachturen.
+
 ## 9.74.4
 
 **Wachturen gaan naar het dossier dat het bericht noemt.** Zoeken op de

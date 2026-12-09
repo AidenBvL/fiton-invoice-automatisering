@@ -3617,7 +3617,10 @@
 
     const reasonIn = (item, lang) => {
         const build = lang === 'en' && REASON_EN[item.reasonCode];
-        return (build && build(item.reasonArgs || {})) || item.reason || '';
+        const base = (build && build(item.reasonArgs || {})) || item.reason || '';
+        // a container/dossier mismatch stands in front, whatever else happened
+        const warn = lang === 'en' ? (item.warningEn || item.warning) : item.warning;
+        return [warn, base].filter(Boolean).join(' · ');
     };
 
     function worklistReportText(w, lang) {
@@ -3792,7 +3795,7 @@
                 <td class="num">${lineCount(i)}</td>
                 <td class="num">${money(i.total)}</td>
                 <td><span class="fip-badge is-${l.cls}">${l.text}</span></td>
-                <td class="fip-reason">${esc(i.reason || (i.status === 'done' ? '' : '—'))}</td>
+                <td class="fip-reason">${esc(reasonIn(i, 'nl') || (i.status === 'done' ? '' : '—'))}</td>
             </tr>`;
         }).join('');
         const head = many
@@ -5358,11 +5361,7 @@
            our own shipment id when the invoice names one (ONE prints it under
            CUSTOMER'S REFERENCE), before the line is given up. */
         const containerFailed = !!item.containerNotFound;
-        /* An announcement that names our dossier ("UW REFERENTIE 1002002835")
-           is looked up by that dossier: the container search only finds the
-           shipment the container is linked to, which may be another one. */
-        const searchBy = item.expectedOnly && isShipmentId(item.ref) && !item.shipmentNotFound ? 'shipment'
-                       : item.container && !containerFailed ? 'container'
+        const searchBy = item.container && !containerFailed ? 'container'
                        : isShipmentId(item.ref) ? 'shipment'
                        : item.unit && item.unit.kind === 'bl' ? 'unit'
                        : item.ref ? 'ref'
@@ -5452,15 +5451,6 @@
                 return;
             }
 
-            if (searchBy === 'shipment' && item.expectedOnly && item.container) {
-                log(`No shipment ${searchValue} - trying container ${item.container}`);
-                item.shipmentNotFound = true;
-                w.attempts = 0; w.searchedAt = 0;
-                saveWorklist(w);
-                setNativeValue(field, '');
-                setTimeout(runWorklist, 500);
-                return;
-            }
             if (searchBy === 'container' && isShipmentId(item.ref)) {
                 log(`No shipment found for container ${searchValue} - trying shipment id ${item.ref}`);
                 setSubStatus(`${who} · container onbekend, zending ${item.ref} proberen…`);
@@ -5496,18 +5486,24 @@
                 if (no) { item.shipmentNo = no; saveWorklist(w); log(`${who} is shipment ${no}`); }
             }
 
-            /* The dossier the sheet names must carry its container too: if it
-               does not, the sheet and FitOn disagree, and that is for a person
-               to settle - nothing is booked or attached. */
-            if (item.expectedOnly && item.container && document.readyState === 'complete' && !item.containerChecked) {
+            /* The container leads; the document's dossier number is checked
+               against it. Container and dossier that do not belong together
+               are booked all the same (on the container's shipment) and said
+               in the report, for a person to look at. */
+            if (!item.refChecked && document.readyState === 'complete' && item.shipmentNo) {
+                item.refChecked = true;
                 const sq = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
                 const pageText = sq(document.body && document.body.innerText);
-                if (!pageText.includes(sq(item.container))) {
-                    skipWorklistItem(w, item, { text: `Dossier ${item.shipmentNo || item.ref} (uit het bericht) noemt container ${item.container} niet. `
-                        + `Controleer bij welk dossier de wachturen horen en boek ze daar met de hand.`, code: '' }, who);
-                    return;
+                if (isShipmentId(item.ref) && item.ref !== item.shipmentNo) {
+                    item.warning = `Let op: ${item.container ? 'container ' + item.container + ' staat op' : 'geboekt op'} dossier ${item.shipmentNo}, `
+                        + `het document noemt dossier ${item.ref}.`;
+                    item.warningEn = `Note: ${item.container ? 'container ' + item.container + ' is on' : 'booked on'} shipment ${item.shipmentNo}, `
+                        + `the document names shipment ${item.ref}.`;
+                } else if (item.container && !pageText.includes(sq(item.container))) {
+                    item.warning = `Let op: dossier ${item.shipmentNo} noemt container ${item.container} niet.`;
+                    item.warningEn = `Note: shipment ${item.shipmentNo} does not show container ${item.container}.`;
                 }
-                item.containerChecked = true;
+                if (item.warning) log(`${who}: ${item.warning}`);
                 saveWorklist(w);
             }
 
@@ -6605,12 +6601,12 @@
                           : round2(items.reduce((a, i) => a + (Number(i.total) || 0), 0)),
                     items: items.map(i => ({
                         desc: [transportName(i) || '?', transportFacts(i).join(' · ')].filter(Boolean).join(' — ')
-                            + (i.status === 'done' ? '' : ` (${i.reason || i.status})`),
+                            + (i.status === 'done' && !i.warning ? '' : ` (${reasonIn(i, 'nl') || i.status})`),
                         ledger: '', ledgerName: '', qty: 1, price: i.total, amount: i.total
                     })),
                     // The whole picture per transport, for the dashboard's detail view.
                     transports: items.map(i => ({
-                        name: transportName(i), facts: transportFacts(i), status: i.status, reason: i.reason || '',
+                        name: transportName(i), facts: transportFacts(i), status: i.status, reason: reasonIn(i, 'nl'),
                         shipmentNo: i.shipmentNo || '',
                         total: i.total, bookedLines: i.bookedLines || null,
                         lines: (i.lines || []).map(l => {
@@ -13506,7 +13502,7 @@
                 r.logs.push('boekrun: ' + (queue ? `regel ${JSON.parse(queue).currentIndex + 1} van ${JSON.parse(queue).items.length}` : 'geen'));
                 r.logs.push('werklijst: ' + (work ? `zending ${work.index + 1} van ${work.items.length} (factuur ${work.invoiceNo || '-'})` : 'geen'));
                 if (work) r.tables.push({ rows: work.items.map(i => ({
-                    zending: transportName(i), details: transportFacts(i).join(' · '), bedrag: i.total, status: i.status, reden: i.reason || ''
+                    zending: transportName(i), details: transportFacts(i).join(' · '), bedrag: i.total, status: i.status, reden: reasonIn(i, 'nl')
                 })) });
                 return r;
             }
