@@ -1,5 +1,14 @@
 # Wat er veranderd is
 
+## 9.74.1
+
+**Wachturenbericht ruimer herkend.** De regel *WACHTKOSTEN 9,75 x € 70,00 =
+€ 682,50* wordt gelezen ook als het euroteken als ander teken of helemaal niet
+uit de PDF komt, of als de bedragen op twee regels staan. Een factuur van
+Hurkens (met FACTUUR NR.) wordt nooit als wachturenbericht gezien. Gemini
+leest een wachturenbericht niet mee: die maakte er een factuur van met 871071
+als factuurnummer.
+
 ## 9.74.0
 
 **Outlook-mails inlezen (.msg).** Sleep een mail uit Outlook in het

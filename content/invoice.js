@@ -7335,10 +7335,19 @@
        shipment's E-documents.
        ========================================================================= */
     function parseExtraCosts(text) {
-        const flat = String(text || '').replace(/[ \t]+/g, ' ');
-        if (!/EXTRA\s*KOSTEN/i.test(flat) || !/WACHTKOSTEN/i.test(flat)) return null;
-        const sum = /WACHTKOSTEN\s+([\d.]*\d,\d+|\d+)\s*x\s*€?\s*([\d.]*\d,\d+|\d+)\s*=\s*€?\s*([\d.]*\d,\d+)/i.exec(flat);
-        if (!sum) return null;
+        const flat = String(text || '').replace(/\s+/g, ' ');
+        if (!/WACHT\s*KOSTEN/i.test(flat)) return null;
+        /* Not an invoice: Hurkens' own invoices have a WACHTKOSTEN line too
+           ("WACHTKOSTEN EUR 122,50"), under FACTUUR NR. */
+        if (/FACTUUR\s*N(?:R|UMMER)|\bINVOICE\b|\bRECHNUNG\b/i.test(flat)) return null;
+        if (!/E\s*X\s*T\s*R\s*A\s*K\s*O\s*S\s*T\s*E\s*N|UW\s*REFERENTIE|ONZE\s*REFERENTIE/i.test(flat)) return null;
+        /* "WACHTKOSTEN 9,75 x € 70,00 = € 682,50" - the euro sign comes out
+           of some PDFs as another character or not at all, and the cells can
+           land on two lines: three amounts after the word, whatever is in
+           between. */
+        const NUM = '(\\d{1,3}(?:\\.\\d{3})*,\\d{1,2}|\\d+)';
+        const sum = new RegExp(`WACHT\\s*KOSTEN\\D{0,12}?${NUM}\\D{1,14}?${NUM}\\D{1,14}?${NUM}`, 'i').exec(flat);
+        if (!sum) { log('Extra kosten: WACHTKOSTEN-regel niet gelezen', flat.slice(flat.search(/WACHT\s*KOSTEN/i), 160)); return null; }
         const hours = nlNum(sum[1]), rate = nlNum(sum[2]), amount = nlNum(sum[3]);
         if (!(hours > 0) || !(rate > 0)) return null;
         const ours = (/ONZE\s+REFERENTIE\s*:?\s*(\d{4,})/i.exec(flat) || [])[1] || '';
@@ -9733,7 +9742,8 @@
                             parsed.transports.forEach(tr => { tr.pick = false; });
                         }
                         docs.push(doc);
-                        startGemini(doc, geminiDoc, read.text);
+                        // a waiting-hours sheet is read by its own rule; Gemini would make an invoice of it
+                        if (!extraCosts) startGemini(doc, geminiDoc, read.text);
                     }
                 } catch (err) {
                     log('PDF read failed', { file: file.name, error: err.message });
