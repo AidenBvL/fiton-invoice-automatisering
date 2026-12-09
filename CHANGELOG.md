@@ -1,5 +1,16 @@
 # Wat er veranderd is
 
+## 9.74.3
+
+**Wachturen: geen "Onvolledig" meer na het boeken.** De controle achteraf
+zocht het factuurnummer (*VERWACHT 871071*) in de geboekte regel, en dat staat
+er bewust niet in. Nu zoekt hij de referentie (871071), die wel in de
+omschrijving staat.
+
+**De juiste zending als één container op twee zendingen staat.** Noemt het
+document een shipment id (*UW REFERENTIE 1002002835*), dan opent de extensie
+in de zoekresultaten de rij met dat id, niet de eerste rij met de container.
+
 ## 9.74.2
 
 **Wachturenbericht: ook als de PDF de cellen door elkaar aanlevert.** In de

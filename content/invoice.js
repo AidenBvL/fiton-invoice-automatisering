@@ -3443,9 +3443,24 @@
        f?p=10050:606:<session>:::RP:P606_BOOKING_SEQ,P606_RETURN_PAGE:162917,4999&cs=...
        We follow that link rather than building a URL, because APEX checksums
        links and a hand-made one would be rejected. */
-    function findShipmentLink(container) {
+    function findShipmentLink(container, preferShipment) {
         // letters and digits only: a waybill shows as 176-12345675 or 17612345675
         const wanted = String(container || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        /* One container can be on two shipments (the sea leg and the trucking
+           one). When the document names its shipment id, the row with that
+           id is the one; the first match only when none has it. */
+        const prefer = String(preferShipment || '').replace(/\D/g, '');
+        if (prefer) {
+            for (const pencil of document.querySelectorAll('img.apex-edit-pencil')) {
+                const link = pencil.closest('a'), row = pencil.closest('tr');
+                if (!link || !row) continue;
+                const text = (row.innerText || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+                if (wanted && !text.includes(wanted)) continue;
+                if (!text.includes(prefer)) continue;
+                const seq = /P\d+_BOOKING_SEQ[^:]*:(\d+)/.exec(link.getAttribute('href') || '');
+                return { link, seq: seq ? seq[1] : null };
+            }
+        }
 
         // The pencil in the result row opens the shipment. Match the row on the
         // container number first so we can never open the wrong shipment.
@@ -5360,7 +5375,7 @@
         }
 
         if (onSearchPage()) {
-            const hit = findShipmentLink(searchValue);
+            const hit = findShipmentLink(searchValue, isShipmentId(item.ref) ? item.ref : '');
             if (hit && hit.link) {
                 log(`Opening shipment for ${who}`);
                 setSubStatus(`${who} · zending openen…`);
@@ -5640,7 +5655,8 @@
             localStorage.setItem('fiton_automation_queue', JSON.stringify({
                 running: true, client: '', mode: 'cost', shipmentKey: shipmentKey(),
                 fromWorklist: true, worklistIndex, container: item.container,
-                invoiceNo: ctx.invoiceNo, descMode: w.descMode,
+                // announced waiting hours: no invoice number on the line, its reference is
+                invoiceNo: item.expectedOnly ? (item.extraRef || '') : ctx.invoiceNo, descMode: w.descMode,
                 currentIndex: 0, waitingForCreateNext: false, createNextRetries: 0,
                 createRetries: 0, saveRetries: 0, rowsBefore: null, rowsAtStart: null,
                 items
