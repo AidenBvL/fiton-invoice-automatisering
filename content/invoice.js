@@ -3568,17 +3568,15 @@
         wagon: 'wagon number', trailer: 'trailer number', plate: 'licence plate', cmr: 'CMR number' };
 
     const REASON_EN = {
-        invoiceOnShipment: a => `Skipped: invoice ${a.invoice} is already on this shipment`
-            + (a.count ? ` — ${a.count} cost line${a.count === 1 ? '' : 's'} with this invoice number, together ${money(a.sum)}` : '')
-            + (a.quote ? `. ${a.count === 1 ? 'That line' : 'For example'}: ${a.quote}.` : '.'),
-        amountOnShipment: a => `Skipped, possibly booked already: ${a.unit || 'this transport'} comes to ${a.amount != null ? money(a.amount) : ''} on this invoice, `
-            + `and the shipment already has one cost line of exactly that amount` + (a.quote ? `: ${a.quote}.` : '.'),
-        transportTotalOnShipment: a => `Skipped, possibly booked already: ${a.unit || 'this transport'} comes to ${money(a.total)} on this invoice, and the shipment already has `
-            + `${a.count} cost line${a.count === 1 ? '' : 's'} ${a.by === 'unit' ? `naming ${a.unit || 'it'}` : `from ${a.creditor || 'this creditor'}`} together ${money(a.sum)}`
-            + (a.quote ? `: ${a.quote}.` : '.'),
+        invoiceOnShipment: a => `Invoice ${a.invoice} is already on the shipment`
+            + (a.quote ? `: ${a.quote}` : '') + (a.count > 1 ? ` (together ${money(a.sum)})` : ''),
+        amountOnShipment: a => `Possibly double: there is already a line of exactly ${a.amount != null ? money(a.amount) : ''}` + (a.quote ? `: ${a.quote}` : ''),
+        transportTotalOnShipment: a => `Possibly double: invoice ${money(a.total)}, the shipment already has ${money(a.sum)} `
+            + `${a.by === 'unit' ? `for ${a.unit || 'it'}` : `from ${a.creditor || 'this creditor'}`} in ${a.count} line${a.count === 1 ? '' : 's'}`
+            + (a.quote ? `: ${a.quote}` : ''),
         amountsOnShipment: a => a.count > 1
-            ? `Skipped, possibly booked already: all ${a.count} amounts of ${a.unit || 'this transport'} on this invoice${a.amounts ? ` (${a.amounts})` : ''} are already cost lines on this shipment.`
-            : `Skipped, possibly booked already: the amount ${a.amount != null ? money(a.amount) : ''} of ${a.unit || 'this transport'} is already a cost line on this shipment.`,
+            ? `Possibly double: all ${a.count} amounts are already on the shipment${a.amounts ? ` (${a.amounts})` : ''}`
+            : `Possibly double: ${a.amount != null ? money(a.amount) : ''} is already a line on the shipment`,
         pageStuck: a => a.known
             ? `Not booked: on page ${a.page} booking made no progress for ${a.seconds || 30} seconds — the rest of the invoice went ahead`
             : `Not booked: ${a.shipment ? `shipment ${a.shipment}` : 'this shipment'} opens on page ${a.page}, which the extension does not know yet (an export shipment, for instance) — book it by hand; the rest of the invoice went ahead`,
@@ -3955,7 +3953,15 @@
             const desc = r.desc && r.desc !== '-' ? `"${r.desc.length > 70 ? r.desc.slice(0, 67) + '…' : r.desc}"` : '(zonder omschrijving)';
             return [r.creditor, r.ledger, desc, money(r.amount)].filter(Boolean).join(' · ');
         };
-        const quotes = (group, n) => group.slice(0, n || 3).map(quote).join('; ') + (group.length > (n || 3) ? `; en nog ${group.length - (n || 3)}` : '');
+        /* Short, for the report: what the line is and how much - "Demurrage
+           €710,00". The creditor is the invoice's own, the description is
+           in FitOn. */
+        const short = r => {
+            const what = r.ledger || (r.desc && r.desc !== '-' ? r.desc.replace(/^[A-Z0-9]{8,}\s+[A-Z]{4}\d{7}\s*-\s*/, '').slice(0, 40) : '') || 'regel';
+            return `${what} ${money(r.amount)}`;
+        };
+        const quotes = (group, n) => group.slice(0, n || 4).map(short).join(' · ') + (group.length > (n || 4) ? ` · +${group.length - (n || 4)}` : '');
+        const shortName = c => String(c || '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/\b(b\.?\s?v\.?|n\.?\s?v\.?)$/i, '').trim().split(/\s+/).slice(0, 3).join(' ');
         const near = (a, b) => Math.abs(a - b) < 0.005;
         const sum = rows => round2(rows.reduce((a, r) => a + r.amount, 0));
 
@@ -4007,9 +4013,9 @@
                     return { partial: { missing, present: lines.length - missing.length, total: lines.length } };
                 }
                 const hit = hits[0];
-                return { text: `Overgeslagen: factuur ${invoice} staat al op deze zending — ${hits.length} kostenregel${hits.length === 1 ? '' : 's'} met dit factuurnummer, samen ${money(sum(hits))}. `
-                             + `${hits.length === 1 ? 'Die regel' : 'Bijvoorbeeld'}: ${quote(hit)}.`,
-                         code: 'invoiceOnShipment', args: { invoice, quote: quote(hit), count: hits.length, sum: sum(hits) } };
+                return { text: `Factuur ${invoice} staat al op de zending: ${quotes(hits)}`
+                             + (hits.length > 1 ? ` (samen ${money(sum(hits))})` : ''),
+                         code: 'invoiceOnShipment', args: { invoice, quote: quotes(hits), count: hits.length, sum: sum(hits) } };
             }
         }
         if (!total) return null;
@@ -4036,11 +4042,10 @@
         // 2. This transport's lines added up.
         const similar = v => Math.abs(v - total) <= SIMILAR(total);
         const totalReason = (group, how, by) => ({
-            text: `Overgeslagen, mogelijk al geboekt: ${who} komt op deze factuur op ${money(total)}, en op de zending staan al `
-                + `${group.length} kostenregel${group.length === 1 ? '' : 's'} ${by === 'unit' ? `met ${who} in de omschrijving` : `van ${creditor}`} `
-                + `die samen ${money(sum(group))} ${group.length === 1 ? 'is' : 'zijn'}: ${quotes(group)}.`,
+            text: `Mogelijk dubbel: factuur ${money(total)}, op de zending al ${money(sum(group))} `
+                + `${by === 'unit' ? `voor ${who}` : `van ${shortName(creditor)}`} in ${group.length} regel${group.length === 1 ? '' : 's'}: ${quotes(group)}`,
             code: 'transportTotalOnShipment',
-            args: { unit: transportName(item), creditor, count: group.length, sum: sum(group), total, by, quote: quotes(group) }
+            args: { unit: transportName(item), creditor: shortName(creditor), count: group.length, sum: sum(group), total, by, quote: quotes(group) }
         });
         const creditor = ctx.creditorName;
         const ours = rows.filter(namesUs);
@@ -4071,8 +4076,8 @@
         const several = lines.length >= 2;
         const asOne = rows.find(r => has(r, total) && (several || fromCreditor(r)));
         if (asOne) {
-            return { text: `Overgeslagen, mogelijk al geboekt: ${who} komt op deze factuur op ${money(total)}, en op de zending staat al één kostenregel van precies dat bedrag: ${quote(asOne)}.`,
-                     code: 'amountOnShipment', args: { amount: total, quote: quote(asOne), unit: transportName(item) } };
+            return { text: `Mogelijk dubbel: er staat al een regel van precies ${money(total)}: ${short(asOne)}`,
+                     code: 'amountOnShipment', args: { amount: total, quote: short(asOne), unit: transportName(item) } };
         }
         if (lines.length) {
             const pool = rows.slice();
@@ -4085,8 +4090,8 @@
             if (found) {
                 const amounts = lines.slice(0, 6).map(l => money(l.amount)).join(', ') + (lines.length > 6 ? ', …' : '');
                 return { text: several
-                            ? `Overgeslagen, mogelijk al geboekt: alle ${lines.length} bedragen van ${who} op deze factuur (${amounts}) staan al als kostenregels op deze zending.`
-                            : `Overgeslagen, mogelijk al geboekt: het bedrag ${money(lines[0].amount)} van ${who} staat al als kostenregel van ${creditor} op deze zending.`,
+                            ? `Mogelijk dubbel: alle ${lines.length} bedragen staan al op de zending (${amounts})`
+                            : `Mogelijk dubbel: ${money(lines[0].amount)} staat al als regel van ${shortName(creditor)} op de zending`,
                          code: 'amountsOnShipment', args: { count: lines.length, amount: lines[0].amount, unit: transportName(item), amounts } };
             }
         }

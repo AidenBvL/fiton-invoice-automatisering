@@ -1,5 +1,20 @@
 # Wat er veranderd is
 
+## 9.73.2
+
+**Kortere redenen in het verslag.** "Overgeslagen" staat al in de kolom
+Resultaat, dus de reden begint daar niet meer mee, en een regel wordt kort
+genoemd (grootboek en bedrag) in plaats van crediteur, grootboek en de
+halve omschrijving. Bijvoorbeeld:
+
+- *Factuur NL261215580D staat al op de zending: Demurrage €710,00*
+- *Mogelijk dubbel: factuur €710,00, op de zending al €713,00 van
+  MEDITERRANEAN SHIPPING COMPANY in 4 regels: Terminal Handling Charges
+  €345,00 · Terminal Security Destination €25,00 · Storage Charges €285,00 ·
+  Admin Fee Destination €58,00*
+- *Mogelijk dubbel: er staat al een regel van precies €710,00: Demurrage
+  €710,00*
+
 ## 9.73.1
 
 **Minder vaak onterecht "mogelijk al geboekt".** Een MSC-demurragefactuur
