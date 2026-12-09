@@ -4114,6 +4114,46 @@
     }
 
     /* The rows of the Costs region on a shipment or Financials page, as text. */
+    /* The rows of the Costs list that are VERWACHTE KOSTEN of this creditor,
+       each with its select box (name f10, value the cost seq). */
+    function expectedRowsOfCreditor(creditor) {
+        if (!creditor) return [];
+        const out = [];
+        document.querySelectorAll('.t-Region').forEach(region => {
+            const title = region.querySelector('.t-Region-title');
+            if (!title || !/^(costs?|kosten)\b/i.test((title.textContent || '').trim())) return;
+            region.querySelectorAll('tbody tr').forEach(tr => {
+                const box = tr.querySelector('input[type="checkbox"][name="f10"]');
+                if (!box) return;
+                const cells = [...tr.querySelectorAll('td')].map(td => (td.innerText || td.textContent || '').replace(/\s+/g, ' ').trim());
+                if (!cells.some(isExpectedCost)) return;
+                if (!cells.some(c => c && !isExpectedCost(c) && bothWays(c, creditor))) return;
+                out.push({ tr, box });
+            });
+        });
+        return out;
+    }
+
+    /* Tick the rows, press the Costs list's Delete (DELETE_COSTS) and confirm
+       APEX's "Would you like to perform this delete action?". */
+    function deleteCostRows(rows) {
+        document.querySelectorAll('.t-Region tbody input[type="checkbox"][name="f10"]:checked')
+            .forEach(b => { if (!rows.some(r => r.box === b)) b.click(); });   // nothing else goes with them
+        rows.forEach(r => { if (!r.box.checked) r.box.click(); });
+        const btn = document.querySelector('[data-otel-label="DELETE_COSTS"]');
+        if (!btn) { log('Delete button of the Costs list not found'); return; }
+        btn.click();
+        let tries = 0;
+        const confirm = () => {
+            const ok = [...document.querySelectorAll('.ui-dialog .js-confirmBtn')]
+                .find(b => b.offsetParent !== null && /delete|verwijder|ok/i.test(b.textContent || ''));
+            if (ok) { ok.click(); return; }
+            if (++tries < 25) setTimeout(confirm, 200);
+            else log('The delete confirmation did not appear');
+        };
+        setTimeout(confirm, 200);
+    }
+
     function costRegionRows() {
         const texts = [];
         document.querySelectorAll('.t-Region').forEach(region => {
@@ -5260,6 +5300,37 @@
             if (!item.shipmentNo) {
                 const no = shipmentNoOnPage();
                 if (no) { item.shipmentNo = no; saveWorklist(w); log(`${who} is shipment ${no}`); }
+            }
+
+            /* The creditor has invoiced: its VERWACHTE KOSTEN go off the
+               shipment before the real lines go on, or the cost counts twice.
+               Tick them in the Costs list, press Delete, confirm; the page
+               reloads and this step runs again with them gone. Two tries,
+               then it books anyway and the report says to remove them. */
+            if (findRegionCreateButton('cost')) {
+                if (document.readyState !== 'complete') return;
+                const creditor = itemInvoice(w, item).creditorName;
+                const rows = expectedRowsOfCreditor(creditor);
+                if (rows.length) {
+                    const since = Date.now() - (item.expectedDeleteAt || 0);
+                    if (item.expectedDeleteAt && since < 15000) return;     // the delete is on its way
+                    if ((item.expectedDeleteTries || 0) < 2) {
+                        item.expectedDeleteTries = (item.expectedDeleteTries || 0) + 1;
+                        item.expectedDeleteAt = Date.now();
+                        item.expectedDeleted = rows.length;
+                        saveWorklist(w);
+                        setSubStatus(`${who} · ${rows.length} regel(s) VERWACHTE KOSTEN van ${creditor} verwijderen…`);
+                        log(`${who}: deleting ${rows.length} expected-cost line(s) of ${creditor}`);
+                        deleteCostRows(rows);
+                        return;
+                    }
+                    log(`${who}: expected-cost lines of ${creditor} could not be deleted - booking anyway`);
+                } else if (item.expectedDeleteAt && !item.expectedDeleteNoted) {
+                    item.expectedDeleteNoted = true;
+                    noteReason(item, { text: `${item.expectedDeleted} regel(s) VERWACHTE KOSTEN van ${creditor} van de zending verwijderd`,
+                        code: 'expectedDeleted', args: { n: item.expectedDeleted, creditor } });
+                    saveWorklist(w);
+                }
             }
 
             // Before anything is created: are these costs on the shipment already?

@@ -1,5 +1,16 @@
 # Wat er veranderd is
 
+## 9.73.0
+
+**Verwachte kosten gaan eraf als de echte factuur erop gaat.** Boekt de
+extensie een factuur, en staan er op de zending nog regels *VERWACHTE KOSTEN*
+van dezelfde crediteur, dan worden die eerst verwijderd: in de Costs-lijst
+aanvinken, **Delete**, bevestigen. Daarna worden de echte regels geboekt.
+Alleen regels met VERWACHTE KOSTEN van die ene crediteur; andere regels
+blijven staan. Lukt het verwijderen na twee pogingen niet, dan boekt hij toch
+en zegt het verslag dat de regels nog met de hand weg moeten. In het verslag
+staat hoeveel verwachte regels er zijn verwijderd.
+
 ## 9.72.1
 
 **Verwachte kosten niet meer dubbel.** De knop Verwachte kosten kijkt eerst
