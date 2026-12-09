@@ -4198,6 +4198,128 @@
         setTimeout(confirm, 200);
     }
 
+    /* ---- E-documents upload (page 872) ----
+       The shipment page writes a job; the E-documents page (a dialog frame,
+       or a page of its own) works through it: per file, is it there already
+       (a CMR of this container, a sheet of this name or reference), and if
+       not: put the file in the drop zone, fill Description and Type, Create.
+       Each Create reloads the page, which carries on with the next. */
+    const DOC_JOB_KEY = 'fiton_doc_job';
+    const loadDocJob = () => { try { return JSON.parse(localStorage.getItem(DOC_JOB_KEY) || 'null'); } catch (e) { return null; } };
+    const saveDocJob = job => localStorage.setItem(DOC_JOB_KEY, JSON.stringify(job));
+    function clearDocJob(job) {
+        localStorage.removeItem(DOC_JOB_KEY);
+        const keys = ((job && job.docs) || []).map(d => d.key).filter(Boolean);
+        if (keys.length) chrome.storage.local.remove(keys).catch(() => {});
+    }
+    function docJobSummary(job) {
+        const r = job.results || [];
+        const added = r.filter(x => x.ok).map(x => x.label), there = r.filter(x => x.skipped).map(x => x.label),
+              failed = r.filter(x => !x.ok && !x.skipped);
+        const parts = [
+            added.length ? `${added.join(' en ')} toegevoegd` : '',
+            there.length ? `${there.join(' en ')} stond er al` : '',
+            failed.length ? `niet gelukt: ${failed.map(x => (x.label || x.name || '') + (x.why ? ' (' + x.why + ')' : '')).join(', ')}` : ''
+        ].filter(Boolean);
+        return 'E-documents: ' + (parts.join('; ') || 'niets te doen');
+    }
+    const onDocsPage = () => !!(document.getElementById('P872_ATTACHMENT_DROPZONE') || document.getElementById('P872_TYPE_SEQ'));
+    function docsOnPage() {
+        const out = [];
+        document.querySelectorAll('tr').forEach(tr => {
+            const tds = tr.querySelectorAll('td');
+            if (tds.length < 3) return;
+            const f02 = tr.querySelector('textarea[name="f02"]'), f03 = tr.querySelector('select[name="f03"]');
+            if (!f02 && !f03) return;
+            out.push({ name: (tds[0].textContent || '').trim(), desc: f02 ? f02.value : '', type: f03 ? f03.value : '' });
+        });
+        return out;
+    }
+    function docAlreadyThere(d, list) {
+        const sq = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        return list.some(r => {
+            const all = sq(r.name + ' ' + r.desc);
+            if (r.name.toLowerCase() === String(d.name).toLowerCase()) return true;
+            if (d.kind === 'cmr') {
+                const isCmr = r.type === '470' || /CMR/.test(all);
+                const names = containersIn(r.name + ' ' + r.desc);
+                return isCmr && (!d.container || all.includes(sq(d.container)) || !names.length);
+            }
+            if (d.kind === 'wachturen') return /WACHT/.test(all) && (!d.ref || all.includes(sq(d.ref)));
+            return false;
+        });
+    }
+    const docLabel = d => d.kind === 'cmr' ? 'CMR' : d.kind === 'wachturen' ? 'wachturen' : d.name;
+    let docUploadBusy = false;
+    const DOC_PAGE_LOADED = Date.now();
+    async function runDocUpload() {
+        if (docUploadBusy || document.readyState !== 'complete') return;
+        const job = loadDocJob();
+        if (!job || job.done) return;
+        docUploadBusy = true;
+        try {
+            const list = docsOnPage();
+            // the file sent on the page before this one: is it in the list now?
+            if (job.pending && job.pending.at >= DOC_PAGE_LOADED) {
+                // sent from this very page: wait for the reload, 20 seconds at most
+                if (Date.now() - job.pending.at < 20000) return;
+                const d = job.docs[job.idx];
+                job.results.push({ name: d ? d.name : '', label: d ? docLabel(d) : '', why: 'Create gaf geen nieuwe pagina' });
+                job.pending = null; job.idx++; job.at = Date.now();
+                saveDocJob(job);
+            } else if (job.pending) {
+                const d = job.docs[job.idx];
+                const ok = d && list.some(r => r.name.toLowerCase() === String(d.name).toLowerCase());
+                job.results.push(ok ? { ok: true, label: docLabel(d), name: d.name } : { name: d ? d.name : '', label: d ? docLabel(d) : '', why: 'niet in de lijst na Create' });
+                job.pending = null; job.idx++; job.at = Date.now();
+                saveDocJob(job);
+            }
+            while (job.idx < job.docs.length && docAlreadyThere(job.docs[job.idx], list)) {
+                const d = job.docs[job.idx];
+                job.results.push({ skipped: true, label: docLabel(d), name: d.name });
+                job.idx++;
+            }
+            if (job.idx >= job.docs.length) {
+                job.done = true; job.at = Date.now();
+                saveDocJob(job);
+                log('E-documents: ' + docJobSummary(job));
+                if (window.top === window && job.returnUrl) location.href = job.returnUrl;   // a page of its own: back to the shipment
+                return;
+            }
+            const d = job.docs[job.idx];
+            const stored = (await chrome.storage.local.get(d.key))[d.key];
+            const input = document.querySelector('#P872_ATTACHMENT[type="file"], #P872_ATTACHMENT_DROPZONE input[type="file"], input[type="file"][id^="P872_ATTACHMENT"]')
+                || document.querySelector('input[type="file"]');
+            const create = document.querySelector('[data-otel-label="CREATE"]');
+            if (!stored || !input || !create) {
+                job.results.push({ name: d.name, label: docLabel(d), why: !stored ? 'bestand kwijt' : !input ? 'geen bestandsveld' : 'geen Create-knop' });
+                job.idx++; job.at = Date.now();
+                saveDocJob(job);
+                docUploadBusy = false;
+                return runDocUpload();
+            }
+            const bin = atob(stored.base64), bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const dt = new DataTransfer();
+            dt.items.add(new File([bytes], d.name, { type: d.mime || stored.mime || 'application/octet-stream' }));
+            input.files = dt.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            const descEl = document.getElementById('P872_DESCRIPTION');
+            if (descEl) { descEl.value = d.description || ''; descEl.dispatchEvent(new Event('input', { bubbles: true })); descEl.dispatchEvent(new Event('change', { bubbles: true })); }
+            const typeEl = document.getElementById('P872_TYPE_SEQ');
+            if (typeEl && d.typeSeq) { typeEl.value = d.typeSeq; typeEl.dispatchEvent(new Event('change', { bubbles: true })); }
+            job.pending = { at: Date.now() }; job.at = Date.now();
+            saveDocJob(job);
+            log(`E-documents: ${d.name} toevoegen`);
+            await new Promise(r => setTimeout(r, 1500));      // let the drop zone take the file
+            create.click();
+        } catch (e) {
+            log('E-documents upload failed: ' + e.message);
+        } finally {
+            docUploadBusy = false;
+        }
+    }
+
     function costRegionRows() {
         const texts = [];
         document.querySelectorAll('.t-Region').forEach(region => {
@@ -5346,12 +5468,63 @@
                 if (no) { item.shipmentNo = no; saveWorklist(w); log(`${who} is shipment ${no}`); }
             }
 
+            /* Documents for the E-documents (a waiting-hours sheet, its CMR):
+               open E-documents, where the frame of that dialog uploads what is
+               not there yet (runDocUpload), then carry on here. */
+            if (item.attachDocs && item.attachDocs.length && !item.docsDone) {
+                if (document.readyState !== 'complete') return;
+                const key = `${w.batchId || w.startedAt}:${w.index}`;
+                const job = loadDocJob();
+                if (!job || job.itemKey !== key) {
+                    const btn = document.querySelector('[data-otel-label^="E_DOCUMENTS"]');
+                    if (!btn) {
+                        item.docsDone = true;
+                        item.docsSummary = 'E-documents niet gevonden op de zending — documenten niet toegevoegd';
+                        saveWorklist(w);
+                        log(`${who}: no E-documents button`);
+                    } else {
+                        saveDocJob({ itemKey: key, docs: item.attachDocs, idx: 0, results: [], done: false,
+                                     at: Date.now(), returnUrl: location.href, who });
+                        setSubStatus(`${who} · documenten in E-documents zetten…`);
+                        btn.click();
+                        return;
+                    }
+                } else if (!job.done) {
+                    if (Date.now() - (job.at || 0) < 60000) { setSubStatus(`${who} · documenten in E-documents zetten…`); return; }
+                    job.results.push({ name: '', why: 'geen voortgang in E-documents' });
+                    job.done = true;
+                }
+                if (job && job.itemKey === key && job.done) {
+                    item.docsDone = true;
+                    item.docsSummary = docJobSummary(job);
+                    noteReason(item, { text: item.docsSummary, code: '' });
+                    clearDocJob(job);
+                    saveWorklist(w);
+                    log(`${who}: ${item.docsSummary}`);
+                    // a dialog that is still open goes shut
+                    document.querySelectorAll('.ui-dialog .ui-dialog-titlebar-close').forEach(b => { if (b.offsetParent !== null) b.click(); });
+                }
+            }
+
+            /* Waiting hours announced before the invoice: booked once. The
+               same sheet read in twice finds its own line (VERWACHTE KOSTEN,
+               WACHTKOSTEN, its reference) and stops there. */
+            if (item.expectedOnly && !w.ignoreExisting && findRegionCreateButton('cost')) {
+                const tag = item.extraRef || '';
+                const there = costRegionRows().some(t => isExpectedCost(t) && /wacht/i.test(t) && (!tag || t.includes(tag)));
+                if (there) {
+                    skipWorklistItem(w, item, { text: `Wachturen${tag ? ' ' + tag : ''} staan al als VERWACHTE KOSTEN op de zending`
+                        + (item.docsSummary ? ` · ${item.docsSummary}` : ''), code: '' }, who);
+                    return;
+                }
+            }
+
             /* The creditor has invoiced: its VERWACHTE KOSTEN go off the
                shipment before the real lines go on, or the cost counts twice.
                Tick them in the Costs list, press Delete, confirm; the page
                reloads and this step runs again with them gone. Two tries,
                then it books anyway and the report says to remove them. */
-            if (findRegionCreateButton('cost')) {
+            if (!item.expectedOnly && findRegionCreateButton('cost')) {
                 if (document.readyState !== 'complete') return;
                 const creditor = itemInvoice(w, item).creditorName;
                 const rows = expectedRowsOfCreditor(creditor);
@@ -5451,7 +5624,7 @@
                     code: 'invoiceOnShipment', args: { invoice: ctx.invoiceNo } }, who);
                 return;
             }
-            if (dup.blind) noteReason(item, { text: 'Dubbelcontrole niet mogelijk (omschrijving zonder factuurnummer)', code: 'blindCheck' });
+            if (dup.blind && !item.expectedOnly) noteReason(item, { text: 'Dubbelcontrole niet mogelijk (omschrijving zonder factuurnummer)', code: 'blindCheck' });
 
             const items = buildSpecItems(item, {
                 invoiceNo: ctx.invoiceNo, creditorSeq: ctx.creditorSeq, creditorName: ctx.creditorName,
@@ -7148,6 +7321,78 @@
         }
         const text = await file.text();
         return { rows: rowsFromText(text), text };
+    }
+
+    /* =========================================================================
+       WAITING HOURS ANNOUNCED ("EXTRA KOSTEN")
+       -------------------------------------------------------------------------
+       Hurkens mails an "EXTRA KOSTEN" sheet before its invoice: per stop the
+       times and the free hours, and "WACHTKOSTEN 9,75 x € 70,00 = € 682,50".
+       It has no invoice number - the invoice follows - so it is booked as
+       VERWACHTE KOSTEN on Waiting Hours, hours x rate. When the invoice is
+       booked, that line goes off again like every expected line of the
+       trucker. The sheet itself and the CMR that came with it are put in the
+       shipment's E-documents.
+       ========================================================================= */
+    function parseExtraCosts(text) {
+        const flat = String(text || '').replace(/[ \t]+/g, ' ');
+        if (!/EXTRA\s*KOSTEN/i.test(flat) || !/WACHTKOSTEN/i.test(flat)) return null;
+        const sum = /WACHTKOSTEN\s+([\d.]*\d,\d+|\d+)\s*x\s*€?\s*([\d.]*\d,\d+|\d+)\s*=\s*€?\s*([\d.]*\d,\d+)/i.exec(flat);
+        if (!sum) return null;
+        const hours = nlNum(sum[1]), rate = nlNum(sum[2]), amount = nlNum(sum[3]);
+        if (!(hours > 0) || !(rate > 0)) return null;
+        const ours = (/ONZE\s+REFERENTIE\s*:?\s*(\d{4,})/i.exec(flat) || [])[1] || '';
+        const shipment = (/UW\s+REFERENTIE\s*:?\s*(\d{6,})/i.exec(flat) || /\b(100\d{7})\b/.exec(flat) || [])[1] || '';
+        const box = /CONTAINER(?:NUMMER|NR)?\s*:?\s*([A-Z]{4})\s*(\d{6})\s*[\/-]?\s*(\d)\b/i.exec(flat);
+        const container = box ? (box[1] + box[2] + box[3]).toUpperCase() : '';
+        if (!shipment && !container) return null;
+
+        /* The stops: "… NL 7-12-2026 00:00:00 7:00 16:45 9,75 1,00". The place
+           is what stands before the country on that line, or the line above. */
+        const body = String(text || '').replace(/[ \t]+/g, ' ');
+        const STOP = /(?:^|[ \n])([A-Z]{1,2})\s+(\d{1,2})-(\d{1,2})-\d{4}(?:\s+\d{1,2}:\d{2}:\d{2})?\s+(\d{1,2}):(\d{2})\s+(\d{1,2}):(\d{2})\s+([\d,]+)\s+([\d,]+)/g;
+        const stops = [];
+        let m;
+        while ((m = STOP.exec(body))) {
+            const lineStart = body.lastIndexOf('\n', m.index + (m[0][0] === '\n' ? 0 : 1) - 1) + 1;
+            let place = body.slice(lineStart, m.index + (m[0][0] === ' ' || m[0][0] === '\n' ? 0 : 0)).replace(/#.*$/, '').trim();
+            if (!place) {
+                const prevStart = body.lastIndexOf('\n', lineStart - 2) + 1;
+                place = body.slice(prevStart, Math.max(prevStart, lineStart - 1)).replace(/#.*$/, '').trim();
+            }
+            const gross = nlNum(m[8]), free = nlNum(m[9]);
+            stops.push({ place: place.split(' ').slice(0, 2).join(' '), date: `${m[2]}-${m[3]}`, gross, free,
+                         charged: Math.max(0, round2(gross - free)) });
+        }
+        const fmt = n => String(round2(n)).replace('.', ',');
+        const stopText = stops.map(st => `${st.place || 'stop'} ${st.date} ${fmt(st.charged)}u`).join(', ');
+        const charged = round2(stops.reduce((a, st) => a + st.charged, 0));
+        const note = stops.length && Math.abs(charged - hours) > 0.01
+            ? `Let op: de stops komen op ${fmt(charged)} uur (tijd min vrije uren), het bericht rekent ${fmt(hours)} uur.` : '';
+        if (Math.abs(round2(hours * rate) - amount) > 0.02) return null;    // the sum on the sheet does not add up: leave it
+
+        const desc = `VERWACHTE KOSTEN - WACHTKOSTEN${ours ? ' ' + ours : ''}${stopText ? ': ' + stopText : ''}`.slice(0, 240);
+        const line = { desc, qty: hours, unitPrice: rate, amount: round2(hours * rate), ledgerId: LEDGER.waiting.id };
+        const creditor = detectCreditor(text) || (/hurkens/i.test(flat) ? { seq: '69701', name: 'HURKENS TRANSPORT & EXPEDITIE BV' } : null);
+        const tr = {
+            container, ref: shipment, unit: container ? { kind: 'container', value: container } : undefined,
+            lines: [line], total: line.amount, expectedOnly: true, extraRef: ours
+        };
+        return {
+            transports: [tr], statedTotal: amount, calcTotal: line.amount, invoiceNo: '',
+            confidence: 'exact', isCredit: false, skippedVat: 0, marks: [], creditor,
+            extraCosts: { hours, rate, ours, shipment, container, stops },
+            note: ['Wachturen vooraf gemeld: geboekt als VERWACHTE KOSTEN; de factuur haalt ze weer weg.', note].filter(Boolean).join(' ')
+        };
+    }
+
+    /* Files for the shipment's E-documents travel with the worklist through
+       the page loads in the extension's storage, under a key of their own. */
+    const ATTACH_PREFIX = 'fiton_attach_';
+    async function stashAttachment(name, mime, bytes, typeSeq, description, kind) {
+        const key = ATTACH_PREFIX + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        await chrome.storage.local.set({ [key]: { name, mime, base64: bytesToBase64(bytes) } });
+        return { key, name, mime, typeSeq: typeSeq || '', description: description || '', kind: kind || '' };
     }
 
     /* =========================================================================
@@ -9287,7 +9532,7 @@
                     <div class="fip-card-title">Documenten <span class="fip-count" id="spec-doccount">0</span></div>
                     <div class="fip-drop" id="spec-drop">
                         <div class="fip-drop-icon">📄</div>
-                        <div><b>Sleep hier je facturen</b> of <label class="fip-drop-link">kies bestanden<input type="file" id="spec-file" accept=".pdf,.txt" multiple hidden></label></div>
+                        <div><b>Sleep hier je facturen</b> of <label class="fip-drop-link">kies bestanden<input type="file" id="spec-file" accept=".pdf,.txt,.msg" multiple hidden></label></div>
                         <div class="fip-hint">Meerdere tegelijk mag: een stapel containernota's van dezelfde rederij gaat in één keer. Elke leverancier en elke vervoerswijze — rederij, transporteur, spoor, luchtvracht, koelhuis, keurpunt. PDF wordt direct gelezen, geen OCR en geen upload.</div>
                     </div>
                     <div id="spec-docs"></div>
@@ -9408,6 +9653,34 @@
             let failed = 0;
             for (let i = 0; i < files.length; i++) {
                 const file = files[i];
+                /* An Outlook mail: its attachments take its place. PDFs are
+                   read as documents; the rest (a CMR as a photo or scan)
+                   travels along with them, for the E-documents. */
+                if (/\.msg$/i.test(file.name)) {
+                    try {
+                        const mail = window.FitOnMsg.read(await file.arrayBuffer());
+                        const pdfs = mail.attachments.filter(a => /\.pdf$/i.test(a.name) || a.mime === 'application/pdf');
+                        const others = mail.attachments.filter(a => !pdfs.includes(a));
+                        const unpacked = pdfs.map(a => {
+                            const f = new File([a.bytes], a.name, { type: 'application/pdf' });
+                            f.fromMail = { subject: mail.subject, others, pdfs };
+                            return f;
+                        });
+                        log(`${file.name}: ${mail.attachments.length} bijlage(n), ${pdfs.length} PDF`);
+                        if (!unpacked.length) {
+                            docs.push(Object.assign(makeDoc(file.name, 'file', { transports: [] }, null),
+                                { size: file.size, error: 'Geen PDF in deze mail.' }));
+                            failed++;
+                        }
+                        files.splice(i + 1, 0, ...unpacked);
+                    } catch (err) {
+                        docs.push(Object.assign(makeDoc(file.name, 'file', { transports: [] }, null),
+                            { size: file.size, error: 'Mail lezen mislukt: ' + err.message }));
+                        failed++;
+                    }
+                    renderDocs();
+                    continue;
+                }
                 $('spec-status').textContent = files.length > 1
                     ? `${file.name} inlezen… (${i + 1} van ${files.length})`
                     : `${file.name} inlezen…`;
@@ -9415,7 +9688,26 @@
                 if (docs.some(d => d.kind === 'file' && d.name === file.name && d.size === file.size)) continue;
                 try {
                     const read = await readDroppedFile(file);
-                    const parsed = parseInvoiceRows(read.rows, read.imageHashes || []);
+                    const extraCosts = parseExtraCosts(read.text);
+                    const parsed = extraCosts || parseInvoiceRows(read.rows, read.imageHashes || []);
+                    if (extraCosts && read.bytes) {
+                        /* The sheet goes into the E-documents, and a CMR that
+                           came in the same mail goes with it as CMR. */
+                        const ec = extraCosts.extraCosts;
+                        const tag = [ec.ours, ec.container].filter(Boolean).join(' ');
+                        const attach = [await stashAttachment(file.name, 'application/pdf', read.bytes, '',
+                            `Wachturen ${tag}`.trim(), 'wachturen')];
+                        const mates = (file.fromMail && file.fromMail.others) || [];
+                        const cmrs = mates.filter(a => /^image\//i.test(a.mime) || /cmr/i.test(a.name));
+                        for (let k = 0; k < cmrs.length; k++) {
+                            const a = cmrs[k];
+                            const ext = (/\.([a-z0-9]+)$/i.exec(a.name) || [])[1] || 'pdf';
+                            const name = `CMR-${ec.shipment || ''}[${ec.container || ''}]${cmrs.length > 1 ? '-' + (k + 1) : ''}.${ext.toLowerCase()}`;
+                            attach.push(await stashAttachment(name, a.mime, a.bytes, '470', `CMR ${tag}`.trim(), 'cmr'));
+                        }
+                        attach.forEach(a => { a.container = ec.container; a.ref = ec.ours; a.shipment = ec.shipment; });
+                        parsed.transports.forEach(tr => { tr.attachDocs = attach; });
+                    }
                     const keep = read.bytes && read.bytes.byteLength <= MAX_REPORT_DOC_BYTES
                         ? { name: file.name, base64: bytesToBase64(read.bytes) } : null;
                     // the rows stay with the document: to read again, or to teach its layout
@@ -9544,7 +9836,8 @@
                     ${geminiHint(d)}
                     ${d.parsed.viaLayout ? `<div class="fip-hint">Gelezen met de aangeleerde opmaak van deze crediteur.</div>` : ''}
                     ${d.parsed.invoiceNoLearned ? `<div class="fip-hint">Factuurnummer gelezen op de plek die deze crediteur eerder liet zien.</div>` : ''}
-                    ${!d.error && !d.invoiceNo ? `<div class="fip-hint" style="color:var(--fip-warn-text)">Geen factuurnummer gevonden. Typ het in: bij het boeken onthoudt de extensie waar het stond.</div>` : ''}
+                    ${d.parsed && d.parsed.extraCosts ? `<div class="fip-hint">Wachturen vooraf gemeld (${esc(String(d.parsed.extraCosts.hours).replace('.', ','))} uur × ${money(d.parsed.extraCosts.rate)}): geboekt als VERWACHTE KOSTEN op Waiting Hours${(d.parsed.transports[0] && d.parsed.transports[0].attachDocs || []).length ? ', met ' + d.parsed.transports[0].attachDocs.map(x => x.kind === 'cmr' ? 'CMR' : 'het bericht').join(' en ') + ' naar E-documents' : ''}.${d.parsed.note && /Let op/.test(d.parsed.note) ? ' ' + esc(d.parsed.note.slice(d.parsed.note.indexOf('Let op'))) : ''}</div>` : ''}
+                    ${!d.error && !d.invoiceNo && !(d.parsed && d.parsed.extraCosts) ? `<div class="fip-hint" style="color:var(--fip-warn-text)">Geen factuurnummer gevonden. Typ het in: bij het boeken onthoudt de extensie waar het stond.</div>` : ''}
                     ${d.parsed.layoutNote ? `<div class="fip-hint" style="color:var(--fip-warn-text)">${esc(d.parsed.layoutNote)}</div>` : ''}
                     ${d.error && !d.rows ? '' : `
                     <div class="fip-doc-fields">
@@ -13172,6 +13465,7 @@
     let lastPageState = null;
 
     function tick() {
+        if (onDocsPage()) { runDocUpload(); return; }
         try { worklistWatchdog(); } catch (e) { log('Worklist watchdog failed: ' + e.message); }
         const onRevenue = isEntryPage();
         const queueData = localStorage.getItem('fiton_automation_queue');

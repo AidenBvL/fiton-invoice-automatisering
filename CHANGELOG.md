@@ -1,5 +1,27 @@
 # Wat er veranderd is
 
+## 9.74.0
+
+**Outlook-mails inlezen (.msg).** Sleep een mail uit Outlook in het
+importvenster: de bijlagen worden eruit gehaald (in de browser, er gaat niets
+weg). PDF's worden gelezen zoals altijd; foto's en scans gaan mee.
+
+**Wachturen vooraf gemeld (Hurkens "EXTRA KOSTEN").** Het bericht wordt
+herkend (dossier, container, referentie, de stops met tijden en vrije uren,
+"WACHTKOSTEN 9,75 x € 70,00") en geboekt als één regel *VERWACHTE KOSTEN -
+WACHTKOSTEN 871071: Kloosterboer 7-12 8,75u, Nordfrost 8-12 1u* op Waiting
+Hours, uren × tarief. Kloppen de stops niet met de uren van het bericht, dan
+staat dat in het venster. Komt de factuur van Hurkens, dan gaat deze regel er
+vanzelf af (zoals alle verwachte kosten van die crediteur). Hetzelfde bericht
+twee keer ingelezen wordt niet twee keer geboekt.
+
+**CMR en bericht in E-documents.** Op de zending opent de extensie
+E-documents en zet daar het wachturenbericht en de CMR uit dezelfde mail in
+(type CMR, met omschrijving). Wat er al hangt - een CMR van die container,
+een bestand met dezelfde naam, een wachturenbericht met dezelfde referentie
+- wordt niet nog eens toegevoegd. In het verslag staat wat er is toegevoegd
+en wat er al stond.
+
 ## 9.73.3
 
 **Verwachte kosten verwijderen: het juiste vinkje.** 9.73.0 vinkte de kolom

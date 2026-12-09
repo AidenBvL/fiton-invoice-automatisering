@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FitOn Invoice Automation",
-  "version": "9.73.3",
+  "version": "9.74.0",
   "description": "Books revenue and cost lines on FitOnPortal from per-client rate templates, with review before anything is written.",
   "minimum_chrome_version": "110",
   "update_url": "https://REPLACE-ME.example.com/fiton/updates.xml",
@@ -36,6 +36,7 @@
       "js": [
         "content/pdf-crypto.js",
         "ui/expected-rates.js",
+        "content/msg-reader.js",
         "content/invoice.js",
         "ui/shipment-tasks.js",
         "content/shipment.js"
