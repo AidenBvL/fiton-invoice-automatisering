@@ -5358,7 +5358,11 @@
            our own shipment id when the invoice names one (ONE prints it under
            CUSTOMER'S REFERENCE), before the line is given up. */
         const containerFailed = !!item.containerNotFound;
-        const searchBy = item.container && !containerFailed ? 'container'
+        /* An announcement that names our dossier ("UW REFERENTIE 1002002835")
+           is looked up by that dossier: the container search only finds the
+           shipment the container is linked to, which may be another one. */
+        const searchBy = item.expectedOnly && isShipmentId(item.ref) && !item.shipmentNotFound ? 'shipment'
+                       : item.container && !containerFailed ? 'container'
                        : isShipmentId(item.ref) ? 'shipment'
                        : item.unit && item.unit.kind === 'bl' ? 'unit'
                        : item.ref ? 'ref'
@@ -5448,6 +5452,15 @@
                 return;
             }
 
+            if (searchBy === 'shipment' && item.expectedOnly && item.container) {
+                log(`No shipment ${searchValue} - trying container ${item.container}`);
+                item.shipmentNotFound = true;
+                w.attempts = 0; w.searchedAt = 0;
+                saveWorklist(w);
+                setNativeValue(field, '');
+                setTimeout(runWorklist, 500);
+                return;
+            }
             if (searchBy === 'container' && isShipmentId(item.ref)) {
                 log(`No shipment found for container ${searchValue} - trying shipment id ${item.ref}`);
                 setSubStatus(`${who} · container onbekend, zending ${item.ref} proberen…`);
@@ -5481,6 +5494,21 @@
             if (!item.shipmentNo) {
                 const no = shipmentNoOnPage();
                 if (no) { item.shipmentNo = no; saveWorklist(w); log(`${who} is shipment ${no}`); }
+            }
+
+            /* The dossier the sheet names must carry its container too: if it
+               does not, the sheet and FitOn disagree, and that is for a person
+               to settle - nothing is booked or attached. */
+            if (item.expectedOnly && item.container && document.readyState === 'complete' && !item.containerChecked) {
+                const sq = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+                const pageText = sq(document.body && document.body.innerText);
+                if (!pageText.includes(sq(item.container))) {
+                    skipWorklistItem(w, item, { text: `Dossier ${item.shipmentNo || item.ref} (uit het bericht) noemt container ${item.container} niet. `
+                        + `Controleer bij welk dossier de wachturen horen en boek ze daar met de hand.`, code: '' }, who);
+                    return;
+                }
+                item.containerChecked = true;
+                saveWorklist(w);
             }
 
             /* Documents for the E-documents (a waiting-hours sheet, its CMR):

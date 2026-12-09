@@ -1,5 +1,14 @@
 # Wat er veranderd is
 
+## 9.74.4
+
+**Wachturen gaan naar het dossier dat het bericht noemt.** Zoeken op de
+container vond alleen de zending waar de container aan hangt (1002002832),
+niet het dossier uit *UW REFERENTIE* (1002002835). Een wachturenbericht wordt
+nu eerst op dat shipment id gezocht; alleen als dat niet bestaat op de
+container. Staat de container niet op dat dossier, dan boekt de extensie
+niets en zegt het verslag dat iemand moet kiezen.
+
 ## 9.74.3
 
 **Wachturen: geen "Onvolledig" meer na het boeken.** De controle achteraf
