@@ -4141,21 +4141,37 @@
     }
 
     /* The rows of the Costs region on a shipment or Financials page, as text. */
+    /* Which checkbox column of the Costs list is Delete. Read from the
+       header - its "check all" box says $('[name=f33]') - because the list
+       has more checkbox columns: f10 is Prepay, and ticking that one instead
+       is the wrong thing entirely. Null when there is no Delete column. */
+    function deleteBoxName(region) {
+        for (const th of region.querySelectorAll('th')) {
+            if (!/^\s*(delete|verwijder)/i.test(th.textContent || '')) continue;
+            const all = th.querySelector('input[type="checkbox"]');
+            const m = all && /name=(f\d+)/.exec(all.getAttribute('onclick') || '');
+            if (m) return m[1];
+        }
+        return null;
+    }
+
     /* The rows of the Costs list that are VERWACHTE KOSTEN of this creditor,
-       each with its select box (name f10, value the cost seq). */
+       each with its Delete box. */
     function expectedRowsOfCreditor(creditor) {
         if (!creditor) return [];
         const out = [];
         document.querySelectorAll('.t-Region').forEach(region => {
             const title = region.querySelector('.t-Region-title');
             if (!title || !/^(costs?|kosten)\b/i.test((title.textContent || '').trim())) return;
+            const name = deleteBoxName(region);
+            if (!name) { log('Costs list: no Delete column found - expected costs are left alone'); return; }
             region.querySelectorAll('tbody tr').forEach(tr => {
-                const box = tr.querySelector('input[type="checkbox"][name="f10"]');
+                const box = tr.querySelector(`input[type="checkbox"][name="${name}"]`);
                 if (!box) return;
                 const cells = [...tr.querySelectorAll('td')].map(td => (td.innerText || td.textContent || '').replace(/\s+/g, ' ').trim());
                 if (!cells.some(isExpectedCost)) return;
                 if (!cells.some(c => c && !isExpectedCost(c) && bothWays(c, creditor))) return;
-                out.push({ tr, box });
+                out.push({ tr, box, name });
             });
         });
         return out;
@@ -4164,7 +4180,8 @@
     /* Tick the rows, press the Costs list's Delete (DELETE_COSTS) and confirm
        APEX's "Would you like to perform this delete action?". */
     function deleteCostRows(rows) {
-        document.querySelectorAll('.t-Region tbody input[type="checkbox"][name="f10"]:checked')
+        if (!rows.length) return;
+        document.querySelectorAll(`.t-Region tbody input[type="checkbox"][name="${rows[0].name}"]:checked`)
             .forEach(b => { if (!rows.some(r => r.box === b)) b.click(); });   // nothing else goes with them
         rows.forEach(r => { if (!r.box.checked) r.box.click(); });
         const btn = document.querySelector('[data-otel-label="DELETE_COSTS"]');
@@ -12469,6 +12486,14 @@
         const _btn_stop_template_btn = document.getElementById('stop-template-btn');
         if (_btn_stop_template_btn) _btn_stop_template_btn.addEventListener('click', () => {
             localStorage.removeItem('fiton_automation_queue');
+            /* A specification run is its own list: without clearing it the
+               next page just carried on. What was done so far stays in the
+               report. */
+            const w = loadWorklist();
+            if (w) {
+                try { localStorage.setItem(REPORT_KEY, JSON.stringify({ at: Date.now(), worklist: w, stopped: true })); } catch (e) {}
+                clearWorklist();
+            }
             location.reload();
         });
 

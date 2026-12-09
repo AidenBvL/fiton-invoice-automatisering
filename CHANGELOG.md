@@ -1,5 +1,18 @@
 # Wat er veranderd is
 
+## 9.73.3
+
+**Verwachte kosten verwijderen: het juiste vinkje.** 9.73.0 vinkte de kolom
+*Prepay* aan (f10) in plaats van *Delete* (f33), dus er werd niets
+verwijderd en elke zending wachtte twee keer 15 seconden. De Delete-kolom
+wordt nu aan de kop van de lijst herkend (het "alles aanvinken"-vakje onder
+*Delete*), nooit meer een vaste naam. Is er geen Delete-kolom, dan blijven de
+verwachte regels staan.
+
+**Stop werkt weer tijdens een specificatie.** *Stop & herlaad* wiste alleen de
+boekingsrij, niet de lijst van de specificatie; na het herladen ging hij dus
+gewoon verder. Nu stopt alles, en wat al gedaan was staat in het verslag.
+
 ## 9.73.2
 
 **Kortere redenen in het verslag.** "Overgeslagen" staat al in de kolom
