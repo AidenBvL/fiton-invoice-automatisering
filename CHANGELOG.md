@@ -1,5 +1,28 @@
 # Wat er veranderd is
 
+## 9.71.1
+
+**Omzet uit de kosten: verwachte kosten werden verkeerd gekoppeld.** De
+verwachte kosten van Lemm staan allemaal op *Trucking Costs*, en daardoor
+zag de extensie elke Lemm-regel als de rit zelf. *RWG TOESLAG HARDERWIJK* en
+*(MAASVLAKTETOESLAG)* werden zo de bestemming, en de €86 voor *Surcharge
+Maasvlakte Terminals* bleef op 0. Nu:
+
+- Een regel met *toeslag*, *surcharge*, *piek* of *handling* is een toeslag,
+  wat het grootboek ook is. *MAASVLAKTETOESLAG* (aan elkaar) wordt de
+  Maasvlakte-toeslag van de offerte.
+- *BASISPRIJS + KEURSTOP + VOORMELDKOSTEN* is de rit (en geeft de
+  bestemming), niet meer "zit in het transporttarief".
+- Een **fictieve** diesel uit de verwachte kosten is onze inkoopschatting:
+  die zet het dieselpercentage van de klant niet meer. De klant houdt het
+  maandpercentage van de template. Een echte factuurregel
+  (*Dieseltoeslag (43%)*) zet het nog wel.
+- Een dieselregel die tol is (*DIESELTOESLAG (TOL NL)*) gaat naar tol.
+- Lineage *Kosten keurplek* is *Use of inspection point*, hoort bij de
+  GGB / CHED (telt niet dubbel met een certificaatregel).
+- Lineage *Print/Handle documents* wordt herkend als de vaste regel voor
+  het afhandelen van douanedocumenten.
+
 ## 9.71.0
 
 **Shipment exporteren.** Op de [TE]-pagina van een bestaande shipment (P890)

@@ -4427,7 +4427,7 @@
         const options = {};
         const setOpt = (opt, n) => { options[opt.key] = Math.max(options[opt.key] || 0, n || 1); };
         const note = (line, kind, what) => out.notes.push({ line, kind, what });
-        let ggb = 0, nettKg = 0, waiting = 0, fuelPct = '', destId = '', toll = 0, maut = 0, sawRide = false;
+        let ggb = 0, keurplek = 0, nettKg = 0, waiting = 0, fuelPct = '', destId = '', toll = 0, maut = 0, sawRide = false;
         const revAmounts = (src.revenueRows || []).flatMap(r => r.amounts || []);
         const invoiced = v => revAmounts.some(a => Math.abs(a - v) < 0.005);
 
@@ -4456,6 +4456,15 @@
                 ggb += n;
                 return note(l, 'used', t(`${n} GGB / CHED en gebruik keurpunt`, `${n} CHED and use of inspection point`));
             }
+            /* Lineage bills the inspection point as "Kosten keurplek": that is
+               the offer's Use of inspection point, which goes with the CHED.
+               Counted apart, so a certificate line and a keurplek line for the
+               same box do not make two CHEDs. */
+            if (/keurplek|inspection point (fee|costs?|charges?)|inspectieplek/i.test(text)) {
+                const n = Math.max(1, Math.round(qty));
+                keurplek += n;
+                return note(l, 'used', t(`gebruik keurpunt (${n}×), hoort bij de GGB / CHED`, `use of inspection point (${n}×), goes with the CHED`));
+            }
             if (led === LEDGER.nvwa.id || /veterinary inspection|nvwa|keurloon/i.test(text)) {
                 const price = Number(l.price) || 0;
                 const kg = Math.abs(price - NVWA.rate * 1000) < 0.05 ? qty * 1000
@@ -4463,16 +4472,41 @@
                 nettKg += Math.round(kg);
                 return note(l, 'used', t(`netto gewicht ${Math.round(kg)} kg`, `net weight ${Math.round(kg)} kg`));
             }
-            if (/extra stop|multis[th]op|tweede stop|stop (keurpunt|checkpoint)|keuren te/i.test(text)) {
+            /* An expected-cost rate often rolls the ride, the checkpoint stop
+               and the pre-announcement into one line: "MAASVLAKTE -> HARDERWIJK
+               (BASISPRIJS + KEURSTOP + VOORMELDKOSTEN)". That is the ride - it
+               names the destination - not a stop or a pre-announcement. */
+            const combinedRide = /\bbasis(prijs)?\b|vrachtprijs|base ?rate/i.test(d);
+            if (!combinedRide && /extra stop|multis[th]op|tweede stop|stop (keurpunt|checkpoint)|keuren te/i.test(text)) {
                 const opt = findOpt(/multis[th]op|extra ?stop|stop (keurpunt|checkpoint)/i);
                 if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
                 if (baseHas(/stop/i)) return note(l, 'covered', t('vaste regel in de template', 'fixed line of the template'));
                 return note(l, 'covered', t('zit in het transporttarief', 'included in the transport rate'));
             }
-            if (/voormeld|pre-?announc|aanmeldkosten/i.test(text)) {
+            if (!combinedRide && /voormeld|pre-?announc|aanmeldkosten/i.test(text)) {
                 return note(l, 'covered', t('zit in het transporttarief', 'included in the transport rate'));
             }
-            const isRide = led === LEDGER.trucking.id;      // "ECT Delta NIJKERK Cetem" is the ride, not a surcharge
+            /* Diesel before the terminal lines: "FICTIEVE DIESEL ... (BEREKEND
+               OVER BASIS + MAASVLAKTE TOESLAG)" names a surcharge but is the
+               diesel. A line that is really toll ("DIESELTOESLAG (TOL NL)")
+               goes to the toll below. */
+            const isToll = led === LEDGER.toll.id || /\btol\b|toll|maut/i.test(d);
+            if (!isToll && (led === LEDGER.fuel.id || /diesel|fuel|brandstof/i.test(text))) {
+                /* An expected cost's fictive percentage is our own purchase
+                   estimate, not the month's rate the client pays. */
+                if (/fictie/i.test(text)) return note(l, 'covered', t('fictieve inkoopdiesel — dieseltoeslag klant volgens de template',
+                    'fictive purchase diesel — client fuel surcharge as in the template'));
+                // "35% van vrachtprijs 675,00" is the trucker's share worked out on booking, not the client's rate
+                const m = /(\d{1,2}(?:[.,]\d+)?)\s*%/.exec(text.replace(/\d+(?:[.,]\d+)?%\s*van vrachtprijs\s*[\d.,]*/i, ''));
+                if (m) { fuelPct = m[1].replace(',', '.') + '%'; return note(l, 'used', t(`dieseltoeslag ${fuelPct}`, `fuel surcharge ${fuelPct}`)); }
+                return note(l, 'covered', t('dieseltoeslag volgens de template', 'fuel surcharge as in the template'));
+            }
+            /* "ECT Delta NIJKERK Cetem" is the ride, not a surcharge. But the
+               expected-cost rates book every Lemm line on Trucking Costs, so
+               the ledger alone does not make a ride: a line that says toeslag,
+               surcharge, piek or handling is a surcharge, whatever its ledger. */
+            const surchargeWord = /toeslag|surcharge|piek|peak|handling|handeling/i.test(d);
+            const isRide = combinedRide || (led === LEDGER.trucking.id && !surchargeWord);
             if (isRide) sawRide = true;
             /* An offer that passes the terminal surcharges on net net (Ter
                Maten): the trucker's terminal lines go over at cost, ticked. */
@@ -4496,7 +4530,7 @@
                 out.preset.includeEct = true;
                 return note(l, 'used', t('ECT Delta (Terminal) toeslag, vast tarief', 'ECT Delta (Terminal) surcharge, standard rate'));
             }
-            if (!isRide && (/\b(delta|euromax|apm|maasvlakte)\b[\s-]*(toeslag|surcharge)|(toeslag|surcharge)[\s-]*maasvlakte|maasvlakte[\s-]*terminal/i.test(d))) {
+            if (!isRide && (/\b(delta|euromax|apm|maasvlakte)\b[\s-]*(toeslag|surcharge)|(toeslag|surcharge)[\s-]*maasvlakte|maasvlakte[\s-]*(terminal|toeslag|surcharge)/i.test(d))) {
                 const opt = findOpt(/maasvlakte/i);
                 if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
                 const fixed = (cfg.base || []).find(b => /maasvlakte/i.test(b.desc));
@@ -4506,12 +4540,6 @@
                 out.unknown.push(l);
                 return note(l, 'unknown', t('Surcharge Maasvlakte Terminals — deze template heeft er nog geen tarief voor',
                     'Surcharge Maasvlakte Terminals — this template has no rate for it yet'));
-            }
-            if (led === LEDGER.fuel.id || /diesel|fuel|brandstof/i.test(text)) {
-                // "35% van vrachtprijs 675,00" is the trucker's share worked out on booking, not the client's rate
-                const m = /(\d{1,2}(?:[.,]\d+)?)\s*%/.exec(text.replace(/\d+(?:[.,]\d+)?%\s*van vrachtprijs\s*[\d.,]*/i, ''));
-                if (m) { fuelPct = m[1].replace(',', '.') + '%'; return note(l, 'used', t(`dieseltoeslag ${fuelPct}`, `fuel surcharge ${fuelPct}`)); }
-                return note(l, 'covered', t('dieseltoeslag volgens de template', 'fuel surcharge as in the template'));
             }
             if (led === LEDGER.toll.id || /\btol\b|toll|maut/i.test(text)) {
                 // the line's own word decides, not the ledger "Toll/Maut Surcharge"
@@ -4527,7 +4555,7 @@
                 const opt = findOpt(/zegel|seal/i);
                 if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
             }
-            if (/printing|handing over documents|documents to driver|afwikkeling|customs document/i.test(text)) {
+            if (/printing|print\s*\/\s*handle|handl(e|ing) documents|handing over documents|documents to driver|afwikkeling|customs document/i.test(text)) {
                 const opt = findOpt(/print/i);
                 if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
                 if (baseHas(/afwikkeling|customs document|documentatie/i)) return note(l, 'covered', t('afwikkeling documentatie, vaste regel', 'handling of documents, fixed line'));
@@ -4569,6 +4597,7 @@
             if (!out.preset.includeEct) out.preset.includeEct = false;
             if (!out.preset.includeRwg) out.preset.includeRwg = false;
         }
+        ggb = Math.max(ggb, keurplek);
         if (ggb) out.preset.ggbEntries = ggb;
         if (nettKg) out.preset.nettKg = nettKg;
         if (waiting) out.preset.waitingHours = waiting;
