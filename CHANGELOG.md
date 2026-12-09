@@ -1,5 +1,15 @@
 # Wat er veranderd is
 
+## 9.72.0
+
+**Rederijkosten op één regel.** Onder *Rederijkosten uit de inkoop* staat een
+vinkje **Alles samen op één regel: THC / Terminal Handling Charges**. Aan:
+alle aangevinkte rederijregels (THC, documentation fee, security, equipment,
+…) gaan samen als één regel *THC / Terminal Handling Charges* op grootboek
+4959, voor het totaal ernaast. Uit: zoals altijd, elke regel op zijn eigen
+grootboek. De keuze wordt onthouden. Regels van een vervoerder die je net
+net doorbelast (*? niet in de offerte*) blijven een eigen regel.
+
 ## 9.71.1
 
 **Omzet uit de kosten: verwachte kosten werden verkeerd gekoppeld.** De

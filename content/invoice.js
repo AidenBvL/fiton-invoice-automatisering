@@ -2419,6 +2419,16 @@
         } catch (e) { log('Presets unreadable'); }
         return [];
     }
+    /* Carrier costs on one THC line or one line per charge: remembered,
+       so the choice stays until it is changed. */
+    const CARRIER_COMBINE_KEY = 'fiton_carrier_combine';
+    function carrierCombinePref(value) {
+        try {
+            if (value === undefined) return localStorage.getItem(CARRIER_COMBINE_KEY) === '1';
+            localStorage.setItem(CARRIER_COMBINE_KEY, value ? '1' : '0');
+        } catch (e) { /* storage blocked: the box just starts unticked */ }
+        return !!value;
+    }
     function savePresets(t, list) {
         try { localStorage.setItem(presetKey(t), JSON.stringify(list)); }
         catch (e) { log('Preset save failed'); }
@@ -2727,7 +2737,10 @@
                                 <span class="fip-tag" title="${esc(r.ledgerName)}${r.guessedLedger ? ' — ' + esc(r.from.ledgerText || t('grootboek niet herkend', 'ledger not recognised')) : ''}">${esc(r.ledgerId)}${r.guessedLedger ? ' ?' : ''} · ${esc(r.carrier)}</span>
                                 ${r.qty !== 1 ? `<span class="fip-price">${String(r.qty).replace('.', ',')} ×</span>` : ''}
                                 <input type="number" class="fip-lineinput fip-lineinput-amt cc-price" data-i="${i}" step="0.01" value="${Number(r.price).toFixed(2)}">
-                            </div>`).join('')}</div>`
+                            </div>`).join('')}</div>
+                        <label class="fip-check" style="margin-top:6px;"><input type="checkbox" id="cc-combine" ${carrierCombinePref() ? 'checked' : ''}>
+                            <span>${t('Alles samen op één regel: THC / Terminal Handling Charges', 'Everything on one line: THC / Terminal Handling Charges')}</span>
+                            <span class="fip-price" id="cc-combine-total"></span></label>`
                         : `<div class="fip-empty">${t('Geen kostenregels van een rederij op deze zending.', 'No cost lines from a carrier on this shipment.')}</div>`}
                         <div class="fip-hint">${t('Gelezen', 'Read')}${carrierWho ? ' ' + t('van zending', 'from shipment') + ' ' + esc(carrierWho) : ''}${carrierAt ? ' ' + t('om', 'at') + ' ' + carrierAt : ''} · ${t('tegen inkoopprijs, op het eigen grootboek', 'at cost, on their own ledger')}${carrierOthers > 0 ? ' · ' + carrierOthers + ' ' + t('andere kostenregel(s) zijn niet van een rederij en worden niet overgenomen', 'other cost line(s) are not from a carrier and are not taken over') : ''}${carrierReplaced > 0 ? ' · ' + carrierReplaced + ' ' + t('regel(s) verwachte kosten overgeslagen: de factuur van die rederij staat er al', 'expected-cost line(s) left out: that carrier has invoiced') : ''}</div>`}
                     </div>`;
@@ -3019,8 +3032,23 @@
                 const desc = ((document.querySelector(`.cc-desc[data-i="${i}"]`) || {}).value || '').trim();
                 if (!row || isNaN(price) || !price) return;
                 carrierCosts.push({ ledgerId: row.ledgerId, ledgerName: row.ledgerName, desc: desc || row.desc,
-                                    qty: row.qty, price: round2(price), carrier: row.carrier });
+                                    qty: row.qty, price: round2(price), carrier: row.carrier, other: !!row.other });
             });
+            /* The carrier's lines on one THC line instead of one per charge,
+               when ticked. Only the carrier's own lines: a trucker's line
+               passed on net net stays a line of its own. */
+            const carrierCombine = boolVal('cc-combine');
+            if ($('cc-combine')) carrierCombinePref(carrierCombine);
+            if (carrierCombine) {
+                const own = carrierCosts.filter(c => !c.other);
+                if (own.length > 1 || (own.length === 1 && own[0].ledgerId !== LEDGER.thc.id)) {
+                    const total = round2(own.reduce((sum, c) => sum + c.qty * c.price, 0));
+                    const carriers = [...new Set(own.map(c => c.carrier).filter(Boolean))].join(', ');
+                    carrierCosts.splice(0, carrierCosts.length, ...carrierCosts.filter(c => c.other));
+                    if (total) carrierCosts.unshift({ ledgerId: LEDGER.thc.id, ledgerName: LEDGER.thc.name,
+                        desc: 'THC / Terminal Handling Charges', qty: 1, price: total, carrier: carriers });
+                }
+            }
             return {
                 destChoices,
                 destIds: destChoices.map(d => d.id),
@@ -3067,6 +3095,15 @@
             const carrierEl = $('carrier-count');
             const carrierUsed = document.querySelectorAll('.cc-use:checked:not(.cc-other)').length;
             if (carrierEl) carrierEl.textContent = carrierUsed;
+            const combineTotal = $('cc-combine-total');
+            if (combineTotal) {
+                const sum = Array.from(document.querySelectorAll('.cc-use:checked:not(.cc-other)')).reduce((acc, cb) => {
+                    const i = cb.getAttribute('data-i'), row = carrierRows[i];
+                    const v = parseFloat((document.querySelector(`.cc-price[data-i="${i}"]`) || {}).value);
+                    return acc + (row && !isNaN(v) ? row.qty * v : 0);
+                }, 0);
+                combineTotal.textContent = $('cc-combine').checked && sum ? money(round2(sum)) : '';
+            }
             const outlayEl = $('outlay-count');
             if (outlayEl) {
                 const filled = Array.from(document.querySelectorAll('.outlay-input')).filter(i => parseFloat(i.value) > 0).length
