@@ -4014,6 +4014,25 @@
         }
         if (!total) return null;
 
+        /* Rows that name ANOTHER invoice of the same kind are another
+           invoice's lines, whatever they add up to. MSC writes its invoice
+           number in every line ("NL261208445I OTPU1036890 - THC ..."): a
+           demurrage invoice NL261216003D is not on a shipment because the
+           THC invoice NL261208445I is. Same shape = same letters in front,
+           about as many digits, at most one letter after. Only for numbers
+           with letters in front: a bare number like 5052726 would take a
+           ride number or a weight for another invoice. */
+        const shape = /^([A-Z]+)(\d{5,})([A-Z]?)$/.exec(squashUnit(invoice));
+        if (shape) {
+            const n = shape[2].length;
+            const re = new RegExp(`\\b${shape[1]}\\d{${n - 1},${n + 1}}[A-Z]?\\b`, 'g');
+            const own = squashUnit(invoice);
+            const otherInvoice = r => (String(r.text).toUpperCase().match(re) || [])
+                .some(tok => tok !== own && !containersIn(tok).length);
+            rows = rows.filter(r => !otherInvoice(r));
+            if (!rows.length) return null;
+        }
+
         // 2. This transport's lines added up.
         const similar = v => Math.abs(v - total) <= SIMILAR(total);
         const totalReason = (group, how, by) => ({
@@ -4037,7 +4056,10 @@
                 let acc = 0;
                 for (let j = i; j < theirs.length; j++) {
                     acc = round2(acc + theirs[j].amount);
-                    if (j > i && similar(acc)) return totalReason(theirs.slice(i, j + 1), `kosten van ${creditor}`, 'creditor');
+                    /* Fishing a run out of many rows finds a near total by
+                       chance (345 + 25 + 285 + 58 = 713 "is" 710), so a run
+                       has to add up to the cent. */
+                    if (j > i && near(acc, total)) return totalReason(theirs.slice(i, j + 1), `kosten van ${creditor}`, 'creditor');
                     if (acc > total + SIMILAR(total)) break;
                 }
             }

@@ -1,5 +1,20 @@
 # Wat er veranderd is
 
+## 9.73.1
+
+**Minder vaak onterecht "mogelijk al geboekt".** Een MSC-demurragefactuur
+werd overgeslagen omdat vier andere MSC-regels van die container (THC,
+security, storage, admin) samen €713 waren, en dat "leek" op €710. Nu:
+
+- Een kostenregel met **een ander factuurnummer van dezelfde soort**
+  (NL261208445I bij factuur NL261216003D) hoort bij een andere factuur en
+  telt niet meer mee bij de controle op dubbel boeken. Alleen voor
+  factuurnummers met letters vooraan; een kaal nummer kan ook een ritnummer
+  zijn.
+- Een reeks regels van de crediteur moet nu **op de cent** het factuurtotaal
+  zijn, niet meer "binnen 1%". Uit een lange lijst vond hij anders bijna
+  altijd wel een paar regels die ongeveer klopten.
+
 ## 9.73.0
 
 **Verwachte kosten gaan eraf als de echte factuur erop gaat.** Boekt de
