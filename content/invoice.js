@@ -4666,6 +4666,36 @@
        ========================================================================= */
     const EXPECTED_PREFIX = 'VERWACHTE KOSTEN';
     const isExpectedCost = text => /\bverwachte kosten\b/i.test(String(text || ''));
+
+    /* The same creditor both ways round: "Lemm Int. Transport BV" in the
+       rates is "LEMM INTERNATIONAAL TRANSPORT B.V." on the shipment, but
+       Lineage Maasvlakte is not Lineage Cool Port (one way it would be). */
+    const bothWays = (a, b) => sameCreditor(a, b) && sameCreditor(b, a);
+
+    /* Expected costs the shipment already has, or no longer needs:
+         - a creditor that has invoiced: its real lines are on the shipment,
+           so an expected line of it would count the cost twice;
+         - an expected line already booked: same description, same amount.
+       src: the shipment's cost lines (carrierCostsForRevenue). Returns the
+       items to book and, per reason, what was left out. */
+    function dropExpectedAlreadyThere(items, src) {
+        const lines = (src && src.lines) || [];
+        const rowCreditor = l => l.creditor || (l.carrier && l.carrier.name) || '';
+        const real = lines.filter(l => !isExpectedCost(l.desc || l.text));
+        const booked = lines.filter(l => isExpectedCost(l.desc || l.text));
+        const plain = d => String(d || '').replace(/\bverwachte kosten\b\s*[-–:]?\s*/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
+        const pool = booked.slice();
+        const keep = [], invoiced = [], twice = [];
+        items.forEach(i => {
+            const amount = round2((Number(i.qty) || 0) * (Number(i.price) || 0));
+            if (i.creditorName && real.some(l => bothWays(rowCreditor(l), i.creditorName))) return invoiced.push(i);
+            const k = pool.findIndex(l => Math.abs((Number(l.amount) || 0) - amount) < 0.005
+                && (!l.desc || plain(l.desc) === plain(i.desc) || plain(l.desc).startsWith(plain(i.desc).slice(0, 30))));
+            if (k >= 0) { pool.splice(k, 1); return twice.push(i); }
+            keep.push(i);
+        });
+        return { keep, invoiced, twice };
+    }
     const SHIPMENT_FACTS_KEY = 'fiton_shipment_facts';
     const BOOKING_ID = v => /^[123]001\d{6}$/.test(String(v || '').trim());
 
@@ -12279,7 +12309,24 @@
                 panelMessage('Geen verwachte kosten gevonden voor deze zending. ' + warnings.join(' '), 'error');
                 return;
             }
-            const already = listRowsOnPage().filter(isExpectedCost).length;
+            /* What the shipment already has is left out: a creditor that has
+               invoiced, and expected lines that are on it already. Without the
+               shipment's cost lines, ask, as before. */
+            const onShipment = carrierCostsForRevenue();
+            const known = (onShipment.how === 'live' || onShipment.how === 'matched') && Array.isArray(onShipment.lines);
+            if (known) {
+                const { keep, invoiced, twice } = dropExpectedAlreadyThere(items, onShipment);
+                const names = list => [...new Set(list.map(i => i.creditorName).filter(Boolean))].join(', ');
+                if (invoiced.length) warnings.unshift(`${invoiced.length} regel(s) niet geboekt: ${names(invoiced)} heeft al gefactureerd, die kosten staan al op de zending.`);
+                if (twice.length) warnings.unshift(`${twice.length} regel(s) niet geboekt: staan al als VERWACHTE KOSTEN op de zending (${names(twice)}).`);
+                if (onShipment.partial) warnings.unshift('De Costs-lijst van de zending toonde niet alle regels; controleer zelf of er niets dubbel staat.');
+                if (!keep.length) {
+                    panelMessage('Alle verwachte kosten staan al op deze zending, of de crediteur heeft al gefactureerd. Er is niets te boeken.', 'info');
+                    return;
+                }
+                items.splice(0, items.length, ...keep);
+            }
+            const already = known ? 0 : listRowsOnPage().filter(isExpectedCost).length;
             if (already) {
                 const go = await fipAsk({
                     title: 'Er staan al verwachte kosten op deze zending',

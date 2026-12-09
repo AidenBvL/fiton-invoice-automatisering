@@ -1,5 +1,19 @@
 # Wat er veranderd is
 
+## 9.72.1
+
+**Verwachte kosten niet meer dubbel.** De knop Verwachte kosten kijkt eerst
+naar de kostenregels die al op de zending staan, en laat weg:
+
+- alle regels van een crediteur die **al gefactureerd** heeft (zijn echte
+  kosten staan er al);
+- regels die er **al als VERWACHTE KOSTEN** op staan (zelfde omschrijving,
+  zelfde bedrag).
+
+In het controlescherm staat hoeveel regels zijn weggelaten en waarom. Staat
+alles er al, dan wordt er niets geboekt. Kent de extensie de kosten van de
+zending nog niet (zending niet geopend), dan vraagt hij het zoals vroeger.
+
 ## 9.72.0
 
 **Rederijkosten op één regel.** Onder *Rederijkosten uit de inkoop* staat een
