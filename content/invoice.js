@@ -5522,7 +5522,13 @@
                         saveWorklist(w);
                         log(`${who}: no E-documents button`);
                     } else {
-                        saveDocJob({ itemKey: key, docs: item.attachDocs, idx: 0, results: [], done: false,
+                        /* The CMR is named after the shipment it lands on - the
+                           one of the container - not the dossier the sheet
+                           names, which can be another (Hurkens wrote 1002002835
+                           for a container of 1002002832). */
+                        const docs = item.attachDocs.map(d => d.kind !== 'cmr' || !item.shipmentNo ? d
+                            : Object.assign({}, d, { name: d.name.replace(/^CMR-[^\[]*\[/, `CMR-${item.shipmentNo}[`) }));
+                        saveDocJob({ itemKey: key, docs, idx: 0, results: [], done: false,
                                      at: Date.now(), returnUrl: location.href, who });
                         setSubStatus(`${who} · documenten in E-documents zetten…`);
                         btn.click();

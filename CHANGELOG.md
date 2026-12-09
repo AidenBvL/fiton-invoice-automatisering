@@ -1,5 +1,12 @@
 # Wat er veranderd is
 
+## 9.74.6
+
+**CMR heet naar de zending waar hij op komt.** De CMR in E-documents kreeg
+het dossiernummer uit het wachturenbericht in de naam; dat kan een ander
+dossier zijn dan dat van de container. Nu: *CMR-1002002832[ONEU9481285].gif*,
+het dossier waar de container op staat.
+
 ## 9.74.5
 
 **De container is leidend; een afwijkend dossiernummer staat in het
