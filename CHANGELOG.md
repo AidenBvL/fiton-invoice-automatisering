@@ -1,5 +1,20 @@
 # Wat er veranderd is
 
+## 9.74.2
+
+**Wachturenbericht: ook als de PDF de cellen door elkaar aanlevert.** In de
+extensie kwam *WACHTKOSTEN* op een eigen regel en werden de vrije uren (1,00
+en 2,00) als bedragen gelezen. Nu: het totaal dat het bericht noemt
+(TOTALE/EXTRA KOSTEN), en de twee bedragen erop die samen dat totaal maken
+(uren × tarief van 30 - 200). Referentie en container worden ook gevonden als
+ze los van hun label staan. Een stop zonder leesbare vrije uren krijgt zijn
+tijden in de omschrijving.
+
+**Factuurnummer *VERWACHT 871071*.** Het veld is niet meer leeg. De
+omschrijving van de regel blijft *VERWACHTE KOSTEN - WACHTKOSTEN …*, wat de
+instelling voor de omschrijving of "één regel" ook zegt; dat nummer komt dus
+nooit op de zending en kan de echte factuur niet in de weg zitten.
+
 ## 9.74.1
 
 **Wachturenbericht ruimer herkend.** De regel *WACHTKOSTEN 9,75 x € 70,00 =

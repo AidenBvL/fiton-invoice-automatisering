@@ -7347,19 +7347,34 @@
            between. */
         const NUM = '(\\d{1,3}(?:\\.\\d{3})*,\\d{1,2}|\\d+)';
         const sum = new RegExp(`WACHT\\s*KOSTEN\\D{0,12}?${NUM}\\D{1,14}?${NUM}\\D{1,14}?${NUM}`, 'i').exec(flat);
-        if (!sum) { log('Extra kosten: WACHTKOSTEN-regel niet gelezen', flat.slice(flat.search(/WACHT\s*KOSTEN/i), 160)); return null; }
-        const hours = nlNum(sum[1]), rate = nlNum(sum[2]), amount = nlNum(sum[3]);
-        if (!(hours > 0) || !(rate > 0)) return null;
-        const ours = (/ONZE\s+REFERENTIE\s*:?\s*(\d{4,})/i.exec(flat) || [])[1] || '';
+        let hours = sum ? nlNum(sum[1]) : 0, rate = sum ? nlNum(sum[2]) : 0, amount = sum ? nlNum(sum[3]) : 0;
+        if (!(hours > 0 && rate > 0 && Math.abs(round2(hours * rate) - amount) <= 0.02)) {
+            /* The PDF can hand its cells over in another order than they are
+               printed - "WACHTKOSTEN" on a row of its own, the hours and the
+               rate somewhere else. Then: the total the sheet states, and the
+               two amounts on it that multiply to it (a rate of 30 - 200). */
+            const all = [...flat.matchAll(/\d{1,3}(?:\.\d{3})*,\d{2}\b/g)].map(m => nlNum(m[0]));
+            const tot = /TOTALE\s*\/?\s*EXTRA\s*KOSTEN\D{0,8}(\d{1,3}(?:\.\d{3})*,\d{2})/i.exec(flat);
+            amount = tot ? nlNum(tot[1]) : Math.max(0, ...all);
+            hours = rate = 0;
+            for (const r of all.filter(v => v >= 30 && v <= 200)) {
+                const h = all.find(v => v > 0 && v <= 48 && v !== r && Math.abs(round2(v * r) - amount) <= 0.01);
+                if (h) { hours = h; rate = r; break; }
+            }
+            if (!hours) { log('Extra kosten: uren x tarief niet gevonden', flat.slice(0, 400)); return null; }
+        }
+        const ours = (/ONZE\s+REFERENTIE\s*:?\s*(\d{4,})/i.exec(flat) || /:\s*(?!100\d{7})(\d{5,8})\b/.exec(flat) || [])[1] || '';
         const shipment = (/UW\s+REFERENTIE\s*:?\s*(\d{6,})/i.exec(flat) || /\b(100\d{7})\b/.exec(flat) || [])[1] || '';
-        const box = /CONTAINER(?:NUMMER|NR)?\s*:?\s*([A-Z]{4})\s*(\d{6})\s*[\/-]?\s*(\d)\b/i.exec(flat);
+        // the labels and their values can come out apart (": 871071" under the labels)
+        const box = /CONTAINER(?:NUMMER|NR)?\s*:?\s*([A-Z]{4})\s*(\d{6})\s*[\/-]?\s*(\d)\b/i.exec(flat)
+            || /\b([A-Z]{3}[UJZ])\s?(\d{6})\s?[\/-]?\s?(\d)\b/.exec(flat);
         const container = box ? (box[1] + box[2] + box[3]).toUpperCase() : '';
         if (!shipment && !container) return null;
 
         /* The stops: "… NL 7-12-2026 00:00:00 7:00 16:45 9,75 1,00". The place
            is what stands before the country on that line, or the line above. */
         const body = String(text || '').replace(/[ \t]+/g, ' ');
-        const STOP = /(?:^|[ \n])([A-Z]{1,2})\s+(\d{1,2})-(\d{1,2})-\d{4}(?:\s+\d{1,2}:\d{2}:\d{2})?\s+(\d{1,2}):(\d{2})\s+(\d{1,2}):(\d{2})\s+([\d,]+)\s+([\d,]+)/g;
+        const STOP = /(?:^|[ \n])([A-Z]{1,2})\s+(\d{1,2})-(\d{1,2})-\d{4}(?:\s+\d{1,2}:\d{2}:\d{2})?\s+(\d{1,2}):(\d{2})\s+(\d{1,2}):(\d{2})(?:[ \t]+(\d+,\d+)[ \t]+(\d+,\d+))?/g;
         const stops = [];
         let m;
         while ((m = STOP.exec(body))) {
@@ -7369,16 +7384,18 @@
                 const prevStart = body.lastIndexOf('\n', lineStart - 2) + 1;
                 place = body.slice(prevStart, Math.max(prevStart, lineStart - 1)).replace(/#.*$/, '').trim();
             }
-            const gross = nlNum(m[8]), free = nlNum(m[9]);
+            const span = round2(((+m[6]) * 60 + (+m[7]) - (+m[4]) * 60 - (+m[5])) / 60);
+            const gross = m[8] ? nlNum(m[8]) : span, free = m[9] ? nlNum(m[9]) : null;
             stops.push({ place: place.split(' ').slice(0, 2).join(' '), date: `${m[2]}-${m[3]}`, gross, free,
-                         charged: Math.max(0, round2(gross - free)) });
+                         times: `${m[4]}:${m[5]}-${m[6]}:${m[7]}`,
+                         charged: free == null ? null : Math.max(0, round2(gross - free)) });
         }
         const fmt = n => String(round2(n)).replace('.', ',');
-        const stopText = stops.map(st => `${st.place || 'stop'} ${st.date} ${fmt(st.charged)}u`).join(', ');
-        const charged = round2(stops.reduce((a, st) => a + st.charged, 0));
-        const note = stops.length && Math.abs(charged - hours) > 0.01
+        const stopText = stops.map(st => `${st.place || 'stop'} ${st.date} ` + (st.charged == null ? st.times : `${fmt(st.charged)}u`)).join(', ');
+        const known = stops.length && stops.every(st => st.charged != null);
+        const charged = known ? round2(stops.reduce((a, st) => a + st.charged, 0)) : hours;
+        const note = known && Math.abs(charged - hours) > 0.01
             ? `Let op: de stops komen op ${fmt(charged)} uur (tijd min vrije uren), het bericht rekent ${fmt(hours)} uur.` : '';
-        if (Math.abs(round2(hours * rate) - amount) > 0.02) return null;    // the sum on the sheet does not add up: leave it
 
         const desc = `VERWACHTE KOSTEN - WACHTKOSTEN${ours ? ' ' + ours : ''}${stopText ? ': ' + stopText : ''}`.slice(0, 240);
         const line = { desc, qty: hours, unitPrice: rate, amount: round2(hours * rate), ledgerId: LEDGER.waiting.id };
@@ -7388,7 +7405,10 @@
             lines: [line], total: line.amount, expectedOnly: true, extraRef: ours
         };
         return {
-            transports: [tr], statedTotal: amount, calcTotal: line.amount, invoiceNo: '',
+            /* No invoice number yet: "VERWACHT 871071" fills the field. It never
+               reaches the description (that is the line's own, see
+               buildSpecItems), so it cannot match the invoice when it comes. */
+            transports: [tr], statedTotal: amount, calcTotal: line.amount, invoiceNo: `VERWACHT${ours ? ' ' + ours : ''}`,
             confidence: 'exact', isCredit: false, skippedVat: 0, marks: [], creditor,
             extraCosts: { hours, rate, ours, shipment, container, stops },
             note: ['Wachturen vooraf gemeld: geboekt als VERWACHTE KOSTEN; de factuur haalt ze weer weg.', note].filter(Boolean).join(' ')
@@ -9426,6 +9446,16 @@
     }
 
     function buildSpecItems(transport, o) {
+        /* Waiting hours announced ahead: hours x rate, its own description
+           (VERWACHTE KOSTEN - ...), whatever the description setting or "one
+           line" says - those are for invoices. */
+        if (transport.expectedOnly) {
+            return transport.lines.map(l => {
+                const led = ledgerForSpecLine(l.desc, l);
+                return { ledgerId: led.id, ledgerName: led.name, desc: l.desc, qty: l.qty, price: l.unitPrice,
+                         group: 'Specificatie', creditorSeq: o.creditorSeq || null, creditorName: o.creditorName || '' };
+            });
+        }
         const items = [];
         const who = transportName(transport);
         const ref = [o.invoiceNo, who].filter(Boolean).join(' ').trim();
