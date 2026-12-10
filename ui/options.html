@@ -56,6 +56,7 @@
   nav.side a .ico { width:18px; text-align:center; opacity:.8; }
   nav.side a .badge { margin-left:auto; }
 
+  main { min-width:0; }
   section.page { display:none; }
   section.page.is-active { display:block; animation:fade .18s ease; }
   @keyframes fade { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
@@ -185,7 +186,19 @@
   .savebar .inner { max-width:1180px; margin:0 auto; padding:12px 28px 12px calc(28px + 232px + 28px); display:flex; gap:10px; align-items:center; }
   .savebar .note { color:var(--muted); font-size:12px; }
 
+  /* ---- learned FitOn codes ---- */
+  #codes-table input { width:100%; min-width:110px; text-align:left; border-color:transparent; background:transparent; }
+  #codes-table input:hover { border-color:var(--border-strong); }
+  #codes-table input:focus { background:var(--surface); }
+  #codes-table input.is-saved { background:var(--ok-soft); }
+  #codes-table td.kind { white-space:nowrap; }
+  #codes-table th:nth-child(1), #codes-table td:first-child { width:100px; min-width:0; }
+  #codes-table th:nth-child(2) { width:auto; }
+  #codes-table th:nth-child(3) { width:32%; }
+  #codes-table th:nth-child(4) { width:1%; }
+
   @media (max-width: 860px) {
+    #codes-add { grid-template-columns:1fr !important; }
     .shell { grid-template-columns:1fr; padding:18px 16px 120px; }
     nav.side { position:static; flex-direction:row; flex-wrap:wrap; }
     nav.side .group { display:none; }
@@ -218,6 +231,7 @@
     <a href="#carriers" data-page="carriers"><span class="ico">⚓</span>Rederijtarieven <span class="badge" id="car-state">–</span></a>
     <a href="#creditors" data-page="creditors"><span class="ico">☰</span>Crediteuren <span class="badge" id="cred-state">ingebouwd</span></a>
     <a href="#learned" data-page="learned"><span class="ico">✦</span>Geleerd <span class="badge" id="learn-state">–</span></a>
+    <a href="#codes" data-page="codes"><span class="ico">⇄</span>FitOn-codes <span class="badge" id="codes-state">–</span></a>
     <div class="group">Koppelingen</div>
     <a href="#dashboard" data-page="dashboard"><span class="ico">◫</span>Dashboard <span class="badge warn" id="dash-state">niet gekoppeld</span></a>
     <a href="#gemini" data-page="gemini"><span class="ico">✧</span>Gemini <span class="badge" id="gem-state">uit</span></a>
@@ -365,7 +379,7 @@
           omschrijving, net als een omschrijving die je herschrijft, en zet ze die de volgende keer zelf, gemarkeerd als
           <b>geleerd</b>. Leest ze een factuur verkeerd of niet, dan wijs je met <b>Opmaak aanwijzen</b> één keer aan waar de
           kosten staan. Klopt iets niet meer, wis het hier. Dit staat per browser; met Exporteren onder Verwachte kosten
-          geef je het door aan een collega.</p>
+          geef je het door aan een collega. De FitOn-codes van <b>Shipment inlezen</b> staan onder <a href="#codes">FitOn-codes</a>.</p>
       </div>
       <div class="card">
         <div class="toolbar">
@@ -391,6 +405,62 @@
         <div class="matrix-wrap"><table class="matrix" id="learn-marks"></table></div>
         <div class="bar" style="margin-top:12px;">
           <button class="danger sm" id="learn-marks-clear" type="button">Alle kenmerken wissen</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= FITON-CODES ================= -->
+    <section class="page" id="page-codes" data-page="codes">
+      <div class="page-head">
+        <h2>FitOn-codes</h2>
+        <p>Welke FitOn-relatie, terminal of los-adres bij een naam op een document hoort. <b>Shipment inlezen</b> leert dit
+          zelf als je een veld corrigeert en de shipment opslaat, en vult het de volgende keer meteen in. Hier zie je wat
+          er geleerd is, pas je het aan, of zet je er zelf een bij. Dit staat per browser.</p>
+      </div>
+
+      <div class="card">
+        <h3>Zelf toevoegen</h3>
+        <p class="lead">De naam zoals hij op de booking confirmation of B/L staat, en de code of naam zoals je hem in FitOn
+          in het veld zou kiezen. Hoofdletters, accenten en leestekens in de naam maken niet uit.</p>
+        <form id="codes-add" class="grid" style="grid-template-columns:160px minmax(0,1.4fr) minmax(0,1fr) auto; align-items:end;" autocomplete="off">
+          <div class="row"><label for="codes-kind">Soort</label>
+            <select id="codes-kind">
+              <option value="relation">Relatie</option>
+              <option value="terminal">Terminal</option>
+              <option value="unload">Los-adres</option>
+            </select></div>
+          <div class="row"><label for="codes-name">Naam op het document</label><input type="text" id="codes-name" placeholder="bv. MAERSK A/S"></div>
+          <div class="row"><label for="codes-code">FitOn-code</label><input type="text" id="codes-code" placeholder="bv. MAERSKROT"></div>
+          <div class="row"><button class="primary" type="submit">+ Toevoegen</button></div>
+        </form>
+        <div class="hint">Relatie geldt voor rederij, klant, consignee en notify.</div>
+      </div>
+
+      <div class="card">
+        <div class="toolbar">
+          <div class="search"><input type="text" id="codes-filter" placeholder="Zoek op naam of code…"></div>
+          <select id="codes-show" style="width:auto;">
+            <option value="">Alle soorten</option>
+            <option value="relation">Relaties</option>
+            <option value="terminal">Terminals</option>
+            <option value="unload">Los-adressen</option>
+          </select>
+        </div>
+        <div class="matrix-wrap"><table class="matrix" id="codes-table"></table></div>
+        <div class="hint">Klik in een naam of code om hem aan te passen; Enter of ernaast klikken slaat op.</div>
+        <div class="bar" style="margin-top:12px;">
+          <button class="danger sm" id="codes-clear" type="button">Alles wissen</button>
+          <span class="status" id="codes-status"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Delen met een collega</h3>
+        <p class="lead">Exporteer de codes naar een bestand; je collega importeert het hier. Importeren voegt toe aan wat
+          er al staat; bij dezelfde naam wint het bestand.</p>
+        <div class="bar">
+          <button class="ghost" id="codes-export" type="button">⇩ Exporteren</button>
+          <label class="btn ghost" style="margin:0;">⇧ Importeren<input type="file" id="codes-import" accept=".json,application/json" hidden></label>
         </div>
       </div>
     </section>
@@ -633,6 +703,7 @@
 <script src="options-nav.js"></script>
 <script src="options-expected.js"></script>
 <script src="options-learned.js"></script>
+<script src="options-codes.js"></script>
 <script src="shipment-tasks.js"></script>
 <script src="gemini-budget.js"></script>
 <script src="gemini.js"></script>

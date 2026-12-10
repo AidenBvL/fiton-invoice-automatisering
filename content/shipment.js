@@ -387,7 +387,8 @@
     }
 
     let LEARNED = { relation: {}, terminal: {}, unload: {} };
-    const loadLearned = async () => { const l = await store.get(LEARN_KEY); if (l) LEARNED = Object.assign(LEARNED, l); };
+    // read fresh each time, so what is changed or deleted under Instellingen > FitOn-codes counts at once
+    const loadLearned = async () => { const l = await store.get(LEARN_KEY); LEARNED = Object.assign({ relation: {}, terminal: {}, unload: {} }, l || {}); };
     const learnedCode = (kind, name) => (name ? (LEARNED[kind] || {})[norm(name)] || '' : '');
     async function forgetLearned(kind, name) {
         await loadLearned();

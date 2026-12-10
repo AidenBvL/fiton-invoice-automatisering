@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const PAGES = ['general', 'expected', 'carriers', 'creditors', 'learned', 'dashboard', 'gemini', 'updates', 'advanced'];
+  const PAGES = ['general', 'expected', 'carriers', 'creditors', 'learned', 'codes', 'dashboard', 'gemini', 'updates', 'advanced'];
   const WITH_SAVEBAR = ['general', 'dashboard', 'updates', 'advanced'];
 
   function show(page) {

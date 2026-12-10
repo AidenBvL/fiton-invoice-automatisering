@@ -1,5 +1,22 @@
 # Wat er veranderd is
 
+## 9.72.0
+
+**FitOn-codes in Instellingen.** Nieuwe pagina **FitOn-codes**: wat
+**Shipment inlezen** heeft geleerd over welke FitOn-relatie, terminal of
+los-adres bij een naam op een document hoort.
+
+- Per regel de soort, de naam op het document en de FitOn-code. Zoeken, en
+  filteren op relaties, terminals of los-adressen.
+- Klik in een naam of code om hem aan te passen, of verwijder een regel.
+- **Zelf toevoegen**: kies de soort, typ de naam zoals hij op de booking
+  confirmation of B/L staat en de code zoals je hem in FitOn kiest.
+  Hoofdletters, accenten en leestekens in de naam maken niet uit.
+- **Exporteren / Importeren** om de codes met een collega te delen.
+  Importeren voegt toe; bij dezelfde naam wint het bestand.
+- Wat je hier wijzigt of verwijdert, telt bij Shipment inlezen meteen, zonder
+  de pagina te herladen.
+
 ## 9.71.0
 
 **Shipment exporteren.** Op de [TE]-pagina van een bestaande shipment (P890)
