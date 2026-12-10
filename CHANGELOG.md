@@ -1,5 +1,20 @@
 # Wat er veranderd is
 
+## 9.75.1
+
+**Shipment inlezen: "Vraag kopiëren" zoekt via de track & trace van de
+rederij.** De vraag voor een AI-assistent begint nu met het B/L-nummer en de
+containers. Ze vraagt eerst op de site van de rederij (bijvoorbeeld
+one-line.com bij ONE) te kijken met welk schip de container in Rotterdam
+aankomt, op welke terminal hij wordt gelost en wanneer. Daarna vraagt ze de
+scheepsgegevens (IMO, MMSI, call sign, vlag, voyage) van dát inkomende schip.
+
+- Bij overslag is dat vaak een ander schip dan op de B/L. Het antwoord wordt
+  dan niet meer geweigerd: het inkomende schip en zijn voyage worden
+  overgenomen, met een melding om het te controleren.
+- Noemt het antwoord geen voyage, dan meldt het venster dat de voyage van het
+  B/L-schip er nog staat.
+
 ## 9.75.0
 
 **FitOn-codes in Instellingen.** Nieuwe pagina **FitOn-codes**: wat

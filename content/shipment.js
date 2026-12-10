@@ -863,7 +863,8 @@
             <details class="fsi-msg info" data-pastebox><summary style="cursor:pointer"><b>Scheepsgegevens plakken</b> — van MarineTraffic, VesselFinder, het vaarschema van de rederij of een AI-assistent</summary>
               <div style="margin-top:6px">Open de pagina van het schip, selecteer alles (Ctrl+A), kopieer (Ctrl+C) en plak het hier (Ctrl+V).
                 IMO, callsign, vlag, ETA en terminal worden eruit gehaald.</div>
-              <div style="margin-top:6px">Of laat een AI-assistent (ChatGPT, Claude, de Gemini-app) het opzoeken:
+              <div style="margin-top:6px">Of laat een AI-assistent (ChatGPT, Claude, de Gemini-app) het opzoeken in de track &amp; trace van de rederij,
+                op het B/L-nummer: met welk schip de container aankomt, op welke terminal en wanneer.
                 <button type="button" class="fsi-btn fsi-btn-sm" data-ask-copy>Vraag kopiëren</button>, plak die daar, en plak het antwoord
                 (<i>Vessel: … IMO: … ETA …</i>) hier. Dat antwoord wordt zonder Gemini-aanvraag gelezen, ook voyage en ETD.
                 <span data-ask-msg></span></div>
@@ -1221,7 +1222,13 @@
     const sameShip = (a, b) => !a || !b || norm(a) === norm(b) || norm(a).includes(norm(b)) || norm(b).includes(norm(a));
 
     /* The question for an AI assistant, for this shipment, asking for the
-       shape structuredVesselFacts reads. */
+       shape structuredVesselFacts reads. It starts from the B/L number in the
+       carrier's own track & trace, which knows the ship that actually brings
+       the container in (after a transhipment not the one on the B/L), where
+       it is discharged and when. */
+    const TRACKING_SITE = { ONEY: 'one-line.com', MAEU: 'maersk.com', MEDU: 'msc.com', CMDU: 'cma-cgm.com', HLCU: 'hapag-lloyd.com',
+        EGLV: 'evergreen-line.com / shipmentlink.com', COSU: 'lines.coscoshipping.com', YMLU: 'yangming.com', HDMU: 'hmm21.com',
+        ZIMU: 'zim.com', OOLU: 'oocl.com', WHLC: 'wanhai.com', PCIU: 'pilship.com', SUDU: 'hamburgsud.com' };
     function vesselQuestion(reading, form) {
         const title = s => String(s || '').toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (x, a, b) => a + b.toUpperCase());
         const port = p => {
@@ -1229,30 +1236,45 @@
             const name = title(String(p.name || '').split(',')[0].trim());
             return { name: name || String(p.unlocode || '').toUpperCase(), code: String(p.unlocode || '').toUpperCase() };
         };
-        const pol = port(reading.portOfLoading), pod = port(reading.portOfDischarge);
+        const pol = port(reading.portOfLoading), pod = port(reading.portOfDischarge), pot = port(reading.transhipmentPort);
         const polName = pol.name || 'laadhaven', podName = pod.name || 'loshaven';
+        const withCode = p => p.name + (p.code && p.code !== p.name ? ` (${p.code})` : '');
         const carrier = (reading.carrier && reading.carrier.name) || '';
+        const scac = String((reading.carrier && reading.carrier.scac) || scacFor(carrier) || '').toUpperCase();
+        const site = TRACKING_SITE[scac] || '';
+        const line = carrier || 'de rederij';
+        const bl = String(form.mbl || withScac(reading.billOfLading && reading.billOfLading.number, scac) || '').trim();
+        const boxes = (reading.containers || []).map(c => cleanId(c.number)).filter(Boolean);
         const rotterdam = /RTM|ROTTERDAM/i.test(pod.code + ' ' + pod.name);
+        const shipped = form.vessel ? `${form.vessel}${form.voyage ? `, voyage ${form.voyage}` : ''}` : '';
         return [
-            `Zoek de actuele gegevens op van het containerschip ${form.vessel}${carrier ? ` (${carrier})` : ''}${form.voyage ? `, voyage ${form.voyage}` : ''},`
-                + ` voor de reis van ${polName}${pol.code && pol.code !== polName ? ` (${pol.code})` : ''} naar ${podName}${pod.code && pod.code !== podName ? ` (${pod.code})` : ''}.`,
+            `Zoek op de website van ${line}${site ? ` (${site})` : ''}, in de track & trace (cargo tracking), op B/L-nummer ${bl || '(zie de B/L)'}`
+                + `${boxes.length ? ` (container${boxes.length > 1 ? 's' : ''} ${boxes.join(', ')})` : ''}:`,
+            `- met welk schip de container${boxes.length > 1 ? 's' : ''} in ${withCode(pod.name ? pod : { name: podName, code: '' })} aankomt,`,
+            `- op welke terminal in ${podName} de container wordt gelost,`,
+            `- en wanneer (de geplande of werkelijke datum van aankomst of lossing in ${podName}).`,
             '',
-            `Gebruik betrouwbare bronnen: de vessel tracking en het vaarschema van ${carrier || 'de rederij'}, VesselFinder of MarineTraffic,`
-                + ` ${rotterdam ? 'de Port of Rotterdam' : `de havenautoriteit van ${podName}`}, of het vessel schedule van de terminal.`,
+            `Op de B/L staat ${shipped ? `het schip ${shipped}` : 'een schip'}, vanaf ${withCode(pol.name ? pol : { name: polName, code: '' })}`
+                + `${pot.name ? `, met overslag in ${withCode(pot)}` : ''}. Gaat de container onderweg over op een ander schip, geef dan het schip`
+                + ` van de laatste etappe: het schip dat naar ${podName} vaart.`,
+            '',
+            `Zoek daarna van dát inkomende schip de scheepsgegevens op (IMO, MMSI, call sign, vlag), bij VesselFinder of MarineTraffic,`
+                + ` ${rotterdam ? 'de Port of Rotterdam' : `de havenautoriteit van ${podName}`}, of het vessel schedule van de terminal.`
+                + ' De voyage is die van dat schip naar ' + podName + '.',
             '',
             'Geef alleen wat een bron echt vermeldt. Weet je iets niet zeker, schrijf dan "onbekend". Schat of bereken niets zelf, ook niet de ETA uit de vaartijd.',
             '',
             'Antwoord precies in dit formaat, zonder verdere tekst ervoor:',
             '',
-            `Vessel: ${form.vessel}`,
+            `Vessel: (het schip dat de container naar ${podName} brengt)`,
             'IMO:',
             'MMSI:',
             'Call Sign:',
             'Flag:',
-            'Voyage:',
-            `ETD ${polName}: (JJJJ-MM-DD, en of het actual of estimated is)`,
-            `ETA ${podName}: (JJJJ-MM-DD, en of het actual of estimated is)`,
-            `Terminal ${podName}: (de terminal waar het schip gaat lossen${rotterdam ? ', bijvoorbeeld Euromax, ECT Delta, APM Terminals Maasvlakte II of Rotterdam World Gateway' : ''})`,
+            `Voyage: (de reis van dat schip naar ${podName})`,
+            `ETD ${polName}: (JJJJ-MM-DD, vertrek van de container uit ${polName}, en of het actual of estimated is)`,
+            `ETA ${podName}: (JJJJ-MM-DD, aankomst of lossing in ${podName} volgens de track & trace, en of het actual of estimated is)`,
+            `Terminal ${podName}: (de terminal waar de container wordt gelost${rotterdam ? ', bijvoorbeeld Euromax, ECT Delta, APM Terminals Maasvlakte II of Rotterdam World Gateway' : ''})`,
             'Bronnen: (de links die je hebt gebruikt, met de datum van de informatie)'
         ].join('\n');
     }
@@ -1271,21 +1293,27 @@
     }
 
     async function pasteStructured(reading, form, q, f, say) {
-        if (!sameShip(f.vessel, form.vessel)) {
-            say(`Het antwoord gaat over <b>${esc(f.vessel)}</b>, niet over ${esc(form.vessel)}. Niets overgenomen.`, 'err');
-            return;
-        }
         const got = [], notes = [];
+        // The question asks for the ship that brings the container in: after a
+        // transhipment that is another ship than the one on the B/L, and its voyage.
+        const otherShip = f.vessel && !UNKNOWN.test(f.vessel) && !sameShip(f.vessel, form.vessel);
+        if (otherShip) {
+            const onBl = form.vessel;
+            putField(form, 'vessel', String(f.vessel).toUpperCase(), 'geplakt', onBl ? `op de B/L: ${onBl}` : '');
+            got.push('schip ' + String(f.vessel).toUpperCase());
+            if (onBl) notes.push(`ander schip dan op de B/L (${onBl}): overslag — het schip dat in de loshaven aankomt is overgenomen, controleer het`);
+            q.vessel = form.vessel;
+        }
         const when = d => nlDate(d.date) + (d.actual === true ? ' (actual)' : d.actual === false ? ' (verwacht)' : '');
         if (putField(form, 'imo', f.imo, 'geplakt', 'controlegetal klopt')) got.push('IMO ' + f.imo);
         else if (f.imoRaw) notes.push(`IMO ${f.imoRaw} heeft een verkeerd controlegetal — niet overgenomen`);
         if (putField(form, 'callSign', f.callSign, 'geplakt')) got.push('callsign ' + f.callSign);
         if (putField(form, 'flag', f.flag, 'geplakt', f.flagRaw && f.flagRaw !== f.flag ? f.flagRaw : '')) got.push('vlag ' + f.flag);
         else if (f.flagRaw) notes.push(`vlag "${f.flagRaw}" niet herkend — vul de ISO-code zelf in`);
-        if (f.voyage) {
-            if (blank(form.voyage)) { if (putField(form, 'voyage', f.voyage, 'geplakt')) got.push('voyage ' + f.voyage); }
+        if (f.voyage && !UNKNOWN.test(f.voyage)) {
+            if (blank(form.voyage) || otherShip) { if (putField(form, 'voyage', f.voyage, 'geplakt')) got.push('voyage ' + f.voyage); }
             else if (norm(form.voyage) !== norm(f.voyage)) notes.push(`voyage ${f.voyage} in het antwoord, ${form.voyage} van de documenten aangehouden`);
-        }
+        } else if (otherShip && !blank(form.voyage)) notes.push(`voyage ${form.voyage} is die van het schip op de B/L — vul de voyage van het inkomende schip in`);
         const pol = q.pol || '', pod = q.pod || '';
         let dep = null, arr = null;
         if (f.etd && iso(f.etd.date)) {
