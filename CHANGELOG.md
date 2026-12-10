@@ -1,6 +1,6 @@
 # Wat er veranderd is
 
-## 9.72.0
+## 9.75.0
 
 **FitOn-codes in Instellingen.** Nieuwe pagina **FitOn-codes**: wat
 **Shipment inlezen** heeft geleerd over welke FitOn-relatie, terminal of
@@ -16,6 +16,191 @@ los-adres bij een naam op een document hoort.
   Importeren voegt toe; bij dezelfde naam wint het bestand.
 - Wat je hier wijzigt of verwijdert, telt bij Shipment inlezen meteen, zonder
   de pagina te herladen.
+## 9.74.6
+
+**CMR heet naar de zending waar hij op komt.** De CMR in E-documents kreeg
+het dossiernummer uit het wachturenbericht in de naam; dat kan een ander
+dossier zijn dan dat van de container. Nu: *CMR-1002002832[ONEU9481285].gif*,
+het dossier waar de container op staat.
+
+## 9.74.5
+
+**De container is leidend; een afwijkend dossiernummer staat in het
+verslag.** 9.74.4 zocht een wachturenbericht op het dossiernummer; dat is
+teruggedraaid. Er wordt weer op de container gezocht en op die zending
+geboekt. Noemt het document een ander dossier (*UW REFERENTIE 1002002835*
+terwijl de container op 1002002832 staat), of staat de container niet op de
+zending die gevonden is, dan komt dat vooraan in de reden: *Let op: container
+ONEU9481285 staat op dossier 1002002832, het document noemt dossier
+1002002835.* Dat geldt voor elk document dat een dossiernummer noemt, niet
+alleen wachturen.
+
+## 9.74.4
+
+**Wachturen gaan naar het dossier dat het bericht noemt.** Zoeken op de
+container vond alleen de zending waar de container aan hangt (1002002832),
+niet het dossier uit *UW REFERENTIE* (1002002835). Een wachturenbericht wordt
+nu eerst op dat shipment id gezocht; alleen als dat niet bestaat op de
+container. Staat de container niet op dat dossier, dan boekt de extensie
+niets en zegt het verslag dat iemand moet kiezen.
+
+## 9.74.3
+
+**Wachturen: geen "Onvolledig" meer na het boeken.** De controle achteraf
+zocht het factuurnummer (*VERWACHT 871071*) in de geboekte regel, en dat staat
+er bewust niet in. Nu zoekt hij de referentie (871071), die wel in de
+omschrijving staat.
+
+**De juiste zending als één container op twee zendingen staat.** Noemt het
+document een shipment id (*UW REFERENTIE 1002002835*), dan opent de extensie
+in de zoekresultaten de rij met dat id, niet de eerste rij met de container.
+
+## 9.74.2
+
+**Wachturenbericht: ook als de PDF de cellen door elkaar aanlevert.** In de
+extensie kwam *WACHTKOSTEN* op een eigen regel en werden de vrije uren (1,00
+en 2,00) als bedragen gelezen. Nu: het totaal dat het bericht noemt
+(TOTALE/EXTRA KOSTEN), en de twee bedragen erop die samen dat totaal maken
+(uren × tarief van 30 - 200). Referentie en container worden ook gevonden als
+ze los van hun label staan. Een stop zonder leesbare vrije uren krijgt zijn
+tijden in de omschrijving.
+
+**Factuurnummer *VERWACHT 871071*.** Het veld is niet meer leeg. De
+omschrijving van de regel blijft *VERWACHTE KOSTEN - WACHTKOSTEN …*, wat de
+instelling voor de omschrijving of "één regel" ook zegt; dat nummer komt dus
+nooit op de zending en kan de echte factuur niet in de weg zitten.
+
+## 9.74.1
+
+**Wachturenbericht ruimer herkend.** De regel *WACHTKOSTEN 9,75 x € 70,00 =
+€ 682,50* wordt gelezen ook als het euroteken als ander teken of helemaal niet
+uit de PDF komt, of als de bedragen op twee regels staan. Een factuur van
+Hurkens (met FACTUUR NR.) wordt nooit als wachturenbericht gezien. Gemini
+leest een wachturenbericht niet mee: die maakte er een factuur van met 871071
+als factuurnummer.
+
+## 9.74.0
+
+**Outlook-mails inlezen (.msg).** Sleep een mail uit Outlook in het
+importvenster: de bijlagen worden eruit gehaald (in de browser, er gaat niets
+weg). PDF's worden gelezen zoals altijd; foto's en scans gaan mee.
+
+**Wachturen vooraf gemeld (Hurkens "EXTRA KOSTEN").** Het bericht wordt
+herkend (dossier, container, referentie, de stops met tijden en vrije uren,
+"WACHTKOSTEN 9,75 x € 70,00") en geboekt als één regel *VERWACHTE KOSTEN -
+WACHTKOSTEN 871071: Kloosterboer 7-12 8,75u, Nordfrost 8-12 1u* op Waiting
+Hours, uren × tarief. Kloppen de stops niet met de uren van het bericht, dan
+staat dat in het venster. Komt de factuur van Hurkens, dan gaat deze regel er
+vanzelf af (zoals alle verwachte kosten van die crediteur). Hetzelfde bericht
+twee keer ingelezen wordt niet twee keer geboekt.
+
+**CMR en bericht in E-documents.** Op de zending opent de extensie
+E-documents en zet daar het wachturenbericht en de CMR uit dezelfde mail in
+(type CMR, met omschrijving). Wat er al hangt - een CMR van die container,
+een bestand met dezelfde naam, een wachturenbericht met dezelfde referentie
+- wordt niet nog eens toegevoegd. In het verslag staat wat er is toegevoegd
+en wat er al stond.
+
+## 9.73.3
+
+**Verwachte kosten verwijderen: het juiste vinkje.** 9.73.0 vinkte de kolom
+*Prepay* aan (f10) in plaats van *Delete* (f33), dus er werd niets
+verwijderd en elke zending wachtte twee keer 15 seconden. De Delete-kolom
+wordt nu aan de kop van de lijst herkend (het "alles aanvinken"-vakje onder
+*Delete*), nooit meer een vaste naam. Is er geen Delete-kolom, dan blijven de
+verwachte regels staan.
+
+**Stop werkt weer tijdens een specificatie.** *Stop & herlaad* wiste alleen de
+boekingsrij, niet de lijst van de specificatie; na het herladen ging hij dus
+gewoon verder. Nu stopt alles, en wat al gedaan was staat in het verslag.
+
+## 9.73.2
+
+**Kortere redenen in het verslag.** "Overgeslagen" staat al in de kolom
+Resultaat, dus de reden begint daar niet meer mee, en een regel wordt kort
+genoemd (grootboek en bedrag) in plaats van crediteur, grootboek en de
+halve omschrijving. Bijvoorbeeld:
+
+- *Factuur NL261215580D staat al op de zending: Demurrage €710,00*
+- *Mogelijk dubbel: factuur €710,00, op de zending al €713,00 van
+  MEDITERRANEAN SHIPPING COMPANY in 4 regels: Terminal Handling Charges
+  €345,00 · Terminal Security Destination €25,00 · Storage Charges €285,00 ·
+  Admin Fee Destination €58,00*
+- *Mogelijk dubbel: er staat al een regel van precies €710,00: Demurrage
+  €710,00*
+
+## 9.73.1
+
+**Minder vaak onterecht "mogelijk al geboekt".** Een MSC-demurragefactuur
+werd overgeslagen omdat vier andere MSC-regels van die container (THC,
+security, storage, admin) samen €713 waren, en dat "leek" op €710. Nu:
+
+- Een kostenregel met **een ander factuurnummer van dezelfde soort**
+  (NL261208445I bij factuur NL261216003D) hoort bij een andere factuur en
+  telt niet meer mee bij de controle op dubbel boeken. Alleen voor
+  factuurnummers met letters vooraan; een kaal nummer kan ook een ritnummer
+  zijn.
+- Een reeks regels van de crediteur moet nu **op de cent** het factuurtotaal
+  zijn, niet meer "binnen 1%". Uit een lange lijst vond hij anders bijna
+  altijd wel een paar regels die ongeveer klopten.
+
+## 9.73.0
+
+**Verwachte kosten gaan eraf als de echte factuur erop gaat.** Boekt de
+extensie een factuur, en staan er op de zending nog regels *VERWACHTE KOSTEN*
+van dezelfde crediteur, dan worden die eerst verwijderd: in de Costs-lijst
+aanvinken, **Delete**, bevestigen. Daarna worden de echte regels geboekt.
+Alleen regels met VERWACHTE KOSTEN van die ene crediteur; andere regels
+blijven staan. Lukt het verwijderen na twee pogingen niet, dan boekt hij toch
+en zegt het verslag dat de regels nog met de hand weg moeten. In het verslag
+staat hoeveel verwachte regels er zijn verwijderd.
+
+## 9.72.1
+
+**Verwachte kosten niet meer dubbel.** De knop Verwachte kosten kijkt eerst
+naar de kostenregels die al op de zending staan, en laat weg:
+
+- alle regels van een crediteur die **al gefactureerd** heeft (zijn echte
+  kosten staan er al);
+- regels die er **al als VERWACHTE KOSTEN** op staan (zelfde omschrijving,
+  zelfde bedrag).
+
+In het controlescherm staat hoeveel regels zijn weggelaten en waarom. Staat
+alles er al, dan wordt er niets geboekt. Kent de extensie de kosten van de
+zending nog niet (zending niet geopend), dan vraagt hij het zoals vroeger.
+
+## 9.72.0
+
+**Rederijkosten op één regel.** Onder *Rederijkosten uit de inkoop* staat een
+vinkje **Alles samen op één regel: THC / Terminal Handling Charges**. Aan:
+alle aangevinkte rederijregels (THC, documentation fee, security, equipment,
+…) gaan samen als één regel *THC / Terminal Handling Charges* op grootboek
+4959, voor het totaal ernaast. Uit: zoals altijd, elke regel op zijn eigen
+grootboek. De keuze wordt onthouden. Regels van een vervoerder die je net
+net doorbelast (*? niet in de offerte*) blijven een eigen regel.
+
+## 9.71.1
+
+**Omzet uit de kosten: verwachte kosten werden verkeerd gekoppeld.** De
+verwachte kosten van Lemm staan allemaal op *Trucking Costs*, en daardoor
+zag de extensie elke Lemm-regel als de rit zelf. *RWG TOESLAG HARDERWIJK* en
+*(MAASVLAKTETOESLAG)* werden zo de bestemming, en de €86 voor *Surcharge
+Maasvlakte Terminals* bleef op 0. Nu:
+
+- Een regel met *toeslag*, *surcharge*, *piek* of *handling* is een toeslag,
+  wat het grootboek ook is. *MAASVLAKTETOESLAG* (aan elkaar) wordt de
+  Maasvlakte-toeslag van de offerte.
+- *BASISPRIJS + KEURSTOP + VOORMELDKOSTEN* is de rit (en geeft de
+  bestemming), niet meer "zit in het transporttarief".
+- Een **fictieve** diesel uit de verwachte kosten is onze inkoopschatting:
+  die zet het dieselpercentage van de klant niet meer. De klant houdt het
+  maandpercentage van de template. Een echte factuurregel
+  (*Dieseltoeslag (43%)*) zet het nog wel.
+- Een dieselregel die tol is (*DIESELTOESLAG (TOL NL)*) gaat naar tol.
+- Lineage *Kosten keurplek* is *Use of inspection point*, hoort bij de
+  GGB / CHED (telt niet dubbel met een certificaatregel).
+- Lineage *Print/Handle documents* wordt herkend als de vaste regel voor
+  het afhandelen van douanedocumenten.
 
 ## 9.71.0
 

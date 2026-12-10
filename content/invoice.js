@@ -2419,6 +2419,16 @@
         } catch (e) { log('Presets unreadable'); }
         return [];
     }
+    /* Carrier costs on one THC line or one line per charge: remembered,
+       so the choice stays until it is changed. */
+    const CARRIER_COMBINE_KEY = 'fiton_carrier_combine';
+    function carrierCombinePref(value) {
+        try {
+            if (value === undefined) return localStorage.getItem(CARRIER_COMBINE_KEY) === '1';
+            localStorage.setItem(CARRIER_COMBINE_KEY, value ? '1' : '0');
+        } catch (e) { /* storage blocked: the box just starts unticked */ }
+        return !!value;
+    }
     function savePresets(t, list) {
         try { localStorage.setItem(presetKey(t), JSON.stringify(list)); }
         catch (e) { log('Preset save failed'); }
@@ -2727,7 +2737,10 @@
                                 <span class="fip-tag" title="${esc(r.ledgerName)}${r.guessedLedger ? ' — ' + esc(r.from.ledgerText || t('grootboek niet herkend', 'ledger not recognised')) : ''}">${esc(r.ledgerId)}${r.guessedLedger ? ' ?' : ''} · ${esc(r.carrier)}</span>
                                 ${r.qty !== 1 ? `<span class="fip-price">${String(r.qty).replace('.', ',')} ×</span>` : ''}
                                 <input type="number" class="fip-lineinput fip-lineinput-amt cc-price" data-i="${i}" step="0.01" value="${Number(r.price).toFixed(2)}">
-                            </div>`).join('')}</div>`
+                            </div>`).join('')}</div>
+                        <label class="fip-check" style="margin-top:6px;"><input type="checkbox" id="cc-combine" ${carrierCombinePref() ? 'checked' : ''}>
+                            <span>${t('Alles samen op één regel: THC / Terminal Handling Charges', 'Everything on one line: THC / Terminal Handling Charges')}</span>
+                            <span class="fip-price" id="cc-combine-total"></span></label>`
                         : `<div class="fip-empty">${t('Geen kostenregels van een rederij op deze zending.', 'No cost lines from a carrier on this shipment.')}</div>`}
                         <div class="fip-hint">${t('Gelezen', 'Read')}${carrierWho ? ' ' + t('van zending', 'from shipment') + ' ' + esc(carrierWho) : ''}${carrierAt ? ' ' + t('om', 'at') + ' ' + carrierAt : ''} · ${t('tegen inkoopprijs, op het eigen grootboek', 'at cost, on their own ledger')}${carrierOthers > 0 ? ' · ' + carrierOthers + ' ' + t('andere kostenregel(s) zijn niet van een rederij en worden niet overgenomen', 'other cost line(s) are not from a carrier and are not taken over') : ''}${carrierReplaced > 0 ? ' · ' + carrierReplaced + ' ' + t('regel(s) verwachte kosten overgeslagen: de factuur van die rederij staat er al', 'expected-cost line(s) left out: that carrier has invoiced') : ''}</div>`}
                     </div>`;
@@ -3019,8 +3032,23 @@
                 const desc = ((document.querySelector(`.cc-desc[data-i="${i}"]`) || {}).value || '').trim();
                 if (!row || isNaN(price) || !price) return;
                 carrierCosts.push({ ledgerId: row.ledgerId, ledgerName: row.ledgerName, desc: desc || row.desc,
-                                    qty: row.qty, price: round2(price), carrier: row.carrier });
+                                    qty: row.qty, price: round2(price), carrier: row.carrier, other: !!row.other });
             });
+            /* The carrier's lines on one THC line instead of one per charge,
+               when ticked. Only the carrier's own lines: a trucker's line
+               passed on net net stays a line of its own. */
+            const carrierCombine = boolVal('cc-combine');
+            if ($('cc-combine')) carrierCombinePref(carrierCombine);
+            if (carrierCombine) {
+                const own = carrierCosts.filter(c => !c.other);
+                if (own.length > 1 || (own.length === 1 && own[0].ledgerId !== LEDGER.thc.id)) {
+                    const total = round2(own.reduce((sum, c) => sum + c.qty * c.price, 0));
+                    const carriers = [...new Set(own.map(c => c.carrier).filter(Boolean))].join(', ');
+                    carrierCosts.splice(0, carrierCosts.length, ...carrierCosts.filter(c => c.other));
+                    if (total) carrierCosts.unshift({ ledgerId: LEDGER.thc.id, ledgerName: LEDGER.thc.name,
+                        desc: 'THC / Terminal Handling Charges', qty: 1, price: total, carrier: carriers });
+                }
+            }
             return {
                 destChoices,
                 destIds: destChoices.map(d => d.id),
@@ -3067,6 +3095,15 @@
             const carrierEl = $('carrier-count');
             const carrierUsed = document.querySelectorAll('.cc-use:checked:not(.cc-other)').length;
             if (carrierEl) carrierEl.textContent = carrierUsed;
+            const combineTotal = $('cc-combine-total');
+            if (combineTotal) {
+                const sum = Array.from(document.querySelectorAll('.cc-use:checked:not(.cc-other)')).reduce((acc, cb) => {
+                    const i = cb.getAttribute('data-i'), row = carrierRows[i];
+                    const v = parseFloat((document.querySelector(`.cc-price[data-i="${i}"]`) || {}).value);
+                    return acc + (row && !isNaN(v) ? row.qty * v : 0);
+                }, 0);
+                combineTotal.textContent = $('cc-combine').checked && sum ? money(round2(sum)) : '';
+            }
             const outlayEl = $('outlay-count');
             if (outlayEl) {
                 const filled = Array.from(document.querySelectorAll('.outlay-input')).filter(i => parseFloat(i.value) > 0).length
@@ -3406,9 +3443,24 @@
        f?p=10050:606:<session>:::RP:P606_BOOKING_SEQ,P606_RETURN_PAGE:162917,4999&cs=...
        We follow that link rather than building a URL, because APEX checksums
        links and a hand-made one would be rejected. */
-    function findShipmentLink(container) {
+    function findShipmentLink(container, preferShipment) {
         // letters and digits only: a waybill shows as 176-12345675 or 17612345675
         const wanted = String(container || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        /* One container can be on two shipments (the sea leg and the trucking
+           one). When the document names its shipment id, the row with that
+           id is the one; the first match only when none has it. */
+        const prefer = String(preferShipment || '').replace(/\D/g, '');
+        if (prefer) {
+            for (const pencil of document.querySelectorAll('img.apex-edit-pencil')) {
+                const link = pencil.closest('a'), row = pencil.closest('tr');
+                if (!link || !row) continue;
+                const text = (row.innerText || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+                if (wanted && !text.includes(wanted)) continue;
+                if (!text.includes(prefer)) continue;
+                const seq = /P\d+_BOOKING_SEQ[^:]*:(\d+)/.exec(link.getAttribute('href') || '');
+                return { link, seq: seq ? seq[1] : null };
+            }
+        }
 
         // The pencil in the result row opens the shipment. Match the row on the
         // container number first so we can never open the wrong shipment.
@@ -3531,17 +3583,15 @@
         wagon: 'wagon number', trailer: 'trailer number', plate: 'licence plate', cmr: 'CMR number' };
 
     const REASON_EN = {
-        invoiceOnShipment: a => `Skipped: invoice ${a.invoice} is already on this shipment`
-            + (a.count ? ` — ${a.count} cost line${a.count === 1 ? '' : 's'} with this invoice number, together ${money(a.sum)}` : '')
-            + (a.quote ? `. ${a.count === 1 ? 'That line' : 'For example'}: ${a.quote}.` : '.'),
-        amountOnShipment: a => `Skipped, possibly booked already: ${a.unit || 'this transport'} comes to ${a.amount != null ? money(a.amount) : ''} on this invoice, `
-            + `and the shipment already has one cost line of exactly that amount` + (a.quote ? `: ${a.quote}.` : '.'),
-        transportTotalOnShipment: a => `Skipped, possibly booked already: ${a.unit || 'this transport'} comes to ${money(a.total)} on this invoice, and the shipment already has `
-            + `${a.count} cost line${a.count === 1 ? '' : 's'} ${a.by === 'unit' ? `naming ${a.unit || 'it'}` : `from ${a.creditor || 'this creditor'}`} together ${money(a.sum)}`
-            + (a.quote ? `: ${a.quote}.` : '.'),
+        invoiceOnShipment: a => `Invoice ${a.invoice} is already on the shipment`
+            + (a.quote ? `: ${a.quote}` : '') + (a.count > 1 ? ` (together ${money(a.sum)})` : ''),
+        amountOnShipment: a => `Possibly double: there is already a line of exactly ${a.amount != null ? money(a.amount) : ''}` + (a.quote ? `: ${a.quote}` : ''),
+        transportTotalOnShipment: a => `Possibly double: invoice ${money(a.total)}, the shipment already has ${money(a.sum)} `
+            + `${a.by === 'unit' ? `for ${a.unit || 'it'}` : `from ${a.creditor || 'this creditor'}`} in ${a.count} line${a.count === 1 ? '' : 's'}`
+            + (a.quote ? `: ${a.quote}` : ''),
         amountsOnShipment: a => a.count > 1
-            ? `Skipped, possibly booked already: all ${a.count} amounts of ${a.unit || 'this transport'} on this invoice${a.amounts ? ` (${a.amounts})` : ''} are already cost lines on this shipment.`
-            : `Skipped, possibly booked already: the amount ${a.amount != null ? money(a.amount) : ''} of ${a.unit || 'this transport'} is already a cost line on this shipment.`,
+            ? `Possibly double: all ${a.count} amounts are already on the shipment${a.amounts ? ` (${a.amounts})` : ''}`
+            : `Possibly double: ${a.amount != null ? money(a.amount) : ''} is already a line on the shipment`,
         pageStuck: a => a.known
             ? `Not booked: on page ${a.page} booking made no progress for ${a.seconds || 30} seconds — the rest of the invoice went ahead`
             : `Not booked: ${a.shipment ? `shipment ${a.shipment}` : 'this shipment'} opens on page ${a.page}, which the extension does not know yet (an export shipment, for instance) — book it by hand; the rest of the invoice went ahead`,
@@ -3567,7 +3617,10 @@
 
     const reasonIn = (item, lang) => {
         const build = lang === 'en' && REASON_EN[item.reasonCode];
-        return (build && build(item.reasonArgs || {})) || item.reason || '';
+        const base = (build && build(item.reasonArgs || {})) || item.reason || '';
+        // a container/dossier mismatch stands in front, whatever else happened
+        const warn = lang === 'en' ? (item.warningEn || item.warning) : item.warning;
+        return [warn, base].filter(Boolean).join(' · ');
     };
 
     function worklistReportText(w, lang) {
@@ -3742,7 +3795,7 @@
                 <td class="num">${lineCount(i)}</td>
                 <td class="num">${money(i.total)}</td>
                 <td><span class="fip-badge is-${l.cls}">${l.text}</span></td>
-                <td class="fip-reason">${esc(i.reason || (i.status === 'done' ? '' : '—'))}</td>
+                <td class="fip-reason">${esc(reasonIn(i, 'nl') || (i.status === 'done' ? '' : '—'))}</td>
             </tr>`;
         }).join('');
         const head = many
@@ -3918,7 +3971,15 @@
             const desc = r.desc && r.desc !== '-' ? `"${r.desc.length > 70 ? r.desc.slice(0, 67) + '…' : r.desc}"` : '(zonder omschrijving)';
             return [r.creditor, r.ledger, desc, money(r.amount)].filter(Boolean).join(' · ');
         };
-        const quotes = (group, n) => group.slice(0, n || 3).map(quote).join('; ') + (group.length > (n || 3) ? `; en nog ${group.length - (n || 3)}` : '');
+        /* Short, for the report: what the line is and how much - "Demurrage
+           €710,00". The creditor is the invoice's own, the description is
+           in FitOn. */
+        const short = r => {
+            const what = r.ledger || (r.desc && r.desc !== '-' ? r.desc.replace(/^[A-Z0-9]{8,}\s+[A-Z]{4}\d{7}\s*-\s*/, '').slice(0, 40) : '') || 'regel';
+            return `${what} ${money(r.amount)}`;
+        };
+        const quotes = (group, n) => group.slice(0, n || 4).map(short).join(' · ') + (group.length > (n || 4) ? ` · +${group.length - (n || 4)}` : '');
+        const shortName = c => String(c || '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/\b(b\.?\s?v\.?|n\.?\s?v\.?)$/i, '').trim().split(/\s+/).slice(0, 3).join(' ');
         const near = (a, b) => Math.abs(a - b) < 0.005;
         const sum = rows => round2(rows.reduce((a, r) => a + r.amount, 0));
 
@@ -3970,21 +4031,39 @@
                     return { partial: { missing, present: lines.length - missing.length, total: lines.length } };
                 }
                 const hit = hits[0];
-                return { text: `Overgeslagen: factuur ${invoice} staat al op deze zending — ${hits.length} kostenregel${hits.length === 1 ? '' : 's'} met dit factuurnummer, samen ${money(sum(hits))}. `
-                             + `${hits.length === 1 ? 'Die regel' : 'Bijvoorbeeld'}: ${quote(hit)}.`,
-                         code: 'invoiceOnShipment', args: { invoice, quote: quote(hit), count: hits.length, sum: sum(hits) } };
+                return { text: `Factuur ${invoice} staat al op de zending: ${quotes(hits)}`
+                             + (hits.length > 1 ? ` (samen ${money(sum(hits))})` : ''),
+                         code: 'invoiceOnShipment', args: { invoice, quote: quotes(hits), count: hits.length, sum: sum(hits) } };
             }
         }
         if (!total) return null;
 
+        /* Rows that name ANOTHER invoice of the same kind are another
+           invoice's lines, whatever they add up to. MSC writes its invoice
+           number in every line ("NL261208445I OTPU1036890 - THC ..."): a
+           demurrage invoice NL261216003D is not on a shipment because the
+           THC invoice NL261208445I is. Same shape = same letters in front,
+           about as many digits, at most one letter after. Only for numbers
+           with letters in front: a bare number like 5052726 would take a
+           ride number or a weight for another invoice. */
+        const shape = /^([A-Z]+)(\d{5,})([A-Z]?)$/.exec(squashUnit(invoice));
+        if (shape) {
+            const n = shape[2].length;
+            const re = new RegExp(`\\b${shape[1]}\\d{${n - 1},${n + 1}}[A-Z]?\\b`, 'g');
+            const own = squashUnit(invoice);
+            const otherInvoice = r => (String(r.text).toUpperCase().match(re) || [])
+                .some(tok => tok !== own && !containersIn(tok).length);
+            rows = rows.filter(r => !otherInvoice(r));
+            if (!rows.length) return null;
+        }
+
         // 2. This transport's lines added up.
         const similar = v => Math.abs(v - total) <= SIMILAR(total);
         const totalReason = (group, how, by) => ({
-            text: `Overgeslagen, mogelijk al geboekt: ${who} komt op deze factuur op ${money(total)}, en op de zending staan al `
-                + `${group.length} kostenregel${group.length === 1 ? '' : 's'} ${by === 'unit' ? `met ${who} in de omschrijving` : `van ${creditor}`} `
-                + `die samen ${money(sum(group))} ${group.length === 1 ? 'is' : 'zijn'}: ${quotes(group)}.`,
+            text: `Mogelijk dubbel: factuur ${money(total)}, op de zending al ${money(sum(group))} `
+                + `${by === 'unit' ? `voor ${who}` : `van ${shortName(creditor)}`} in ${group.length} regel${group.length === 1 ? '' : 's'}: ${quotes(group)}`,
             code: 'transportTotalOnShipment',
-            args: { unit: transportName(item), creditor, count: group.length, sum: sum(group), total, by, quote: quotes(group) }
+            args: { unit: transportName(item), creditor: shortName(creditor), count: group.length, sum: sum(group), total, by, quote: quotes(group) }
         });
         const creditor = ctx.creditorName;
         const ours = rows.filter(namesUs);
@@ -4000,7 +4079,10 @@
                 let acc = 0;
                 for (let j = i; j < theirs.length; j++) {
                     acc = round2(acc + theirs[j].amount);
-                    if (j > i && similar(acc)) return totalReason(theirs.slice(i, j + 1), `kosten van ${creditor}`, 'creditor');
+                    /* Fishing a run out of many rows finds a near total by
+                       chance (345 + 25 + 285 + 58 = 713 "is" 710), so a run
+                       has to add up to the cent. */
+                    if (j > i && near(acc, total)) return totalReason(theirs.slice(i, j + 1), `kosten van ${creditor}`, 'creditor');
                     if (acc > total + SIMILAR(total)) break;
                 }
             }
@@ -4012,8 +4094,8 @@
         const several = lines.length >= 2;
         const asOne = rows.find(r => has(r, total) && (several || fromCreditor(r)));
         if (asOne) {
-            return { text: `Overgeslagen, mogelijk al geboekt: ${who} komt op deze factuur op ${money(total)}, en op de zending staat al één kostenregel van precies dat bedrag: ${quote(asOne)}.`,
-                     code: 'amountOnShipment', args: { amount: total, quote: quote(asOne), unit: transportName(item) } };
+            return { text: `Mogelijk dubbel: er staat al een regel van precies ${money(total)}: ${short(asOne)}`,
+                     code: 'amountOnShipment', args: { amount: total, quote: short(asOne), unit: transportName(item) } };
         }
         if (lines.length) {
             const pool = rows.slice();
@@ -4026,8 +4108,8 @@
             if (found) {
                 const amounts = lines.slice(0, 6).map(l => money(l.amount)).join(', ') + (lines.length > 6 ? ', …' : '');
                 return { text: several
-                            ? `Overgeslagen, mogelijk al geboekt: alle ${lines.length} bedragen van ${who} op deze factuur (${amounts}) staan al als kostenregels op deze zending.`
-                            : `Overgeslagen, mogelijk al geboekt: het bedrag ${money(lines[0].amount)} van ${who} staat al als kostenregel van ${creditor} op deze zending.`,
+                            ? `Mogelijk dubbel: alle ${lines.length} bedragen staan al op de zending (${amounts})`
+                            : `Mogelijk dubbel: ${money(lines[0].amount)} staat al als regel van ${shortName(creditor)} op de zending`,
                          code: 'amountsOnShipment', args: { count: lines.length, amount: lines[0].amount, unit: transportName(item), amounts } };
             }
         }
@@ -4077,6 +4159,185 @@
     }
 
     /* The rows of the Costs region on a shipment or Financials page, as text. */
+    /* Which checkbox column of the Costs list is Delete. Read from the
+       header - its "check all" box says $('[name=f33]') - because the list
+       has more checkbox columns: f10 is Prepay, and ticking that one instead
+       is the wrong thing entirely. Null when there is no Delete column. */
+    function deleteBoxName(region) {
+        for (const th of region.querySelectorAll('th')) {
+            if (!/^\s*(delete|verwijder)/i.test(th.textContent || '')) continue;
+            const all = th.querySelector('input[type="checkbox"]');
+            const m = all && /name=(f\d+)/.exec(all.getAttribute('onclick') || '');
+            if (m) return m[1];
+        }
+        return null;
+    }
+
+    /* The rows of the Costs list that are VERWACHTE KOSTEN of this creditor,
+       each with its Delete box. */
+    function expectedRowsOfCreditor(creditor) {
+        if (!creditor) return [];
+        const out = [];
+        document.querySelectorAll('.t-Region').forEach(region => {
+            const title = region.querySelector('.t-Region-title');
+            if (!title || !/^(costs?|kosten)\b/i.test((title.textContent || '').trim())) return;
+            const name = deleteBoxName(region);
+            if (!name) { log('Costs list: no Delete column found - expected costs are left alone'); return; }
+            region.querySelectorAll('tbody tr').forEach(tr => {
+                const box = tr.querySelector(`input[type="checkbox"][name="${name}"]`);
+                if (!box) return;
+                const cells = [...tr.querySelectorAll('td')].map(td => (td.innerText || td.textContent || '').replace(/\s+/g, ' ').trim());
+                if (!cells.some(isExpectedCost)) return;
+                if (!cells.some(c => c && !isExpectedCost(c) && bothWays(c, creditor))) return;
+                out.push({ tr, box, name });
+            });
+        });
+        return out;
+    }
+
+    /* Tick the rows, press the Costs list's Delete (DELETE_COSTS) and confirm
+       APEX's "Would you like to perform this delete action?". */
+    function deleteCostRows(rows) {
+        if (!rows.length) return;
+        document.querySelectorAll(`.t-Region tbody input[type="checkbox"][name="${rows[0].name}"]:checked`)
+            .forEach(b => { if (!rows.some(r => r.box === b)) b.click(); });   // nothing else goes with them
+        rows.forEach(r => { if (!r.box.checked) r.box.click(); });
+        const btn = document.querySelector('[data-otel-label="DELETE_COSTS"]');
+        if (!btn) { log('Delete button of the Costs list not found'); return; }
+        btn.click();
+        let tries = 0;
+        const confirm = () => {
+            const ok = [...document.querySelectorAll('.ui-dialog .js-confirmBtn')]
+                .find(b => b.offsetParent !== null && /delete|verwijder|ok/i.test(b.textContent || ''));
+            if (ok) { ok.click(); return; }
+            if (++tries < 25) setTimeout(confirm, 200);
+            else log('The delete confirmation did not appear');
+        };
+        setTimeout(confirm, 200);
+    }
+
+    /* ---- E-documents upload (page 872) ----
+       The shipment page writes a job; the E-documents page (a dialog frame,
+       or a page of its own) works through it: per file, is it there already
+       (a CMR of this container, a sheet of this name or reference), and if
+       not: put the file in the drop zone, fill Description and Type, Create.
+       Each Create reloads the page, which carries on with the next. */
+    const DOC_JOB_KEY = 'fiton_doc_job';
+    const loadDocJob = () => { try { return JSON.parse(localStorage.getItem(DOC_JOB_KEY) || 'null'); } catch (e) { return null; } };
+    const saveDocJob = job => localStorage.setItem(DOC_JOB_KEY, JSON.stringify(job));
+    function clearDocJob(job) {
+        localStorage.removeItem(DOC_JOB_KEY);
+        const keys = ((job && job.docs) || []).map(d => d.key).filter(Boolean);
+        if (keys.length) chrome.storage.local.remove(keys).catch(() => {});
+    }
+    function docJobSummary(job) {
+        const r = job.results || [];
+        const added = r.filter(x => x.ok).map(x => x.label), there = r.filter(x => x.skipped).map(x => x.label),
+              failed = r.filter(x => !x.ok && !x.skipped);
+        const parts = [
+            added.length ? `${added.join(' en ')} toegevoegd` : '',
+            there.length ? `${there.join(' en ')} stond er al` : '',
+            failed.length ? `niet gelukt: ${failed.map(x => (x.label || x.name || '') + (x.why ? ' (' + x.why + ')' : '')).join(', ')}` : ''
+        ].filter(Boolean);
+        return 'E-documents: ' + (parts.join('; ') || 'niets te doen');
+    }
+    const onDocsPage = () => !!(document.getElementById('P872_ATTACHMENT_DROPZONE') || document.getElementById('P872_TYPE_SEQ'));
+    function docsOnPage() {
+        const out = [];
+        document.querySelectorAll('tr').forEach(tr => {
+            const tds = tr.querySelectorAll('td');
+            if (tds.length < 3) return;
+            const f02 = tr.querySelector('textarea[name="f02"]'), f03 = tr.querySelector('select[name="f03"]');
+            if (!f02 && !f03) return;
+            out.push({ name: (tds[0].textContent || '').trim(), desc: f02 ? f02.value : '', type: f03 ? f03.value : '' });
+        });
+        return out;
+    }
+    function docAlreadyThere(d, list) {
+        const sq = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        return list.some(r => {
+            const all = sq(r.name + ' ' + r.desc);
+            if (r.name.toLowerCase() === String(d.name).toLowerCase()) return true;
+            if (d.kind === 'cmr') {
+                const isCmr = r.type === '470' || /CMR/.test(all);
+                const names = containersIn(r.name + ' ' + r.desc);
+                return isCmr && (!d.container || all.includes(sq(d.container)) || !names.length);
+            }
+            if (d.kind === 'wachturen') return /WACHT/.test(all) && (!d.ref || all.includes(sq(d.ref)));
+            return false;
+        });
+    }
+    const docLabel = d => d.kind === 'cmr' ? 'CMR' : d.kind === 'wachturen' ? 'wachturen' : d.name;
+    let docUploadBusy = false;
+    const DOC_PAGE_LOADED = Date.now();
+    async function runDocUpload() {
+        if (docUploadBusy || document.readyState !== 'complete') return;
+        const job = loadDocJob();
+        if (!job || job.done) return;
+        docUploadBusy = true;
+        try {
+            const list = docsOnPage();
+            // the file sent on the page before this one: is it in the list now?
+            if (job.pending && job.pending.at >= DOC_PAGE_LOADED) {
+                // sent from this very page: wait for the reload, 20 seconds at most
+                if (Date.now() - job.pending.at < 20000) return;
+                const d = job.docs[job.idx];
+                job.results.push({ name: d ? d.name : '', label: d ? docLabel(d) : '', why: 'Create gaf geen nieuwe pagina' });
+                job.pending = null; job.idx++; job.at = Date.now();
+                saveDocJob(job);
+            } else if (job.pending) {
+                const d = job.docs[job.idx];
+                const ok = d && list.some(r => r.name.toLowerCase() === String(d.name).toLowerCase());
+                job.results.push(ok ? { ok: true, label: docLabel(d), name: d.name } : { name: d ? d.name : '', label: d ? docLabel(d) : '', why: 'niet in de lijst na Create' });
+                job.pending = null; job.idx++; job.at = Date.now();
+                saveDocJob(job);
+            }
+            while (job.idx < job.docs.length && docAlreadyThere(job.docs[job.idx], list)) {
+                const d = job.docs[job.idx];
+                job.results.push({ skipped: true, label: docLabel(d), name: d.name });
+                job.idx++;
+            }
+            if (job.idx >= job.docs.length) {
+                job.done = true; job.at = Date.now();
+                saveDocJob(job);
+                log('E-documents: ' + docJobSummary(job));
+                if (window.top === window && job.returnUrl) location.href = job.returnUrl;   // a page of its own: back to the shipment
+                return;
+            }
+            const d = job.docs[job.idx];
+            const stored = (await chrome.storage.local.get(d.key))[d.key];
+            const input = document.querySelector('#P872_ATTACHMENT[type="file"], #P872_ATTACHMENT_DROPZONE input[type="file"], input[type="file"][id^="P872_ATTACHMENT"]')
+                || document.querySelector('input[type="file"]');
+            const create = document.querySelector('[data-otel-label="CREATE"]');
+            if (!stored || !input || !create) {
+                job.results.push({ name: d.name, label: docLabel(d), why: !stored ? 'bestand kwijt' : !input ? 'geen bestandsveld' : 'geen Create-knop' });
+                job.idx++; job.at = Date.now();
+                saveDocJob(job);
+                docUploadBusy = false;
+                return runDocUpload();
+            }
+            const bin = atob(stored.base64), bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const dt = new DataTransfer();
+            dt.items.add(new File([bytes], d.name, { type: d.mime || stored.mime || 'application/octet-stream' }));
+            input.files = dt.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            const descEl = document.getElementById('P872_DESCRIPTION');
+            if (descEl) { descEl.value = d.description || ''; descEl.dispatchEvent(new Event('input', { bubbles: true })); descEl.dispatchEvent(new Event('change', { bubbles: true })); }
+            const typeEl = document.getElementById('P872_TYPE_SEQ');
+            if (typeEl && d.typeSeq) { typeEl.value = d.typeSeq; typeEl.dispatchEvent(new Event('change', { bubbles: true })); }
+            job.pending = { at: Date.now() }; job.at = Date.now();
+            saveDocJob(job);
+            log(`E-documents: ${d.name} toevoegen`);
+            await new Promise(r => setTimeout(r, 1500));      // let the drop zone take the file
+            create.click();
+        } catch (e) {
+            log('E-documents upload failed: ' + e.message);
+        } finally {
+            docUploadBusy = false;
+        }
+    }
+
     function costRegionRows() {
         const texts = [];
         document.querySelectorAll('.t-Region').forEach(region => {
@@ -4427,7 +4688,7 @@
         const options = {};
         const setOpt = (opt, n) => { options[opt.key] = Math.max(options[opt.key] || 0, n || 1); };
         const note = (line, kind, what) => out.notes.push({ line, kind, what });
-        let ggb = 0, nettKg = 0, waiting = 0, fuelPct = '', destId = '', toll = 0, maut = 0, sawRide = false;
+        let ggb = 0, keurplek = 0, nettKg = 0, waiting = 0, fuelPct = '', destId = '', toll = 0, maut = 0, sawRide = false;
         const revAmounts = (src.revenueRows || []).flatMap(r => r.amounts || []);
         const invoiced = v => revAmounts.some(a => Math.abs(a - v) < 0.005);
 
@@ -4456,6 +4717,15 @@
                 ggb += n;
                 return note(l, 'used', t(`${n} GGB / CHED en gebruik keurpunt`, `${n} CHED and use of inspection point`));
             }
+            /* Lineage bills the inspection point as "Kosten keurplek": that is
+               the offer's Use of inspection point, which goes with the CHED.
+               Counted apart, so a certificate line and a keurplek line for the
+               same box do not make two CHEDs. */
+            if (/keurplek|inspection point (fee|costs?|charges?)|inspectieplek/i.test(text)) {
+                const n = Math.max(1, Math.round(qty));
+                keurplek += n;
+                return note(l, 'used', t(`gebruik keurpunt (${n}×), hoort bij de GGB / CHED`, `use of inspection point (${n}×), goes with the CHED`));
+            }
             if (led === LEDGER.nvwa.id || /veterinary inspection|nvwa|keurloon/i.test(text)) {
                 const price = Number(l.price) || 0;
                 const kg = Math.abs(price - NVWA.rate * 1000) < 0.05 ? qty * 1000
@@ -4463,16 +4733,41 @@
                 nettKg += Math.round(kg);
                 return note(l, 'used', t(`netto gewicht ${Math.round(kg)} kg`, `net weight ${Math.round(kg)} kg`));
             }
-            if (/extra stop|multis[th]op|tweede stop|stop (keurpunt|checkpoint)|keuren te/i.test(text)) {
+            /* An expected-cost rate often rolls the ride, the checkpoint stop
+               and the pre-announcement into one line: "MAASVLAKTE -> HARDERWIJK
+               (BASISPRIJS + KEURSTOP + VOORMELDKOSTEN)". That is the ride - it
+               names the destination - not a stop or a pre-announcement. */
+            const combinedRide = /\bbasis(prijs)?\b|vrachtprijs|base ?rate/i.test(d);
+            if (!combinedRide && /extra stop|multis[th]op|tweede stop|stop (keurpunt|checkpoint)|keuren te/i.test(text)) {
                 const opt = findOpt(/multis[th]op|extra ?stop|stop (keurpunt|checkpoint)/i);
                 if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
                 if (baseHas(/stop/i)) return note(l, 'covered', t('vaste regel in de template', 'fixed line of the template'));
                 return note(l, 'covered', t('zit in het transporttarief', 'included in the transport rate'));
             }
-            if (/voormeld|pre-?announc|aanmeldkosten/i.test(text)) {
+            if (!combinedRide && /voormeld|pre-?announc|aanmeldkosten/i.test(text)) {
                 return note(l, 'covered', t('zit in het transporttarief', 'included in the transport rate'));
             }
-            const isRide = led === LEDGER.trucking.id;      // "ECT Delta NIJKERK Cetem" is the ride, not a surcharge
+            /* Diesel before the terminal lines: "FICTIEVE DIESEL ... (BEREKEND
+               OVER BASIS + MAASVLAKTE TOESLAG)" names a surcharge but is the
+               diesel. A line that is really toll ("DIESELTOESLAG (TOL NL)")
+               goes to the toll below. */
+            const isToll = led === LEDGER.toll.id || /\btol\b|toll|maut/i.test(d);
+            if (!isToll && (led === LEDGER.fuel.id || /diesel|fuel|brandstof/i.test(text))) {
+                /* An expected cost's fictive percentage is our own purchase
+                   estimate, not the month's rate the client pays. */
+                if (/fictie/i.test(text)) return note(l, 'covered', t('fictieve inkoopdiesel — dieseltoeslag klant volgens de template',
+                    'fictive purchase diesel — client fuel surcharge as in the template'));
+                // "35% van vrachtprijs 675,00" is the trucker's share worked out on booking, not the client's rate
+                const m = /(\d{1,2}(?:[.,]\d+)?)\s*%/.exec(text.replace(/\d+(?:[.,]\d+)?%\s*van vrachtprijs\s*[\d.,]*/i, ''));
+                if (m) { fuelPct = m[1].replace(',', '.') + '%'; return note(l, 'used', t(`dieseltoeslag ${fuelPct}`, `fuel surcharge ${fuelPct}`)); }
+                return note(l, 'covered', t('dieseltoeslag volgens de template', 'fuel surcharge as in the template'));
+            }
+            /* "ECT Delta NIJKERK Cetem" is the ride, not a surcharge. But the
+               expected-cost rates book every Lemm line on Trucking Costs, so
+               the ledger alone does not make a ride: a line that says toeslag,
+               surcharge, piek or handling is a surcharge, whatever its ledger. */
+            const surchargeWord = /toeslag|surcharge|piek|peak|handling|handeling/i.test(d);
+            const isRide = combinedRide || (led === LEDGER.trucking.id && !surchargeWord);
             if (isRide) sawRide = true;
             /* An offer that passes the terminal surcharges on net net (Ter
                Maten): the trucker's terminal lines go over at cost, ticked. */
@@ -4496,7 +4791,7 @@
                 out.preset.includeEct = true;
                 return note(l, 'used', t('ECT Delta (Terminal) toeslag, vast tarief', 'ECT Delta (Terminal) surcharge, standard rate'));
             }
-            if (!isRide && (/\b(delta|euromax|apm|maasvlakte)\b[\s-]*(toeslag|surcharge)|(toeslag|surcharge)[\s-]*maasvlakte|maasvlakte[\s-]*terminal/i.test(d))) {
+            if (!isRide && (/\b(delta|euromax|apm|maasvlakte)\b[\s-]*(toeslag|surcharge)|(toeslag|surcharge)[\s-]*maasvlakte|maasvlakte[\s-]*(terminal|toeslag|surcharge)/i.test(d))) {
                 const opt = findOpt(/maasvlakte/i);
                 if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
                 const fixed = (cfg.base || []).find(b => /maasvlakte/i.test(b.desc));
@@ -4506,12 +4801,6 @@
                 out.unknown.push(l);
                 return note(l, 'unknown', t('Surcharge Maasvlakte Terminals — deze template heeft er nog geen tarief voor',
                     'Surcharge Maasvlakte Terminals — this template has no rate for it yet'));
-            }
-            if (led === LEDGER.fuel.id || /diesel|fuel|brandstof/i.test(text)) {
-                // "35% van vrachtprijs 675,00" is the trucker's share worked out on booking, not the client's rate
-                const m = /(\d{1,2}(?:[.,]\d+)?)\s*%/.exec(text.replace(/\d+(?:[.,]\d+)?%\s*van vrachtprijs\s*[\d.,]*/i, ''));
-                if (m) { fuelPct = m[1].replace(',', '.') + '%'; return note(l, 'used', t(`dieseltoeslag ${fuelPct}`, `fuel surcharge ${fuelPct}`)); }
-                return note(l, 'covered', t('dieseltoeslag volgens de template', 'fuel surcharge as in the template'));
             }
             if (led === LEDGER.toll.id || /\btol\b|toll|maut/i.test(text)) {
                 // the line's own word decides, not the ledger "Toll/Maut Surcharge"
@@ -4527,7 +4816,7 @@
                 const opt = findOpt(/zegel|seal/i);
                 if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
             }
-            if (/printing|handing over documents|documents to driver|afwikkeling|customs document/i.test(text)) {
+            if (/printing|print\s*\/\s*handle|handl(e|ing) documents|handing over documents|documents to driver|afwikkeling|customs document/i.test(text)) {
                 const opt = findOpt(/print/i);
                 if (opt) { setOpt(opt); return note(l, 'used', opt.desc); }
                 if (baseHas(/afwikkeling|customs document|documentatie/i)) return note(l, 'covered', t('afwikkeling documentatie, vaste regel', 'handling of documents, fixed line'));
@@ -4569,6 +4858,7 @@
             if (!out.preset.includeEct) out.preset.includeEct = false;
             if (!out.preset.includeRwg) out.preset.includeRwg = false;
         }
+        ggb = Math.max(ggb, keurplek);
         if (ggb) out.preset.ggbEntries = ggb;
         if (nettKg) out.preset.nettKg = nettKg;
         if (waiting) out.preset.waitingHours = waiting;
@@ -4600,6 +4890,36 @@
        ========================================================================= */
     const EXPECTED_PREFIX = 'VERWACHTE KOSTEN';
     const isExpectedCost = text => /\bverwachte kosten\b/i.test(String(text || ''));
+
+    /* The same creditor both ways round: "Lemm Int. Transport BV" in the
+       rates is "LEMM INTERNATIONAAL TRANSPORT B.V." on the shipment, but
+       Lineage Maasvlakte is not Lineage Cool Port (one way it would be). */
+    const bothWays = (a, b) => sameCreditor(a, b) && sameCreditor(b, a);
+
+    /* Expected costs the shipment already has, or no longer needs:
+         - a creditor that has invoiced: its real lines are on the shipment,
+           so an expected line of it would count the cost twice;
+         - an expected line already booked: same description, same amount.
+       src: the shipment's cost lines (carrierCostsForRevenue). Returns the
+       items to book and, per reason, what was left out. */
+    function dropExpectedAlreadyThere(items, src) {
+        const lines = (src && src.lines) || [];
+        const rowCreditor = l => l.creditor || (l.carrier && l.carrier.name) || '';
+        const real = lines.filter(l => !isExpectedCost(l.desc || l.text));
+        const booked = lines.filter(l => isExpectedCost(l.desc || l.text));
+        const plain = d => String(d || '').replace(/\bverwachte kosten\b\s*[-–:]?\s*/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
+        const pool = booked.slice();
+        const keep = [], invoiced = [], twice = [];
+        items.forEach(i => {
+            const amount = round2((Number(i.qty) || 0) * (Number(i.price) || 0));
+            if (i.creditorName && real.some(l => bothWays(rowCreditor(l), i.creditorName))) return invoiced.push(i);
+            const k = pool.findIndex(l => Math.abs((Number(l.amount) || 0) - amount) < 0.005
+                && (!l.desc || plain(l.desc) === plain(i.desc) || plain(l.desc).startsWith(plain(i.desc).slice(0, 30))));
+            if (k >= 0) { pool.splice(k, 1); return twice.push(i); }
+            keep.push(i);
+        });
+        return { keep, invoiced, twice };
+    }
     const SHIPMENT_FACTS_KEY = 'fiton_shipment_facts';
     const BOOKING_ID = v => /^[123]001\d{6}$/.test(String(v || '').trim());
 
@@ -5058,7 +5378,7 @@
         }
 
         if (onSearchPage()) {
-            const hit = findShipmentLink(searchValue);
+            const hit = findShipmentLink(searchValue, isShipmentId(item.ref) ? item.ref : '');
             if (hit && hit.link) {
                 log(`Opening shipment for ${who}`);
                 setSubStatus(`${who} · zending openen…`);
@@ -5166,6 +5486,115 @@
                 if (no) { item.shipmentNo = no; saveWorklist(w); log(`${who} is shipment ${no}`); }
             }
 
+            /* The container leads; the document's dossier number is checked
+               against it. Container and dossier that do not belong together
+               are booked all the same (on the container's shipment) and said
+               in the report, for a person to look at. */
+            if (!item.refChecked && document.readyState === 'complete' && item.shipmentNo) {
+                item.refChecked = true;
+                const sq = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+                const pageText = sq(document.body && document.body.innerText);
+                if (isShipmentId(item.ref) && item.ref !== item.shipmentNo) {
+                    item.warning = `Let op: ${item.container ? 'container ' + item.container + ' staat op' : 'geboekt op'} dossier ${item.shipmentNo}, `
+                        + `het document noemt dossier ${item.ref}.`;
+                    item.warningEn = `Note: ${item.container ? 'container ' + item.container + ' is on' : 'booked on'} shipment ${item.shipmentNo}, `
+                        + `the document names shipment ${item.ref}.`;
+                } else if (item.container && !pageText.includes(sq(item.container))) {
+                    item.warning = `Let op: dossier ${item.shipmentNo} noemt container ${item.container} niet.`;
+                    item.warningEn = `Note: shipment ${item.shipmentNo} does not show container ${item.container}.`;
+                }
+                if (item.warning) log(`${who}: ${item.warning}`);
+                saveWorklist(w);
+            }
+
+            /* Documents for the E-documents (a waiting-hours sheet, its CMR):
+               open E-documents, where the frame of that dialog uploads what is
+               not there yet (runDocUpload), then carry on here. */
+            if (item.attachDocs && item.attachDocs.length && !item.docsDone) {
+                if (document.readyState !== 'complete') return;
+                const key = `${w.batchId || w.startedAt}:${w.index}`;
+                const job = loadDocJob();
+                if (!job || job.itemKey !== key) {
+                    const btn = document.querySelector('[data-otel-label^="E_DOCUMENTS"]');
+                    if (!btn) {
+                        item.docsDone = true;
+                        item.docsSummary = 'E-documents niet gevonden op de zending — documenten niet toegevoegd';
+                        saveWorklist(w);
+                        log(`${who}: no E-documents button`);
+                    } else {
+                        /* The CMR is named after the shipment it lands on - the
+                           one of the container - not the dossier the sheet
+                           names, which can be another (Hurkens wrote 1002002835
+                           for a container of 1002002832). */
+                        const docs = item.attachDocs.map(d => d.kind !== 'cmr' || !item.shipmentNo ? d
+                            : Object.assign({}, d, { name: d.name.replace(/^CMR-[^\[]*\[/, `CMR-${item.shipmentNo}[`) }));
+                        saveDocJob({ itemKey: key, docs, idx: 0, results: [], done: false,
+                                     at: Date.now(), returnUrl: location.href, who });
+                        setSubStatus(`${who} · documenten in E-documents zetten…`);
+                        btn.click();
+                        return;
+                    }
+                } else if (!job.done) {
+                    if (Date.now() - (job.at || 0) < 60000) { setSubStatus(`${who} · documenten in E-documents zetten…`); return; }
+                    job.results.push({ name: '', why: 'geen voortgang in E-documents' });
+                    job.done = true;
+                }
+                if (job && job.itemKey === key && job.done) {
+                    item.docsDone = true;
+                    item.docsSummary = docJobSummary(job);
+                    noteReason(item, { text: item.docsSummary, code: '' });
+                    clearDocJob(job);
+                    saveWorklist(w);
+                    log(`${who}: ${item.docsSummary}`);
+                    // a dialog that is still open goes shut
+                    document.querySelectorAll('.ui-dialog .ui-dialog-titlebar-close').forEach(b => { if (b.offsetParent !== null) b.click(); });
+                }
+            }
+
+            /* Waiting hours announced before the invoice: booked once. The
+               same sheet read in twice finds its own line (VERWACHTE KOSTEN,
+               WACHTKOSTEN, its reference) and stops there. */
+            if (item.expectedOnly && !w.ignoreExisting && findRegionCreateButton('cost')) {
+                const tag = item.extraRef || '';
+                const there = costRegionRows().some(t => isExpectedCost(t) && /wacht/i.test(t) && (!tag || t.includes(tag)));
+                if (there) {
+                    skipWorklistItem(w, item, { text: `Wachturen${tag ? ' ' + tag : ''} staan al als VERWACHTE KOSTEN op de zending`
+                        + (item.docsSummary ? ` · ${item.docsSummary}` : ''), code: '' }, who);
+                    return;
+                }
+            }
+
+            /* The creditor has invoiced: its VERWACHTE KOSTEN go off the
+               shipment before the real lines go on, or the cost counts twice.
+               Tick them in the Costs list, press Delete, confirm; the page
+               reloads and this step runs again with them gone. Two tries,
+               then it books anyway and the report says to remove them. */
+            if (!item.expectedOnly && findRegionCreateButton('cost')) {
+                if (document.readyState !== 'complete') return;
+                const creditor = itemInvoice(w, item).creditorName;
+                const rows = expectedRowsOfCreditor(creditor);
+                if (rows.length) {
+                    const since = Date.now() - (item.expectedDeleteAt || 0);
+                    if (item.expectedDeleteAt && since < 15000) return;     // the delete is on its way
+                    if ((item.expectedDeleteTries || 0) < 2) {
+                        item.expectedDeleteTries = (item.expectedDeleteTries || 0) + 1;
+                        item.expectedDeleteAt = Date.now();
+                        item.expectedDeleted = rows.length;
+                        saveWorklist(w);
+                        setSubStatus(`${who} · ${rows.length} regel(s) VERWACHTE KOSTEN van ${creditor} verwijderen…`);
+                        log(`${who}: deleting ${rows.length} expected-cost line(s) of ${creditor}`);
+                        deleteCostRows(rows);
+                        return;
+                    }
+                    log(`${who}: expected-cost lines of ${creditor} could not be deleted - booking anyway`);
+                } else if (item.expectedDeleteAt && !item.expectedDeleteNoted) {
+                    item.expectedDeleteNoted = true;
+                    noteReason(item, { text: `${item.expectedDeleted} regel(s) VERWACHTE KOSTEN van ${creditor} van de zending verwijderd`,
+                        code: 'expectedDeleted', args: { n: item.expectedDeleted, creditor } });
+                    saveWorklist(w);
+                }
+            }
+
             // Before anything is created: are these costs on the shipment already?
             if (!w.ignoreExisting && findRegionCreateButton('cost')) {
                 if (document.readyState !== 'complete') return;          // let the Costs rows render
@@ -5240,7 +5669,7 @@
                     code: 'invoiceOnShipment', args: { invoice: ctx.invoiceNo } }, who);
                 return;
             }
-            if (dup.blind) noteReason(item, { text: 'Dubbelcontrole niet mogelijk (omschrijving zonder factuurnummer)', code: 'blindCheck' });
+            if (dup.blind && !item.expectedOnly) noteReason(item, { text: 'Dubbelcontrole niet mogelijk (omschrijving zonder factuurnummer)', code: 'blindCheck' });
 
             const items = buildSpecItems(item, {
                 invoiceNo: ctx.invoiceNo, creditorSeq: ctx.creditorSeq, creditorName: ctx.creditorName,
@@ -5256,7 +5685,8 @@
             localStorage.setItem('fiton_automation_queue', JSON.stringify({
                 running: true, client: '', mode: 'cost', shipmentKey: shipmentKey(),
                 fromWorklist: true, worklistIndex, container: item.container,
-                invoiceNo: ctx.invoiceNo, descMode: w.descMode,
+                // announced waiting hours: no invoice number on the line, its reference is
+                invoiceNo: item.expectedOnly ? (item.extraRef || '') : ctx.invoiceNo, descMode: w.descMode,
                 currentIndex: 0, waitingForCreateNext: false, createNextRetries: 0,
                 createRetries: 0, saveRetries: 0, rowsBefore: null, rowsAtStart: null,
                 items
@@ -6177,12 +6607,12 @@
                           : round2(items.reduce((a, i) => a + (Number(i.total) || 0), 0)),
                     items: items.map(i => ({
                         desc: [transportName(i) || '?', transportFacts(i).join(' · ')].filter(Boolean).join(' — ')
-                            + (i.status === 'done' ? '' : ` (${i.reason || i.status})`),
+                            + (i.status === 'done' && !i.warning ? '' : ` (${reasonIn(i, 'nl') || i.status})`),
                         ledger: '', ledgerName: '', qty: 1, price: i.total, amount: i.total
                     })),
                     // The whole picture per transport, for the dashboard's detail view.
                     transports: items.map(i => ({
-                        name: transportName(i), facts: transportFacts(i), status: i.status, reason: i.reason || '',
+                        name: transportName(i), facts: transportFacts(i), status: i.status, reason: reasonIn(i, 'nl'),
                         shipmentNo: i.shipmentNo || '',
                         total: i.total, bookedLines: i.bookedLines || null,
                         lines: (i.lines || []).map(l => {
@@ -6937,6 +7367,107 @@
         }
         const text = await file.text();
         return { rows: rowsFromText(text), text };
+    }
+
+    /* =========================================================================
+       WAITING HOURS ANNOUNCED ("EXTRA KOSTEN")
+       -------------------------------------------------------------------------
+       Hurkens mails an "EXTRA KOSTEN" sheet before its invoice: per stop the
+       times and the free hours, and "WACHTKOSTEN 9,75 x € 70,00 = € 682,50".
+       It has no invoice number - the invoice follows - so it is booked as
+       VERWACHTE KOSTEN on Waiting Hours, hours x rate. When the invoice is
+       booked, that line goes off again like every expected line of the
+       trucker. The sheet itself and the CMR that came with it are put in the
+       shipment's E-documents.
+       ========================================================================= */
+    function parseExtraCosts(text) {
+        const flat = String(text || '').replace(/\s+/g, ' ');
+        if (!/WACHT\s*KOSTEN/i.test(flat)) return null;
+        /* Not an invoice: Hurkens' own invoices have a WACHTKOSTEN line too
+           ("WACHTKOSTEN EUR 122,50"), under FACTUUR NR. */
+        if (/FACTUUR\s*N(?:R|UMMER)|\bINVOICE\b|\bRECHNUNG\b/i.test(flat)) return null;
+        if (!/E\s*X\s*T\s*R\s*A\s*K\s*O\s*S\s*T\s*E\s*N|UW\s*REFERENTIE|ONZE\s*REFERENTIE/i.test(flat)) return null;
+        /* "WACHTKOSTEN 9,75 x € 70,00 = € 682,50" - the euro sign comes out
+           of some PDFs as another character or not at all, and the cells can
+           land on two lines: three amounts after the word, whatever is in
+           between. */
+        const NUM = '(\\d{1,3}(?:\\.\\d{3})*,\\d{1,2}|\\d+)';
+        const sum = new RegExp(`WACHT\\s*KOSTEN\\D{0,12}?${NUM}\\D{1,14}?${NUM}\\D{1,14}?${NUM}`, 'i').exec(flat);
+        let hours = sum ? nlNum(sum[1]) : 0, rate = sum ? nlNum(sum[2]) : 0, amount = sum ? nlNum(sum[3]) : 0;
+        if (!(hours > 0 && rate > 0 && Math.abs(round2(hours * rate) - amount) <= 0.02)) {
+            /* The PDF can hand its cells over in another order than they are
+               printed - "WACHTKOSTEN" on a row of its own, the hours and the
+               rate somewhere else. Then: the total the sheet states, and the
+               two amounts on it that multiply to it (a rate of 30 - 200). */
+            const all = [...flat.matchAll(/\d{1,3}(?:\.\d{3})*,\d{2}\b/g)].map(m => nlNum(m[0]));
+            const tot = /TOTALE\s*\/?\s*EXTRA\s*KOSTEN\D{0,8}(\d{1,3}(?:\.\d{3})*,\d{2})/i.exec(flat);
+            amount = tot ? nlNum(tot[1]) : Math.max(0, ...all);
+            hours = rate = 0;
+            for (const r of all.filter(v => v >= 30 && v <= 200)) {
+                const h = all.find(v => v > 0 && v <= 48 && v !== r && Math.abs(round2(v * r) - amount) <= 0.01);
+                if (h) { hours = h; rate = r; break; }
+            }
+            if (!hours) { log('Extra kosten: uren x tarief niet gevonden', flat.slice(0, 400)); return null; }
+        }
+        const ours = (/ONZE\s+REFERENTIE\s*:?\s*(\d{4,})/i.exec(flat) || /:\s*(?!100\d{7})(\d{5,8})\b/.exec(flat) || [])[1] || '';
+        const shipment = (/UW\s+REFERENTIE\s*:?\s*(\d{6,})/i.exec(flat) || /\b(100\d{7})\b/.exec(flat) || [])[1] || '';
+        // the labels and their values can come out apart (": 871071" under the labels)
+        const box = /CONTAINER(?:NUMMER|NR)?\s*:?\s*([A-Z]{4})\s*(\d{6})\s*[\/-]?\s*(\d)\b/i.exec(flat)
+            || /\b([A-Z]{3}[UJZ])\s?(\d{6})\s?[\/-]?\s?(\d)\b/.exec(flat);
+        const container = box ? (box[1] + box[2] + box[3]).toUpperCase() : '';
+        if (!shipment && !container) return null;
+
+        /* The stops: "… NL 7-12-2026 00:00:00 7:00 16:45 9,75 1,00". The place
+           is what stands before the country on that line, or the line above. */
+        const body = String(text || '').replace(/[ \t]+/g, ' ');
+        const STOP = /(?:^|[ \n])([A-Z]{1,2})\s+(\d{1,2})-(\d{1,2})-\d{4}(?:\s+\d{1,2}:\d{2}:\d{2})?\s+(\d{1,2}):(\d{2})\s+(\d{1,2}):(\d{2})(?:[ \t]+(\d+,\d+)[ \t]+(\d+,\d+))?/g;
+        const stops = [];
+        let m;
+        while ((m = STOP.exec(body))) {
+            const lineStart = body.lastIndexOf('\n', m.index + (m[0][0] === '\n' ? 0 : 1) - 1) + 1;
+            let place = body.slice(lineStart, m.index + (m[0][0] === ' ' || m[0][0] === '\n' ? 0 : 0)).replace(/#.*$/, '').trim();
+            if (!place) {
+                const prevStart = body.lastIndexOf('\n', lineStart - 2) + 1;
+                place = body.slice(prevStart, Math.max(prevStart, lineStart - 1)).replace(/#.*$/, '').trim();
+            }
+            const span = round2(((+m[6]) * 60 + (+m[7]) - (+m[4]) * 60 - (+m[5])) / 60);
+            const gross = m[8] ? nlNum(m[8]) : span, free = m[9] ? nlNum(m[9]) : null;
+            stops.push({ place: place.split(' ').slice(0, 2).join(' '), date: `${m[2]}-${m[3]}`, gross, free,
+                         times: `${m[4]}:${m[5]}-${m[6]}:${m[7]}`,
+                         charged: free == null ? null : Math.max(0, round2(gross - free)) });
+        }
+        const fmt = n => String(round2(n)).replace('.', ',');
+        const stopText = stops.map(st => `${st.place || 'stop'} ${st.date} ` + (st.charged == null ? st.times : `${fmt(st.charged)}u`)).join(', ');
+        const known = stops.length && stops.every(st => st.charged != null);
+        const charged = known ? round2(stops.reduce((a, st) => a + st.charged, 0)) : hours;
+        const note = known && Math.abs(charged - hours) > 0.01
+            ? `Let op: de stops komen op ${fmt(charged)} uur (tijd min vrije uren), het bericht rekent ${fmt(hours)} uur.` : '';
+
+        const desc = `VERWACHTE KOSTEN - WACHTKOSTEN${ours ? ' ' + ours : ''}${stopText ? ': ' + stopText : ''}`.slice(0, 240);
+        const line = { desc, qty: hours, unitPrice: rate, amount: round2(hours * rate), ledgerId: LEDGER.waiting.id };
+        const creditor = detectCreditor(text) || (/hurkens/i.test(flat) ? { seq: '69701', name: 'HURKENS TRANSPORT & EXPEDITIE BV' } : null);
+        const tr = {
+            container, ref: shipment, unit: container ? { kind: 'container', value: container } : undefined,
+            lines: [line], total: line.amount, expectedOnly: true, extraRef: ours
+        };
+        return {
+            /* No invoice number yet: "VERWACHT 871071" fills the field. It never
+               reaches the description (that is the line's own, see
+               buildSpecItems), so it cannot match the invoice when it comes. */
+            transports: [tr], statedTotal: amount, calcTotal: line.amount, invoiceNo: `VERWACHT${ours ? ' ' + ours : ''}`,
+            confidence: 'exact', isCredit: false, skippedVat: 0, marks: [], creditor,
+            extraCosts: { hours, rate, ours, shipment, container, stops },
+            note: ['Wachturen vooraf gemeld: geboekt als VERWACHTE KOSTEN; de factuur haalt ze weer weg.', note].filter(Boolean).join(' ')
+        };
+    }
+
+    /* Files for the shipment's E-documents travel with the worklist through
+       the page loads in the extension's storage, under a key of their own. */
+    const ATTACH_PREFIX = 'fiton_attach_';
+    async function stashAttachment(name, mime, bytes, typeSeq, description, kind) {
+        const key = ATTACH_PREFIX + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        await chrome.storage.local.set({ [key]: { name, mime, base64: bytesToBase64(bytes) } });
+        return { key, name, mime, typeSeq: typeSeq || '', description: description || '', kind: kind || '' };
     }
 
     /* =========================================================================
@@ -8961,6 +9492,16 @@
     }
 
     function buildSpecItems(transport, o) {
+        /* Waiting hours announced ahead: hours x rate, its own description
+           (VERWACHTE KOSTEN - ...), whatever the description setting or "one
+           line" says - those are for invoices. */
+        if (transport.expectedOnly) {
+            return transport.lines.map(l => {
+                const led = ledgerForSpecLine(l.desc, l);
+                return { ledgerId: led.id, ledgerName: led.name, desc: l.desc, qty: l.qty, price: l.unitPrice,
+                         group: 'Specificatie', creditorSeq: o.creditorSeq || null, creditorName: o.creditorName || '' };
+            });
+        }
         const items = [];
         const who = transportName(transport);
         const ref = [o.invoiceNo, who].filter(Boolean).join(' ').trim();
@@ -9076,7 +9617,7 @@
                     <div class="fip-card-title">Documenten <span class="fip-count" id="spec-doccount">0</span></div>
                     <div class="fip-drop" id="spec-drop">
                         <div class="fip-drop-icon">📄</div>
-                        <div><b>Sleep hier je facturen</b> of <label class="fip-drop-link">kies bestanden<input type="file" id="spec-file" accept=".pdf,.txt" multiple hidden></label></div>
+                        <div><b>Sleep hier je facturen</b> of <label class="fip-drop-link">kies bestanden<input type="file" id="spec-file" accept=".pdf,.txt,.msg" multiple hidden></label></div>
                         <div class="fip-hint">Meerdere tegelijk mag: een stapel containernota's van dezelfde rederij gaat in één keer. Elke leverancier en elke vervoerswijze — rederij, transporteur, spoor, luchtvracht, koelhuis, keurpunt. PDF wordt direct gelezen, geen OCR en geen upload.</div>
                     </div>
                     <div id="spec-docs"></div>
@@ -9197,6 +9738,34 @@
             let failed = 0;
             for (let i = 0; i < files.length; i++) {
                 const file = files[i];
+                /* An Outlook mail: its attachments take its place. PDFs are
+                   read as documents; the rest (a CMR as a photo or scan)
+                   travels along with them, for the E-documents. */
+                if (/\.msg$/i.test(file.name)) {
+                    try {
+                        const mail = window.FitOnMsg.read(await file.arrayBuffer());
+                        const pdfs = mail.attachments.filter(a => /\.pdf$/i.test(a.name) || a.mime === 'application/pdf');
+                        const others = mail.attachments.filter(a => !pdfs.includes(a));
+                        const unpacked = pdfs.map(a => {
+                            const f = new File([a.bytes], a.name, { type: 'application/pdf' });
+                            f.fromMail = { subject: mail.subject, others, pdfs };
+                            return f;
+                        });
+                        log(`${file.name}: ${mail.attachments.length} bijlage(n), ${pdfs.length} PDF`);
+                        if (!unpacked.length) {
+                            docs.push(Object.assign(makeDoc(file.name, 'file', { transports: [] }, null),
+                                { size: file.size, error: 'Geen PDF in deze mail.' }));
+                            failed++;
+                        }
+                        files.splice(i + 1, 0, ...unpacked);
+                    } catch (err) {
+                        docs.push(Object.assign(makeDoc(file.name, 'file', { transports: [] }, null),
+                            { size: file.size, error: 'Mail lezen mislukt: ' + err.message }));
+                        failed++;
+                    }
+                    renderDocs();
+                    continue;
+                }
                 $('spec-status').textContent = files.length > 1
                     ? `${file.name} inlezen… (${i + 1} van ${files.length})`
                     : `${file.name} inlezen…`;
@@ -9204,7 +9773,26 @@
                 if (docs.some(d => d.kind === 'file' && d.name === file.name && d.size === file.size)) continue;
                 try {
                     const read = await readDroppedFile(file);
-                    const parsed = parseInvoiceRows(read.rows, read.imageHashes || []);
+                    const extraCosts = parseExtraCosts(read.text);
+                    const parsed = extraCosts || parseInvoiceRows(read.rows, read.imageHashes || []);
+                    if (extraCosts && read.bytes) {
+                        /* The sheet goes into the E-documents, and a CMR that
+                           came in the same mail goes with it as CMR. */
+                        const ec = extraCosts.extraCosts;
+                        const tag = [ec.ours, ec.container].filter(Boolean).join(' ');
+                        const attach = [await stashAttachment(file.name, 'application/pdf', read.bytes, '',
+                            `Wachturen ${tag}`.trim(), 'wachturen')];
+                        const mates = (file.fromMail && file.fromMail.others) || [];
+                        const cmrs = mates.filter(a => /^image\//i.test(a.mime) || /cmr/i.test(a.name));
+                        for (let k = 0; k < cmrs.length; k++) {
+                            const a = cmrs[k];
+                            const ext = (/\.([a-z0-9]+)$/i.exec(a.name) || [])[1] || 'pdf';
+                            const name = `CMR-${ec.shipment || ''}[${ec.container || ''}]${cmrs.length > 1 ? '-' + (k + 1) : ''}.${ext.toLowerCase()}`;
+                            attach.push(await stashAttachment(name, a.mime, a.bytes, '470', `CMR ${tag}`.trim(), 'cmr'));
+                        }
+                        attach.forEach(a => { a.container = ec.container; a.ref = ec.ours; a.shipment = ec.shipment; });
+                        parsed.transports.forEach(tr => { tr.attachDocs = attach; });
+                    }
                     const keep = read.bytes && read.bytes.byteLength <= MAX_REPORT_DOC_BYTES
                         ? { name: file.name, base64: bytesToBase64(read.bytes) } : null;
                     // the rows stay with the document: to read again, or to teach its layout
@@ -9230,7 +9818,8 @@
                             parsed.transports.forEach(tr => { tr.pick = false; });
                         }
                         docs.push(doc);
-                        startGemini(doc, geminiDoc, read.text);
+                        // a waiting-hours sheet is read by its own rule; Gemini would make an invoice of it
+                        if (!extraCosts) startGemini(doc, geminiDoc, read.text);
                     }
                 } catch (err) {
                     log('PDF read failed', { file: file.name, error: err.message });
@@ -9333,7 +9922,8 @@
                     ${geminiHint(d)}
                     ${d.parsed.viaLayout ? `<div class="fip-hint">Gelezen met de aangeleerde opmaak van deze crediteur.</div>` : ''}
                     ${d.parsed.invoiceNoLearned ? `<div class="fip-hint">Factuurnummer gelezen op de plek die deze crediteur eerder liet zien.</div>` : ''}
-                    ${!d.error && !d.invoiceNo ? `<div class="fip-hint" style="color:var(--fip-warn-text)">Geen factuurnummer gevonden. Typ het in: bij het boeken onthoudt de extensie waar het stond.</div>` : ''}
+                    ${d.parsed && d.parsed.extraCosts ? `<div class="fip-hint">Wachturen vooraf gemeld (${esc(String(d.parsed.extraCosts.hours).replace('.', ','))} uur × ${money(d.parsed.extraCosts.rate)}): geboekt als VERWACHTE KOSTEN op Waiting Hours${(d.parsed.transports[0] && d.parsed.transports[0].attachDocs || []).length ? ', met ' + d.parsed.transports[0].attachDocs.map(x => x.kind === 'cmr' ? 'CMR' : 'het bericht').join(' en ') + ' naar E-documents' : ''}.${d.parsed.note && /Let op/.test(d.parsed.note) ? ' ' + esc(d.parsed.note.slice(d.parsed.note.indexOf('Let op'))) : ''}</div>` : ''}
+                    ${!d.error && !d.invoiceNo && !(d.parsed && d.parsed.extraCosts) ? `<div class="fip-hint" style="color:var(--fip-warn-text)">Geen factuurnummer gevonden. Typ het in: bij het boeken onthoudt de extensie waar het stond.</div>` : ''}
                     ${d.parsed.layoutNote ? `<div class="fip-hint" style="color:var(--fip-warn-text)">${esc(d.parsed.layoutNote)}</div>` : ''}
                     ${d.error && !d.rows ? '' : `
                     <div class="fip-doc-fields">
@@ -12213,7 +12803,24 @@
                 panelMessage('Geen verwachte kosten gevonden voor deze zending. ' + warnings.join(' '), 'error');
                 return;
             }
-            const already = listRowsOnPage().filter(isExpectedCost).length;
+            /* What the shipment already has is left out: a creditor that has
+               invoiced, and expected lines that are on it already. Without the
+               shipment's cost lines, ask, as before. */
+            const onShipment = carrierCostsForRevenue();
+            const known = (onShipment.how === 'live' || onShipment.how === 'matched') && Array.isArray(onShipment.lines);
+            if (known) {
+                const { keep, invoiced, twice } = dropExpectedAlreadyThere(items, onShipment);
+                const names = list => [...new Set(list.map(i => i.creditorName).filter(Boolean))].join(', ');
+                if (invoiced.length) warnings.unshift(`${invoiced.length} regel(s) niet geboekt: ${names(invoiced)} heeft al gefactureerd, die kosten staan al op de zending.`);
+                if (twice.length) warnings.unshift(`${twice.length} regel(s) niet geboekt: staan al als VERWACHTE KOSTEN op de zending (${names(twice)}).`);
+                if (onShipment.partial) warnings.unshift('De Costs-lijst van de zending toonde niet alle regels; controleer zelf of er niets dubbel staat.');
+                if (!keep.length) {
+                    panelMessage('Alle verwachte kosten staan al op deze zending, of de crediteur heeft al gefactureerd. Er is niets te boeken.', 'info');
+                    return;
+                }
+                items.splice(0, items.length, ...keep);
+            }
+            const already = known ? 0 : listRowsOnPage().filter(isExpectedCost).length;
             if (already) {
                 const go = await fipAsk({
                     title: 'Er staan al verwachte kosten op deze zending',
@@ -12258,6 +12865,14 @@
         const _btn_stop_template_btn = document.getElementById('stop-template-btn');
         if (_btn_stop_template_btn) _btn_stop_template_btn.addEventListener('click', () => {
             localStorage.removeItem('fiton_automation_queue');
+            /* A specification run is its own list: without clearing it the
+               next page just carried on. What was done so far stays in the
+               report. */
+            const w = loadWorklist();
+            if (w) {
+                try { localStorage.setItem(REPORT_KEY, JSON.stringify({ at: Date.now(), worklist: w, stopped: true })); } catch (e) {}
+                clearWorklist();
+            }
             location.reload();
         });
 
@@ -12893,7 +13508,7 @@
                 r.logs.push('boekrun: ' + (queue ? `regel ${JSON.parse(queue).currentIndex + 1} van ${JSON.parse(queue).items.length}` : 'geen'));
                 r.logs.push('werklijst: ' + (work ? `zending ${work.index + 1} van ${work.items.length} (factuur ${work.invoiceNo || '-'})` : 'geen'));
                 if (work) r.tables.push({ rows: work.items.map(i => ({
-                    zending: transportName(i), details: transportFacts(i).join(' · '), bedrag: i.total, status: i.status, reden: i.reason || ''
+                    zending: transportName(i), details: transportFacts(i).join(' · '), bedrag: i.total, status: i.status, reden: reasonIn(i, 'nl')
                 })) });
                 return r;
             }
@@ -12936,6 +13551,7 @@
     let lastPageState = null;
 
     function tick() {
+        if (onDocsPage()) { runDocUpload(); return; }
         try { worklistWatchdog(); } catch (e) { log('Worklist watchdog failed: ' + e.message); }
         const onRevenue = isEntryPage();
         const queueData = localStorage.getItem('fiton_automation_queue');
