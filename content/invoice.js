@@ -731,6 +731,7 @@
                 { ledger: LEDGER.importDoc, desc: 'Import customs clearance processing',                                 qty: 1.000, price: 67.00 },
                 { ledger: LEDGER.trucking,  desc: 'Surcharge Maasvlakte Terminals (incl. 1 hr free pick-up/delivery)',   qty: 1.000, price: 82.00, perCtr: true },
                 { ledger: LEDGER.vet,       desc: 'Inspection appointment',                                              qty: 1.000, price: 21.00, perCtr: true },
+                { ledger: LEDGER.handling,  desc: 'Handling Fee',                                              qty: 1.000, price: 26.00, perCtr: true },
                 { ledger: LEDGER.vet,       desc: 'Inspection point surcharge for handling customs document(s)',         qty: 1.000, price: 18.00 }
             ]
         },
@@ -1063,7 +1064,7 @@
             { id: 'EF_5',  price: 562.00,  label: 'Breskens (2 uur vrij)',            desc: 'Terminal Rotterdam – Breskens (2 uur vrij van lossing).' },
             { id: 'EF_6',  price: 385.00,  label: 'Den Haag / Scheveningen (2 uur vrij)', desc: 'Terminal Rotterdam – Den Haag / Scheveningen (2 uur vrij van lossing).' },
             { id: 'EF_7',  price: 455.00,  label: 'Ijmuiden (2 uur vrij)',            desc: 'Terminal Rotterdam – Ijmuiden (2 uur vrij van lossing).' },
-            { id: 'EF_8',  price: 562.00,  label: 'Leveroy (2 uur vrij)',             desc: 'Terminal Rotterdam – Leveroy (2 uur vrij van lossing).' },
+            { id: 'EF_8',  price: 562.00,  label: 'Leveroy/Nederweert (2 uur vrij)',  desc: 'Terminal Rotterdam – Leveroy/Nederweert (2 uur vrij van lossing).' },
             { id: 'EF_9',  price: 583.00,  label: 'Horn (2 uur vrij)',                desc: 'Terminal Rotterdam – Horn (2 uur vrij van lossing).' },
             { id: 'EF_10', price: 428.00,  label: 'Nieuw Vennep (2 uur vrij)',        desc: 'Terminal Rotterdam – Nieuw Vennep (2 uur vrij van lossing).' },
             { id: 'EF_11', price: 482.00,  label: 'Nijkerk/Huissen (2 uur vrij)',     desc: 'Terminal Rotterdam – Nijkerk/Huissen (2 uur vrij van lossing).' },
