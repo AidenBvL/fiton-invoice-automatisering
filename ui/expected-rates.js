@@ -92,7 +92,7 @@
         ledgerId: '4963', desc: 'Rijkskeurloon', price: 13.77, per: 'ton', min: 82.62, max: 633.42,
         when: { checkpoint: 'AMERICOLD' } },
       /* Van de Breevaart (BREEDOR) for Tony's Delight: Rotterdam - Tholen - Rotterdam,
-         excl. terminal surcharges. Diesel is weekly: 29% of 390 = 113,10, booked
+         excl. terminal surcharges. Diesel is weekly: 30% of 390 = 117,00, booked
          as a fictive amount like the other truckers.
          shortcut: Gen-Set (130,-) and waiting hours (62,50 per hour after 1 hr
          terminal / 2 hrs unloading) are not seeded, they depend on the ride. */
@@ -100,7 +100,10 @@
         ledgerId: '4930', desc: 'ROTTERDAM -> THOLEN -> ROTTERDAM (BASISPRIJS)', price: 390.00, per: 'container',
         when: { client: 'TONY' } },
       { id: 'seed-breevaart-tholen-diesel', creditorSeq: '70514', creditorName: 'VAN DE BREEVAART LOGISTICS',
-        ledgerId: '4932', desc: 'ROTTERDAM -> THOLEN -> ROTTERDAM DIESELTOESLAG (29% FICTIEF)', price: 113.10, per: 'container',
+        ledgerId: '4932', desc: 'ROTTERDAM -> THOLEN -> ROTTERDAM DIESELTOESLAG (30% FICTIEF)', price: 117.00, per: 'container',
+        when: { client: 'TONY' } },
+      { id: 'seed-breevaart-tholen-tol', creditorSeq: '70514', creditorName: 'VAN DE BREEVAART LOGISTICS',
+        ledgerId: '4930', desc: 'ROTTERDAM -> THOLEN -> ROTTERDAM (TOL)', price: 32.09, per: 'container',
         when: { client: 'TONY' } }
     ]
   };
