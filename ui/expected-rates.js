@@ -90,7 +90,14 @@
         when: { checkpoint: 'AMERICOLD' } },
       { id: 'seed-americold-keurloon', creditorSeq: '69737', creditorName: 'Americold Maasvlakte B.V.',
         ledgerId: '4963', desc: 'Rijkskeurloon', price: 13.77, per: 'ton', min: 82.62, max: 633.42,
-        when: { checkpoint: 'AMERICOLD' } }
+        when: { checkpoint: 'AMERICOLD' } },
+      /* Van de Breevaart (BREEDOR): Rotterdam - Tholen - Rotterdam for Tony's Delight,
+         excl. terminal surcharge; diesel is weekly (29%), added as a 0,01 line.
+         shortcut: Gen-Set (130,-) and waiting hours (62,50 per hour after 1 hr
+         terminal / 2 hrs unloading) are not seeded, they depend on the ride. */
+      { id: 'seed-breevaart-tholen', creditorSeq: '', creditorName: 'Van de Breevaart Dordrecht',
+        ledgerId: '4930', desc: 'Rotterdam - Tholen - Rotterdam', price: 390.00, per: 'container', diesel: true,
+        when: { client: 'TONY' } }
     ]
   };
 
