@@ -1047,6 +1047,52 @@
                 { ledger: LEDGER.importDoc, desc: 'Import direct representation (incl. 3 HS codes)', qty: 1.000, price: 55.00 },
                 { ledger: LEDGER.handling,  desc: 'Handling fee per bill of lading',                 qty: 1.000, price: 55.00 }
             ]
+        },
+
+        /* Offer 07-04-2026 (Cory Brothers, valid to 31-12-2026). Trucking
+           Rotterdam to Tholen only. Terminal surcharge, THC and NVWA are
+           charged as per outlay (net net). Fuel: April 29%. GGB drops to 35,-
+           per CHED above 5 CHEDs in one container: not automated, change the
+           price by hand. */
+        tonysdelight: {
+            name: "Tony's Delight Europe B.V.",
+            subtitle: 'Tholen, Nederland · offer 07-04-2026 · payment 30 days',
+            lang: 'en',
+            ggb:             { price: 45.00, desc: 'GGB / CHED' },
+            inspectionPoint: { price: 145.00, desc: 'Use of inspection point' },
+            copyChed:   null,
+            afterHours: null,
+            catchCerts: false,
+            genset:  null,
+            plugin:  null,
+            chassis: null,
+            waiting: { price: 75.00, desc: 'Waiting hours (1 hr free at terminal pick-up and empty delivery, 2 hrs free of unloading)' },
+            dieselDefault: '29%',   // April 2026
+            terminalSurchargesNetNet: true,   // terminal surcharge as per outlay
+            dieselIncluded: 0,
+            fixedFuelBase: 0,
+            nvwaPerKgLine: false,
+            nvwaDesc: kg => `Net weight: ${kg} kg`,
+            options: [
+                { key: 't1',         ledger: LEDGER.transit,        desc: 'T1 document', price: 40.00 },
+                { key: 't1closure',  ledger: LEDGER.closureTransit, desc: 'T1 closure', price: 18.50 },
+                { key: 'extrahs',    ledger: LEDGER.extraHsCodes,   desc: 'Additional HS codes', price: 7.00 },
+                { key: 'courier',    ledger: LEDGER.courier,        desc: 'Couriers costs', price: 42.50 },
+                { key: 'customsoffice', ledger: LEDGER.docs,        desc: 'Documents to/from Customs Office', price: 25.00 },
+                { key: 'intcustoms', ledger: LEDGER.customsInsp,    desc: 'Intervention customs inspection', price: 22.50 },
+                { key: 'intnvwa',    ledger: LEDGER.vet,            desc: 'Intervention NVWA (block)', price: 35.00 },
+                { key: 'printdocs',  ledger: LEDGER.docs,           desc: 'Printing documents at the inspection point', price: 30.00 },
+                { key: 'noshow',     ledger: LEDGER.noShow,         desc: 'Inspection point no show', price: 145.00 },
+                { key: 'nvwacancel', ledger: LEDGER.cancellation,   desc: 'NVWA late cancellation fee', price: 145.00 },
+                { key: 'chedcancel', ledger: LEDGER.cancellation,   desc: 'CHED cancellation fee', price: 185.00 }
+            ],
+            debtorHints: ["Tony's Delight", 'Tonys Delight', 'TONYSDEL', 'Tony Delight'],
+            extras: [],
+            base: [
+                { ledger: LEDGER.vet,       desc: 'Inspection appointment',                          qty: 1.000, price: 15.00, perCtr: true },
+                { ledger: LEDGER.importDoc, desc: 'Import direct representation (incl. 3 HS codes)', qty: 1.000, price: 75.00 },
+                { ledger: LEDGER.handling,  desc: 'Handling fee per bill of lading',                 qty: 1.000, price: 65.00 }
+            ]
         }
     };
 
@@ -1156,6 +1202,9 @@
             { id: 'VK_5', price: 598.00, label: 'Lintelo',    desc: 'Pick up terminal – checkpoint – Lintelo – empty depot' },
             { id: 'VK_6', price: 818.00, label: 'Ostbevern (D)', desc: 'Pick up terminal – checkpoint – Ostbevern – empty depot', foreign: true, maut: 95.00, checked: true },
             { id: 'VK_7', price: 855.00, label: 'Versmold (D)',  desc: 'Pick up terminal – checkpoint – Versmold – empty depot', foreign: true, maut: 130.00 }
+        ],
+        tonysdelight: [
+            { id: 'TD_1', price: 485.00, label: 'Tholen (1 hr free pick-up, 2 hrs free unloading)', desc: 'Pick up Rotterdam for delivery Tholen', checked: true }
         ]
     };
 
